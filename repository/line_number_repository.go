@@ -190,6 +190,9 @@ func (r *LineNumberRepositoryImpl) Update(ctx context.Context, line *models.Line
 	if line.Provider != "" {
 		updates["provider"] = line.Provider
 	}
+	if line.UsageType != "" {
+		updates["usage_type"] = line.UsageType
+	}
 	if line.SmartTargetingColorSelection != "" {
 		updates["smart_targeting_color_selection"] = line.SmartTargetingColorSelection
 	}
@@ -249,6 +252,9 @@ func (r *LineNumberRepositoryImpl) UpdateBatch(ctx context.Context, lines []*mod
 		}
 		if line.Provider != "" {
 			updates["provider"] = line.Provider
+		}
+		if line.UsageType != "" {
+			updates["usage_type"] = line.UsageType
 		}
 		if line.SmartTargetingColorSelection != "" {
 			updates["smart_targeting_color_selection"] = line.SmartTargetingColorSelection
