@@ -108,7 +108,7 @@ For a claimed job, the flow validates the CSV `long_link` column and pre-counts 
 
 ### Public redirect and analytics
 
-`ShortLinkVisitFlow.Visit` is unauthenticated. `ShortLinkRepository.ByUID(uid)` resolves the mapping, then `ShortLinkClickRepository.Save` inserts an immutable click event containing copied link/campaign/scenario/recipient/test fields plus optional IP and user agent. The redirect is returned only after that save succeeds. Reporting queries such as `ListWithClicksDetailsByScenario`, `...ByScenarioRange`, and `DistinctShortLinkUIDsByCampaignID[s]` join/group those immutable events for campaign click reports.
+`ShortLinkVisitFlow.Visit` is unauthenticated. After resolving the mapping, it enqueues the click in a bounded in-memory buffer and immediately returns the destination. A worker attempts flushes every ten seconds and sooner when a batch fills; failures retry in memory. Buffer overflow drops new clicks without blocking redirects. Stored local and external events materialize lifetime distinct-recipient counts into `campaigns.click_count`; PostgreSQL derives `campaigns.click_rate` from that count and `aggregatedTotalSent`. The historical scheduler backfill is incremental, so those values are partial until it reaches its fixed migration-time target. If lookup fails, the destination is unknown and the flow cannot redirect. Reporting queries use the stored click events.
 
 Copying link fields into the click row is deliberate: a later mapping change cannot rewrite historical attribution. Campaign click reports consume this data downstream of sending; they do not imply that a click was delivered or that a refund is due.
 
