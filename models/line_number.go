@@ -9,6 +9,8 @@ import (
 
 type SMSProvider string
 
+type LineNumberUsageType string
+
 type SmartTargetingColorSelection string
 
 const (
@@ -34,6 +36,26 @@ func IsValidSMSProvider(provider SMSProvider) bool {
 	}
 }
 
+// Line usage categories exposed to admins and customers.
+const (
+	LineNumberUsageAdvertising LineNumberUsageType = "advertising"
+	LineNumberUsageOwnUsers    LineNumberUsageType = "own_users"
+)
+
+func IsValidLineNumberUsageType(value LineNumberUsageType) bool {
+	return value == LineNumberUsageAdvertising || value == LineNumberUsageOwnUsers
+}
+
+// DefaultLineNumberUsageType returns the usage type applied to new lines and
+// used to backfill existing rows: Candoo lines target the customer's own users,
+// every other provider is treated as advertising.
+func DefaultLineNumberUsageType(provider SMSProvider) LineNumberUsageType {
+	if provider == SMSProviderCandoo {
+		return LineNumberUsageOwnUsers
+	}
+	return LineNumberUsageAdvertising
+}
+
 // LineNumber represents a sender line with pricing factor and optional priority
 // Used by campaign and messaging subsystems for cost calculation and selection
 // Table: line_numbers
@@ -48,6 +70,7 @@ type LineNumber struct {
 	Name                         *string                      `gorm:"size:255"                                                                        json:"name,omitempty"`
 	LineNumber                   string                       `gorm:"size:20;not null;uniqueIndex:uk_line_numbers_value;index:idx_line_numbers_value" json:"line_number"`
 	Provider                     SMSProvider                  `gorm:"size:32;not null;default:'payamsms'"                                             json:"provider"`
+	UsageType                    LineNumberUsageType          `gorm:"size:32;not null;default:'advertising'"                                         json:"usage_type"`
 	SmartTargetingColorSelection SmartTargetingColorSelection `gorm:"not null;default:'white-then-pink'" json:"smart_targeting_color_selection"`
 	PriceFactor                  float64                      `gorm:"type:numeric(10,4);not null"                                                     json:"price_factor"`
 	Priority                     *int                         `gorm:"index:idx_line_numbers_priority"                                                 json:"priority,omitempty"`
