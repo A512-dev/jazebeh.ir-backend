@@ -111,16 +111,21 @@ available_tags.tag_id ASC`, nil
 // availableSmartTagsQuery exposes exactly one coherent tag source per bundle.
 // A completed evaluation snapshot is authoritative when it contains scores;
 // otherwise the query falls back to the active live tag catalog. The fallback
-// is deliberately all-or-nothing so a partial merge cannot combine tag
-// metadata captured at different points in time.
+// is deliberately all-or-nothing so an evaluated bundle never mixes scored and
+// unscored tags.
+//
+// Only evaluation results come from the snapshot. Tag metadata is always read
+// from the live tags row so display titles, personas, and capacities reflect
+// current catalog data without waiting for a new evaluation. A scored tag that
+// has since been deactivated is excluded by the live join in both arms.
 func availableSmartTagsQuery(db *gorm.DB, bundleID uint) *gorm.DB {
 	return db.Table(`(
 		SELECT
 			scores.tag_id,
-			COALESCE(scores.tag_name_snapshot, '') AS tag_name,
-			scores.tag_display_title_snapshot AS tag_display_title,
-			scores.tag_persona_snapshot AS tag_audience_persona,
-			scores.tag_audience_count_snapshot AS tag_audience_count,
+			COALESCE(scored_tags.name, '') AS tag_name,
+			scored_tags.display_title AS tag_display_title,
+			scored_tags.audience_persona AS tag_audience_persona,
+			scored_tags.audience_count AS tag_audience_count,
 			scores.bundle_fit_score AS bundle_persona_fit_score,
 			scores.evaluation_run_id,
 			scores.fit_level,
@@ -324,12 +329,25 @@ func orderedCampaignSelectedTagsQuery(db *gorm.DB, campaignID uint) *gorm.DB {
 	return db.Where("campaign_id = ?", campaignID).Order("selection_order ASC, id ASC")
 }
 
+// campaignSelectedTagSummaryQuery reads the persisted selection size and its
+// raw capacity from the live tags row rather than the per-selection snapshot so
+// the summary matches the capacities shown by the tag-list endpoints.
+func campaignSelectedTagSummaryQuery(db *gorm.DB, campaignID uint) *gorm.DB {
+	return db.Table("campaign_selected_tags AS selected").
+		Joins(`LEFT JOIN tags AS live_tags ON live_tags.id = selected.tag_id
+			AND live_tags.is_active = TRUE
+			AND (EXISTS (SELECT 1 FROM current_bundle_tag_scores AS scores
+				WHERE scores.bundle_id = selected.bundle_id AND scores.tag_id = selected.tag_id)
+			OR NOT EXISTS (SELECT 1 FROM current_bundle_tag_scores AS scores
+				JOIN tags AS scored_tags ON scored_tags.id = scores.tag_id AND scored_tags.is_active = TRUE
+				WHERE scores.bundle_id = selected.bundle_id))`).
+		Select("COUNT(*) AS selected_tag_count, COALESCE(SUM(live_tags.audience_count), 0) AS selected_raw_capacity").
+		Where("selected.campaign_id = ?", campaignID)
+}
+
 func (r *CampaignSelectedTagRepositoryImpl) Summary(ctx context.Context, campaignID uint) (*models.CampaignSelectedTagSummary, error) {
 	var summary models.CampaignSelectedTagSummary
-	err := r.getDB(ctx).Model(&models.CampaignSelectedTag{}).
-		Select("COUNT(*) AS selected_tag_count, COALESCE(SUM(tag_audience_count_snapshot), 0) AS selected_raw_capacity").
-		Where("campaign_id = ?", campaignID).
-		Scan(&summary).Error
+	err := campaignSelectedTagSummaryQuery(r.getDB(ctx), campaignID).Scan(&summary).Error
 	return &summary, err
 }
 
