@@ -166,11 +166,27 @@ func (r *ExternalShortLinkSyncRepositoryImpl) ImportPage(
 		}
 
 		if len(rows) > 0 {
+			// Wait through a normal historical batch instead of failing a whole
+			// import page for ordinary lock contention. A bounded deadline keeps
+			// shutdown and database outages from hanging the importer.
+			lockCtx, cancel := context.WithTimeout(txCtx, 35*time.Second)
+			lockErr := waitClickRateBatch(tx.WithContext(lockCtx))
+			cancel()
+			if lockErr != nil {
+				return lockErr
+			}
 			if err := tx.Clauses(clause.OnConflict{
 				Columns:   []clause.Column{{Name: "source"}, {Name: "external_click_id"}},
 				DoNothing: true,
 			}).CreateInBatches(rows, 500).Error; err != nil {
 				return fmt.Errorf("insert external clicks: %w", err)
+			}
+			ids := make([]int64, 0, len(clicks))
+			for _, click := range clicks {
+				ids = append(ids, click.ClickID)
+			}
+			if err := materializeClicks(tx, "clk.source = ? AND clk.external_click_id IN ?", source, ids); err != nil {
+				return err
 			}
 		}
 
