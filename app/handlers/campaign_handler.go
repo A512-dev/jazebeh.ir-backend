@@ -652,8 +652,8 @@ func (h *CampaignHandler) GetSmartTargetingCapacityCalculationByID(c fiber.Ctx) 
 // complete selected_tag_ids set across all pages, and the complete selection capacity summary. A tag is scheduler-used only when an
 // audience attribution exists for a running, interrupted, executed, or expired campaign; both Test and Execution phases count. Execution
 // Campaigns default to Test CTR descending, then persona-fit score descending, then database order. When the bundle has current score rows,
-// tag names, display titles, personas, capacities, fit scores, and score explanations come from that completed evaluation snapshot.
-// Otherwise active live tags are returned and evaluation fields are null.
+// fit scores and score explanations come from that completed evaluation snapshot while names, display titles, personas, and capacities are
+// read from the live tag catalog. Otherwise active live tags are returned and evaluation fields are null.
 // @Tags Campaigns
 // @Produce json
 // @Security BearerAuth
@@ -717,8 +717,9 @@ func (h *CampaignHandler) ListSmartTargetingTags(c fiber.Ctx) error {
 // @Description Returns a page of tags for an owned bundle before a campaign exists, including whether each tag was scheduler-used in an
 // operational campaign of the bundle, materialized Bundle/tag Test totals and CTR, plus Bundle/tag overall CTR. A tag is scheduler-used
 // only when an audience attribution exists for a running, interrupted, executed, or expired campaign; both Test and Execution phases count.
-// When current score rows exist, their tag and score snapshots are authoritative; otherwise the endpoint falls back to active live tags
-// with null evaluation fields. selected_tag_ids and the selection summary are empty; submit chosen IDs with campaign creation.
+// When current score rows exist, fit scores and score explanations come from that completed evaluation snapshot while names, display titles,
+// personas, and capacities are read from the live tag catalog; otherwise the endpoint falls back to active live tags with null evaluation
+// fields. selected_tag_ids and the selection summary are empty; submit chosen IDs with campaign creation.
 // @Tags Bundles
 // @Produce json
 // @Security BearerAuth
