@@ -26,7 +26,7 @@ load_migration_manifest "$root"
 psql_cmd=(psql -X -v ON_ERROR_STOP=1)
 exists="$("${psql_cmd[@]}" -Atc "SELECT to_regclass('public.yamata_development_migrations') IS NOT NULL")"
 if [[ "$exists" != t ]]; then
-	count="$("${psql_cmd[@]}" -Atc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m')")"
+	count="$("${psql_cmd[@]}" -Atc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m') AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_class'::regclass AND d.objid=c.oid AND d.deptype='e')")"
 	[[ "$count" == 0 ]] || {
 		echo 'Database is not empty and has no development migration tracker; refusing to modify it' >&2
 		exit 1
