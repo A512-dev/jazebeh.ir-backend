@@ -191,10 +191,13 @@ generations also exclude the Bundle audience-exclusion list. Generations
 normally expire after 24 hours; a scheduled campaign extends expiry to at
 least 24 hours after its scheduled time.
 
-Globally blocked audiences are excluded from capacity calculations, candidate
-selection, and final reservation rechecks in addition to the eligibility rules
-below. Standard tag-based and Excel/UID targeting apply the same global denylist.
-Persisted allocations and delivery history remain readable.
+Test finalization uses the preview's tag, score, and color decisions. Before
+creating a reservation it checks the global denylist, Bundle exclusions and
+competing claims. A conflict requires a fresh preview. Standard tag-based and
+Excel/UID targeting also apply the global denylist.
+When loading a reserved audience for delivery, the scheduler checks the global
+denylist again and skips blocked profiles without replacing them. Persisted
+allocations and delivery history remain readable.
 
 Changing selected tags, score classes, or line color selection makes previous results stale. Approved and
 not-yet-materialized campaign allocations are deducted to close the
@@ -341,11 +344,11 @@ Bundle's Test Campaigns. Overall CTR is scoped to the same Bundle across both
 eligible phases; both divide clicking audiences by delivered audiences and
 remain null when the delivery denominator is zero.
 
-The campaign-scoped tag table for an Execution campaign defaults to materialized
-Test CTR descending, then Bundle persona-fit score descending for tags without
-Test CTR, then tag ID as the stable database-order fallback. The Bundle-scoped
-list keeps its own default order (tag ID ascending for an unevaluated Bundle,
-persona-fit score descending otherwise) even when the supplied campaign is in
-the Execution phase, so browser state stays stable across campaigns. Selecting
+Both tag tables default to descending persona-fit score for evaluated bundles
+and ascending tag ID otherwise. Explicit metric sorts place nulls last and break
+ties by descending persona-fit score, then ascending tag ID. Auto-selection accepts
+the same capacity and minimum-score/CTR filters as the bundle table and can
+restrict candidates to the existing campaign selection with `used_in_campaign`.
+Selecting
 tags snapshots the current display title, capacity, persona-fit score, Test CTR,
 and overall CTR for historical reports.
