@@ -123,10 +123,15 @@ environment, not merely the existence of a configuration field.
   scheduling on.
 - [ ] `yamata-campaign-scheduler-beta` has campaign execution on and exact
   capacity, Test sampling, execution calculation, Tag Test reporting, audience
-  reports, bundle action-file processing, refund reconciliation, and smart-tag
-  schedulers off.
+  reports, bundle action-file processing, refund reconciliation, smart-tag, and
+  click-rate schedulers off.
 - [ ] `yamata-app-beta` owns campaign-audience reports, bundle action-file
-  processing, refund reconciliation, and external short-link synchronization.
+  processing, refund reconciliation, click-rate materialization, and external
+  short-link synchronization.
+- [ ] The click-rate backfill has reached its captured migration target before
+  treating campaign click counts/rates as complete; dashboard alerts for local
+  click drops, stale buffers, scheduler health, and stalled backfill have a
+  tested receiver.
 - [ ] `CAMPAIGN_MESSAGE_SEND_MOCK_ENABLED=false` in production.
 - [ ] The scheduler has no published ports and uses
   `http://app-beta:8080` for its internal bot client.
