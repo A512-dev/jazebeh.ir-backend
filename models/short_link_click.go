@@ -1,12 +1,17 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
 
 // ShortLinkClick represents a single click event on a short link
 // We keep a reference to short_links via ShortLinkID
 // UserAgent and IP capture click-time context
 type ShortLinkClick struct {
 	ID                 uint       `gorm:"primaryKey"                                                                                    json:"id"`
+	EventUUID          *uuid.UUID `gorm:"type:uuid" json:"event_uuid,omitempty"`
 	ShortLinkID        uint       `gorm:"index:idx_short_link_clicks_short_link_id;not null"                                            json:"short_link_id"`
 	UID                *string    `gorm:"size:64;index:idx_short_link_clicks_uid"                                                       json:"uid,omitempty"`
 	CampaignID         *uint      `gorm:"index:idx_short_link_clicks_campaign_id"                                                       json:"campaign_id,omitempty"`
