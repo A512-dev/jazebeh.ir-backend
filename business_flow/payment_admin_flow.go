@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"strconv"
 	"strings"
 
@@ -130,8 +131,7 @@ func (p *PaymentFlowImpl) AdminChargeWallet(
 	err := repository.WithTransaction(ctx, p.db, func(txCtx context.Context) error {
 		var err error
 
-		lockName := "charge_wallet_by_admin:" + idempotencyKey
-		if err := p.db.WithContext(txCtx).Exec("SELECT pg_advisory_xact_lock(hashtext(?))", lockName).Error; err != nil {
+		if err := p.paymentRequestRepo.LockAdminChargeKey(txCtx, idempotencyKey); err != nil {
 			return err
 		}
 
@@ -461,6 +461,24 @@ func (p *PaymentFlowImpl) AdminPreviewWalletChargeImpact(
 	return resp, nil
 }
 
+func adminReceiptPagination(total int64, limit, offset int) *dto.ReceiptPagination {
+	page := &dto.ReceiptPagination{Total: total, Limit: limit, Offset: &offset}
+	if limit <= 0 {
+		return page
+	}
+	if offset%limit == 0 && offset/limit < math.MaxInt {
+		page.Page = offset/limit + 1
+	}
+	if total > 0 {
+		page.TotalPages = int(1 + (total-1)/int64(limit))
+	}
+	if total-int64(offset) > int64(limit) && offset <= math.MaxInt-limit {
+		next := offset + limit
+		page.NextOffset = &next
+	}
+	return page
+}
+
 // AdminListDepositReceipts lists receipts with optional filters.
 func (p *PaymentFlowImpl) AdminListDepositReceipts(
 	ctx context.Context,
@@ -504,19 +522,9 @@ func (p *PaymentFlowImpl) AdminListDepositReceipts(
 		}
 	}
 
-	page := 1
-	if limit > 0 && offset > 0 {
-		page = offset/limit + 1
-	}
-	totalPages := 0
-	if limit > 0 {
-		totalPages = int((total + int64(limit) - 1) / int64(limit))
-	}
 	resp := &dto.ListDepositReceiptsResponse{
-		Items: make([]dto.DepositReceiptItem, 0, len(items)),
-		Pagination: &dto.PaginationInfo{
-			Total: total, Page: page, Limit: limit, TotalPages: totalPages,
-		},
+		Items:      make([]dto.DepositReceiptItem, 0, len(items)),
+		Pagination: adminReceiptPagination(total, limit, offset),
 	}
 	for _, r := range items {
 		preview, previewType := buildReceiptPreview(r.FileData, r.ContentType)
