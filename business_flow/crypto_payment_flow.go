@@ -1018,19 +1018,10 @@ func (f *CryptoPaymentFlowImpl) creditOnConfirmed(
 	if err != nil {
 		return err
 	}
+	if err := repository.LockPaymentWallets(ctx, cpr.WalletID, agencyWallet.ID, taxWallet.ID, systemWallet.ID); err != nil {
+		return err
+	}
 	customerBalance, err := getLatestBalanceSnapshot(ctx, f.walletRepo, cpr.WalletID)
-	if err != nil {
-		return err
-	}
-	agencyBalance, err := getLatestBalanceSnapshot(ctx, f.walletRepo, agencyWallet.ID)
-	if err != nil {
-		return err
-	}
-	taxBalance, err := getLatestTaxWalletBalanceSnapshot(ctx, f.walletRepo, taxWallet.ID)
-	if err != nil {
-		return err
-	}
-	systemBalance, err := getLatestSystemWalletBalanceSnapshot(ctx, f.walletRepo, systemWallet.ID)
 	if err != nil {
 		return err
 	}
@@ -1120,6 +1111,10 @@ func (f *CryptoPaymentFlowImpl) creditOnConfirmed(
 	}
 
 	// Update agency balance
+	agencyBalance, err := getLatestBalanceSnapshot(ctx, f.walletRepo, agencyWallet.ID)
+	if err != nil {
+		return err
+	}
 	newAgencyShareWithTax := agencyBalance.AgencyShareWithTax + agencyShareWithTax
 	metadataMap["source"] = "crypto_increase_agency_share_with_tax"
 	metadataMap["operation"] = "increase_agency_share_with_tax"
@@ -1168,6 +1163,10 @@ func (f *CryptoPaymentFlowImpl) creditOnConfirmed(
 	}
 
 	// Tax locked
+	taxBalance, err := getLatestTaxWalletBalanceSnapshot(ctx, f.walletRepo, taxWallet.ID)
+	if err != nil {
+		return err
+	}
 	newTaxLocked := taxBalance.LockedBalance + taxSystemShare
 	metadataMap["source"] = "crypto_increase_tax_locked_(tax_system_share)"
 	metadataMap["operation"] = "increase_tax_locked"
@@ -1214,6 +1213,10 @@ func (f *CryptoPaymentFlowImpl) creditOnConfirmed(
 	}
 
 	// System locked
+	systemBalance, err := getLatestSystemWalletBalanceSnapshot(ctx, f.walletRepo, systemWallet.ID)
+	if err != nil {
+		return err
+	}
 	newSystemLocked := systemBalance.LockedBalance + realSystemShare
 	metadataMap["source"] = "crypto_increase_system_locked_(real_system_share)"
 	metadataMap["operation"] = "increase_system_locked"
