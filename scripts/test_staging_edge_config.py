@@ -5,6 +5,16 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class StagingEdgeConfigTests(unittest.TestCase):
+    def test_click_rate_scheduler_has_one_owner(self):
+        beta = (ROOT / "docker-compose.beta.yml").read_text()
+        staging = (ROOT / "docker-compose.staging.yml").read_text()
+        api = beta.split("  app-beta:\n", 1)[1].split("\n  pgadmin-beta:", 1)[0]
+        worker = staging.split("  campaign-scheduler-beta:\n", 1)[1].split(
+            "\n  pgadmin-beta:", 1
+        )[0]
+        self.assertIn("CLICK_RATE_SCHEDULER_ENABLED: ${CLICK_RATE_SCHEDULER_ENABLED:-true}", api)
+        self.assertIn('CLICK_RATE_SCHEDULER_ENABLED: "false"', worker)
+
     def test_scheduler_metrics_and_mock_network_isolation(self):
         compose = (ROOT / "docker-compose.staging.yml").read_text()
         self.assertIn("yamata-network-beta:\n    internal: true", compose)
