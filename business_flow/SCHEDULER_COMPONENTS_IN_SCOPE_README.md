@@ -4,6 +4,8 @@
 
 This guide is the starting point for manually reviewing the background workers that advance bundle enrichment, Smart Targeting, campaign delivery, reporting, refunds, and tag-test measurement. It covers the scheduler components named in `BUSINESS_FLOW_REVIEW_GUIDE.md`; it does not attempt to document unrelated cron-like processes.
 
+For short-link visits, external synchronization, click buffering, and click-rate operations, see [Short links, click collection, and click-rate materialization](SHORT_LINKS_AND_CLICK_RATE_README.md).
+
 The deployment assumption is one application process and one PostgreSQL database, with no replicas. Therefore this document treats database claims primarily as crash recovery and protection against overlapping goroutines, not as cross-node coordination. A single point of failure is intentionally out of scope.
 
 ## Relationship map
@@ -21,6 +23,8 @@ Campaign approval ──> Smart Targeting calculations ──> persisted selecti
                   delivery rows ──> status jobs ──> campaign statistics ──> refunds
                                                                         |
                                                 tag-test performance reports
+                                                                        |
+                                                click-rate materialization (click_count / click_rate)
 
 Campaign audience report jobs can read/export the persisted campaign audience at any time.
 ```
@@ -120,6 +124,14 @@ For each lease, `ReconcileUndeliveredCampaignRefund(campaignID, eligibilityDelay
 
 `RecomputeCampaign(campaignID, leaseStartedAt, now)` reads the campaign's materialized test audience and observed send/delivery outcomes, recomputes the report and the tag-level performance values, then completes only if its lease still matches. Invalid campaign state becomes terminal; transient calculation failures use `Fail` with a retry timestamp and eventually terminal failure. A lost lease is treated as non-fatal because another worker owns the report.
 
+## 8. Click-rate scheduler
+
+`ClickRateScheduler` incrementally scans historical clicks up to the migration-time cutoff, updating lifetime distinct campaign click counts and the durable cursor in one transaction. Local clicks are buffered in memory and attempted in transactional batches every ten seconds or earlier at 1,000 entries; external clicks are materialized in their existing durable import transaction before acknowledgement. Both paths use the unique campaign/UID table. Stable UUIDs make retrying an ambiguous local commit idempotent. PostgreSQL updates the generated rate when the count or statistics change.
+
+Backfill starts at cursor zero and processes existing history in bounded batches. In beta and staging, the API process owns this scheduler; the separate campaign-execution process explicitly disables it. A transaction-scoped PostgreSQL advisory lock serializes live and backfill batches, and backfill checks the locked cursor before advancing. A competing process retries later; operators should still run one scheduler owner.
+
+Prometheus exports local buffer events, reserved bytes, oldest timestamp, dropped events, unflushed shutdown events, flush failures, flush latency, and last successful flush, alongside backfill cursor, target, completion, heartbeat, and errors. The Grafana `Click-rate materialization` dashboard shows these metrics and recipient-table storage. Alerts in `docker/prometheus/rules/click-rate.yml` detect drops, old buffered clicks, stopped or stale scheduler health, and stalled backfill; notification delivery requires an independently configured alert receiver. The 128 MiB reservation limit includes in-flight events; new events are dropped when full and aggregate drop counts are logged. A crash loses in-memory clicks, and a database outage can make buffered events older than ten seconds. During graceful shutdown the server stops accepting requests, the backfill worker is canceled, then a bounded final flush runs before other workers are stopped; unsaved events are logged but cannot survive process exit. A failed link lookup cannot redirect without a known destination.
+
 ## Logical bugs and issues to review
 
 1. **High — bundle action-file completion is not lease-fenced.** `ClaimPending` gives `ExecuteBundleActionFile` a `started_at` value, but `BundleActionRepository.Complete` updates by file ID without that lease predicate. A job reclaimed after a timeout can therefore be completed by the obsolete worker, overwriting the newer worker's state. This remains an issue even on one application instance: a deadline, goroutine overlap, or delayed database operation is sufficient.
@@ -149,5 +161,6 @@ For each lease, `ReconcileUndeliveredCampaignRefund(campaignID, eligibilityDelay
 - Audience reports: `CAMPAIGN_AUDIENCE_REPORT_SCHEDULER_ENABLED`, `CAMPAIGN_AUDIENCE_REPORT_SCHEDULER_INTERVAL`, `CAMPAIGN_AUDIENCE_REPORT_JOB_TIMEOUT`, `CAMPAIGN_AUDIENCE_REPORT_LEASE_DURATION`, `CAMPAIGN_AUDIENCE_REPORT_STORAGE_ROOT`, `CAMPAIGN_AUDIENCE_REPORT_MAX_ROWS`, `CAMPAIGN_AUDIENCE_REPORT_MAX_OUTPUT_BYTES`, `CAMPAIGN_AUDIENCE_REPORT_MAX_JOBS_PER_CUSTOMER`, `CAMPAIGN_AUDIENCE_REPORT_MAX_PARALLEL_RUNS`
 - Refund reconciliation: `CAMPAIGN_REFUND_RECONCILIATION_SCHEDULER_ENABLED`, `CAMPAIGN_REFUND_RECONCILIATION_POLL_INTERVAL`, `CAMPAIGN_REFUND_RECONCILIATION_ELIGIBILITY_DELAY`, `CAMPAIGN_REFUND_RECONCILIATION_JOB_TIMEOUT`, `CAMPAIGN_REFUND_RECONCILIATION_LEASE_DURATION`, `CAMPAIGN_REFUND_RECONCILIATION_DISCOVERY_BATCH_SIZE`, `CAMPAIGN_REFUND_RECONCILIATION_MAX_PARALLEL_RUNS`, `CAMPAIGN_REFUND_RECONCILIATION_MAX_ATTEMPTS`, `CAMPAIGN_REFUND_RECONCILIATION_RETRY_BASE`, `CAMPAIGN_REFUND_RECONCILIATION_RETRY_MAX`
 - Tag-test performance: `TAG_TEST_PERFORMANCE_SCHEDULER_ENABLED`, `TAG_TEST_PERFORMANCE_SCHEDULER_INTERVAL`, `TAG_TEST_PERFORMANCE_SCHEDULER_BATCH_SIZE`
+- Click-rate materialization: `CLICK_RATE_SCHEDULER_ENABLED`, `CLICK_RATE_SCHEDULER_INTERVAL`, `CLICK_RATE_SCHEDULER_BATCH_SIZE`, `CLICK_RATE_SCHEDULER_MAX_BATCHES_PER_RUN`, `CLICK_RATE_SCHEDULER_JOB_TIMEOUT`
 - Payam balance monitoring: `PAYAM_BALANCE_MONITOR_ENABLED`, `PAYAM_BALANCE_MONITOR_INTERVAL`, `PAYAM_BALANCE_MONITOR_THRESHOLD_TOMANS`, `PAYAM_BALANCE_MONITOR_MAX_ALERT_INTERVAL`
 
