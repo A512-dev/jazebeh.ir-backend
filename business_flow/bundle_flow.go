@@ -506,17 +506,9 @@ func (f *BundleFlowImpl) aggregateBundleStatistics(
 	// Do not aggregate short_link_clicks during a bundle list/detail request.
 	// A bundle can contain an unbounded campaign history, so this otherwise
 	// produces a large COUNT(DISTINCT uid) query and blocks the endpoint.
-	//
-	// campaignIDs := make([]uint, 0, len(campaigns))
-	// for _, campaign := range campaigns {
-	// 	if campaign != nil {
-	// 		campaignIDs = append(campaignIDs, campaign.ID)
-	// 	}
-	// }
-	// clickCounts, err := f.campaignRepo.AggregateClickCountsByCampaignIDs(ctx, campaignIDs)
-	// if err != nil {
-	// 	return nil, err
-	// }
+	// Per-campaign click counts are materialized by the ClickRateScheduler in
+	// campaigns.click_count; bundle-level click totals remain intentionally
+	// untouched until reporting is moved to a bounded/cached path.
 
 	for _, campaign := range campaigns {
 		if campaign == nil || campaign.BundleID == nil {
@@ -536,8 +528,9 @@ func (f *BundleFlowImpl) aggregateBundleStatistics(
 		agg.aggregatedTotalRecords += parseUint64Stat(statsMap, "aggregatedTotalRecords")
 		agg.aggregatedTotalSent += parseUint64Stat(statsMap, "aggregatedTotalSent")
 		// See the disabled live aggregation above. Keep persisted bundle click
-		// totals untouched until reporting is moved to a bounded/cached path.
-		// agg.aggregatedTotalClicks += clickCounts[campaign.ID]
+		// totals untouched; per-campaign counts are already materialized in
+		// campaigns.click_count by the ClickRateScheduler.
+		// agg.aggregatedTotalClicks += campaign.ClickCount
 
 		out[*campaign.BundleID] = agg
 	}
