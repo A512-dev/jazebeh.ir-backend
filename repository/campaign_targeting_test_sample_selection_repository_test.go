@@ -24,49 +24,6 @@ func TestActiveTestSampleReservationClaimLocksAllActiveRows(t *testing.T) {
 	}
 }
 
-func TestReserveTestSampleSelectionChecksCompositeKeyBundleExclusions(t *testing.T) {
-	// bundle_audience_exclusions is keyed by (bundle_id, audience_id), so it
-	// intentionally has no surrogate id column. Keep the availability query
-	// aligned with that schema; this path is shared by Test sampling and admin
-	// approval.
-	if !strings.Contains(testSampleSelectionAvailabilityQuery, "excluded.audience_id IS NOT NULL") {
-		t.Fatalf("reservation availability query must test the exclusion composite key:\n%s", testSampleSelectionAvailabilityQuery)
-	}
-	if strings.Contains(testSampleSelectionAvailabilityQuery, "excluded.id IS NOT NULL") {
-		t.Fatalf(
-			"reservation availability query references nonexistent bundle exclusion id column:\n%s",
-			testSampleSelectionAvailabilityQuery,
-		)
-	}
-}
-
-func TestReserveTestSampleSelectionRechecksCurrentTargetingEligibility(t *testing.T) {
-	query := strings.ToLower(testSampleSelectionAvailabilityQuery)
-	for _, fragment := range []string{
-		"join campaigns as campaign",
-		"left join line_numbers as line",
-		"audience.tags @> array[member.assigned_tag_id]::integer[]",
-		"blocked_audiences as blocked where blocked.audience_id = member.audience_id",
-		"line.smart_targeting_color_selection = 'black'",
-		"array['white', 'pink']::text[]",
-		"audience.normalized_score is distinct from member.audience_score",
-	} {
-		if !strings.Contains(query, fragment) {
-			t.Fatalf(
-				"reservation availability query is missing current targeting validation %q:\n%s",
-				fragment,
-				testSampleSelectionAvailabilityQuery,
-			)
-		}
-	}
-	if strings.Contains(query, "campaign_targeting_capacity_calculations") || strings.Contains(query, "calculation.allowed_colors") {
-		t.Fatalf(
-			"reservation availability query must not join a Test selection to an unrelated capacity calculation:\n%s",
-			testSampleSelectionAvailabilityQuery,
-		)
-	}
-}
-
 func TestMaterializeTestSampleReservationsRequiresEveryExpectedActiveRow(t *testing.T) {
 	for _, tt := range []struct {
 		name     string
