@@ -37,10 +37,8 @@ of active Test reservations.**
 
 Test capacity applies `bundle_audience_exclusions`, but neither the input hash
 nor allocation fingerprint contains the exclusion set. A changed exclusion row
-therefore does not by itself make an existing capacity calculation stale. The
-Test reservation path rechecks exclusions as a hard safety measure, so this is
-a late-failure/stale-preview concern rather than an excluded-audience delivery
-risk.
+therefore does not by itself make an existing capacity calculation stale. Test
+finalization checks the current exclusions and rejects a conflicting preview.
 
 This limitation is redundant if every exclusion-table change is guaranteed to
 have a matching active Test-reservation change. Confirm the producer and
