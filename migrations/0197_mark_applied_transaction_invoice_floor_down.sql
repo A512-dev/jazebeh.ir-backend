@@ -1,0 +1,1 @@
+-- Preserve the sequence floor because issued invoice numbers are irreversible.
