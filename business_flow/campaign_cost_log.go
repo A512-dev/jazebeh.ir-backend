@@ -52,7 +52,6 @@ type campaignCapacitySpecLog struct {
 }
 
 type campaignCapacityLogContextKey struct{}
-type campaignCostLogContextKey struct{}
 
 func capacitySpecLog(spec models.CampaignSpec) campaignCapacitySpecLog {
 	return campaignCapacitySpecLog{Level1: spec.Level1, Level2s: spec.Level2s, Level3s: spec.Level3s,
@@ -129,9 +128,6 @@ func logCampaignCostCalculation(ctx context.Context, entry campaignCostCalculati
 		}
 	}
 
-	if capture, ok := ctx.Value(campaignCostLogContextKey{}).(*campaignCostCalculationLog); ok {
-		*capture = entry
-	}
 	data, err := json.Marshal(entry)
 	if err != nil {
 		log.Printf(
