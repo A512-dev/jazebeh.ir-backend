@@ -77,6 +77,14 @@ func (f *AdminLineNumberFlowImpl) Create(
 			return nil, NewBusinessError("LINE_NUMBER_COLOR_SELECTION_INVALID", "Smart targeting color selection is invalid", ErrLineNumberNotFound)
 		}
 	}
+	var requestedUsageType *models.LineNumberUsageType
+	if req.UsageType != nil {
+		usageType := models.LineNumberUsageType(strings.TrimSpace(*req.UsageType))
+		if !models.IsValidLineNumberUsageType(usageType) {
+			return nil, NewBusinessError("LINE_NUMBER_USAGE_TYPE_INVALID", "Line number usage type is invalid", ErrLineNumberUsageTypeInvalid)
+		}
+		requestedUsageType = &usageType
+	}
 
 	// Uniqueness check
 	existing, err := f.lineRepo.ByValue(ctx, value)
@@ -86,6 +94,9 @@ func (f *AdminLineNumberFlowImpl) Create(
 	if existing != nil {
 		existing.Name = req.Name
 		existing.Provider = provider
+		if requestedUsageType != nil {
+			existing.UsageType = *requestedUsageType
+		}
 		if req.SmartTargetingColorSelection != nil {
 			existing.SmartTargetingColorSelection = selection
 		}
@@ -128,12 +139,18 @@ func (f *AdminLineNumberFlowImpl) Create(
 		return &resp, nil
 	}
 
+	usageType := models.DefaultLineNumberUsageType(provider)
+	if requestedUsageType != nil {
+		usageType = *requestedUsageType
+	}
+
 	// Build entity
 	ln := models.LineNumber{
 		UUID:                         uuid.New(),
 		Name:                         req.Name,
 		LineNumber:                   value,
 		Provider:                     provider,
+		UsageType:                    usageType,
 		SmartTargetingColorSelection: selection,
 		PriceFactor:                  req.PriceFactor,
 		Priority:                     req.Priority,
@@ -196,6 +213,13 @@ func (f *AdminLineNumberFlowImpl) UpdateBatch(ctx context.Context, req *dto.Admi
 				return NewBusinessError("LINE_NUMBER_PROVIDER_INVALID", "Line number provider is invalid", ErrLineNumberNotFound)
 			}
 			line.Provider = provider
+		}
+		if item.UsageType != nil {
+			usageType := models.LineNumberUsageType(strings.TrimSpace(*item.UsageType))
+			if !models.IsValidLineNumberUsageType(usageType) {
+				return NewBusinessError("LINE_NUMBER_USAGE_TYPE_INVALID", "Line number usage type is invalid", ErrLineNumberUsageTypeInvalid)
+			}
+			line.UsageType = usageType
 		}
 		if item.SmartTargetingColorSelection != nil {
 			selection := models.SmartTargetingColorSelection(*item.SmartTargetingColorSelection)
