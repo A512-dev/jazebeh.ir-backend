@@ -71,9 +71,10 @@ WHERE NOT EXISTS (
   WHERE existing.platform = platforms.platform AND existing.level3 = format('Topic %s', topic)
 );
 
-INSERT INTO line_numbers (uuid, name, line_number, provider, price_factor, priority, is_active)
+INSERT INTO line_numbers (uuid, name, line_number, provider, usage_type, price_factor, priority, is_active)
 SELECT gen_random_uuid(), format('Mock sender %s', n), '9891201' || lpad(n::text, 4, '0'),
   CASE WHEN n % 2 = 0 THEN 'candoo' ELSE 'payamsms' END,
+  CASE WHEN n % 2 = 0 THEN 'own_users' ELSE 'advertising' END,
   CASE WHEN n % 2 = 0 THEN 2.0 ELSE 1.0 END, n, n > 3
 FROM generate_series(1, 20) AS n
 ON CONFLICT (line_number) DO NOTHING;
