@@ -20,6 +20,7 @@ type BundleFlow interface {
 	CreateBundle(ctx context.Context, req *dto.CreateBundleRequest, metadata *ClientMetadata) (*dto.CreateBundleResponse, error)
 	UpdateBundle(ctx context.Context, req *dto.UpdateBundleRequest, metadata *ClientMetadata) (*dto.UpdateBundleResponse, error)
 	GetBundle(ctx context.Context, req *dto.GetBundleRequest, metadata *ClientMetadata) (*dto.GetBundleResponse, error)
+	GetBundleForAdmin(ctx context.Context, req *dto.GetBundleRequest) (*dto.GetBundleResponse, error)
 	ListBundles(ctx context.Context, req *dto.ListBundlesRequest, metadata *ClientMetadata) (*dto.ListBundlesResponse, error)
 }
 
@@ -197,6 +198,15 @@ func (f *BundleFlowImpl) GetBundle(
 		return nil, NewBusinessError("GET_BUNDLE_FAILED", "Failed to get bundle", err)
 	}
 
+	return f.GetBundleForAdmin(ctx, req)
+}
+
+// GetBundleForAdmin reads the historical bundle for the resolved owner,
+// including after account deactivation. Both paths enforce bundle ownership.
+func (f *BundleFlowImpl) GetBundleForAdmin(ctx context.Context, req *dto.GetBundleRequest) (*dto.GetBundleResponse, error) {
+	if req == nil {
+		return nil, ErrInvalidState
+	}
 	row, err := f.bundleRepo.ByID(ctx, req.ID)
 	if err != nil {
 		return nil, NewBusinessError("GET_BUNDLE_FAILED", "Failed to get bundle", err)
