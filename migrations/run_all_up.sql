@@ -600,5 +600,11 @@
 \echo 'Running 0195_unique_completed_campaign_budget_freeze.sql...'
 \i migrations/0195_unique_completed_campaign_budget_freeze.sql
 
+\echo 'Running 0196_retire_cached_transaction_invoice_pdfs.sql...'
+\i migrations/0196_retire_cached_transaction_invoice_pdfs.sql
+
+\echo 'Running 0197_mark_applied_transaction_invoice_floor.sql...'
+\i migrations/0197_mark_applied_transaction_invoice_floor.sql
+
 \echo 'All migrations completed successfully!'
 \echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.'
