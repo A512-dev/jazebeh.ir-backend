@@ -66,13 +66,15 @@ The financial part reads the customer's wallet and newest balance snapshot while
 
 ### Clone, list, hide, and summary
 
-`CloneCampaign` locks and rereads the source, copies only permitted configuration into a new editable draft with a new UUID, then copies selected tags in their stored order. It never copies status, financial transactions, calculated audience, reservations, or statistics.
+`CloneCampaign` locks and rereads the source, copies only permitted configuration into a new editable draft with a new UUID, then copies selected tags in their stored order. It never copies status, financial transactions, calculated audience, reservations, or statistics, and it never copies the source line number: the clone starts without a line number and the customer selects one afterwards.
 
-`ListCampaigns` / administrator `ListCampaigns` first run `CampaignRepository.Count`, then `ByFilter` with pagination and allowed ordering. The campaign read projection excludes potentially huge `statistics.trackingResults`, preloads customer/account/bundle, and supports filters including customer, status, platform, phase, dates, and schedule time. `AggregateClickCountsByCampaignIDs` then groups `short_link_clicks` by campaign and counts distinct UIDs after filtering automated/test-like traffic. Hide/unhide first query `ByCustomerIDAndIDs` to establish ownership and then issue a customer-scoped bulk `UPDATE` through `MarkHidden`/`MarkVisible`. The summary runs two filtered `COUNT`s for approved and running campaigns.
+`ListCampaigns` / administrator `ListCampaigns` first run `CampaignRepository.Count`, then `ByFilter` with pagination and allowed ordering. The campaign read projection excludes potentially huge `statistics.trackingResults`, preloads customer/account/bundle, and supports filters including customer, status, platform, phase, dates, and schedule time. Per-campaign click counts and click rates are materialized by the `ClickRateScheduler` (durable cursor over `short_link_clicks.id`, folded into `campaigns.click_count`/`campaigns.click_rate` in bounded batches), so list/get paths never scan `short_link_clicks`. Hide/unhide first query `ByCustomerIDAndIDs` to establish ownership and then issue a customer-scoped bulk `UPDATE` through `MarkHidden`/`MarkVisible`. The summary runs two filtered `COUNT`s for approved and running campaigns.
 
 ## 2. Capacity and pricing before finalization
 
 `CalculateCampaignCapacity` is a read-only preflight. Standard targeting obtains audience capacity from the configured data source; Excel targeting parses the owned file; Smart Targeting uses the chosen tags, score classes and line/provider colour eligibility. `CalculateCampaignCost` derives message parts, price per message, total target count, and cost. The V2 form accepts effective input but follows the same pricing policy.
+
+Finalization reads pricing inputs for freeze metadata separately from the reads used to calculate the reserved cost. If an administrator changes pricing between those reads, the stored metadata can describe different prices from those used for the reservation; subsequent refund reconstruction can therefore use an incorrect per-message cost. This rare race is currently accepted and has not been fixed. Cost logs capture the targeting fields and resulting capacity, but do not retain the audience-statistics snapshot or Excel file contents.
 
 Pricing reads use:
 
@@ -155,7 +157,7 @@ The following are the repository-level operations most material to this lifecycl
 | --- | --- | --- |
 | Campaign | `ByID`, `ByUUID`, `ByFilter`, `Count`, `ByCustomerIDAndIDs` | Reads campaign projection (excluding large tracking results), often preloading customer/account/bundle; filter listing and ownership checks. |
 | Campaign mutation | `Save`, `Update`, `UpdateStatus`, `MarkHidden`, `MarkVisible`, `MergeStatistics` | Inserts/updates campaign state; bulk customer-scoped visibility updates; atomic JSONB patch merge. |
-| Reporting | `AggregateClickCountsByCampaignIDs`, `DistinctShortLinkUIDsByCampaignID(s)` | Grouped distinct-UID clicks and per-campaign clicked-code sets, with automated traffic excluded for aggregate counts. |
+| Reporting | `ClickCountsByCustomerIDs`, `DistinctShortLinkUIDsByCampaignID(s)`, materialized `campaigns.click_count`/`campaigns.click_rate` | Lifetime click counts/rates are materialized by the `ClickRateScheduler`; per-campaign clicked-code sets keep automated traffic excluded. |
 | Financial evidence | `WalletRepository.ByCustomerID`, `GetCurrentBalance`; `BalanceSnapshotRepository.Save`; `TransactionRepository.ByFilter`, `Save`, `HasCompletedCampaignPartialRefund` | Finds the wallet/current snapshot; appends immutable balances and transactions; locates exactly the freeze/debit by campaign/source/operation/type/status; tests refund idempotency. |
 | Prices and delivery configuration | `LatestByPlatform`, `LatestByLevel3sForPlatform`, `ByValue`, `PlatformSettings.ByID/ByFilter` | Current price histories, segment/line factors, and active sender/platform configuration for pre-finalization validation. |
 | Smart tag selection | `ListAvailable`, `ListAvailableTagIDs`, `ListSelected`, `Summary`, `Validate`, `Replace` | Reads authoritative tags/performance; reads ordered selected rows; verifies bundle membership; transactionally replaces ordered choices. |
