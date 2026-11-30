@@ -128,7 +128,8 @@ func normalizeSmartTargetingQuery(
 		}
 	}
 	switch sortBy {
-	case "tag_capacity", "test_phase_avg_ctr", "overall_avg_ctr":
+	//TODO: this is where the error comes from, this sortBy s return the default then the
+	case "tag_capacity", "test_phase_avg_ctr", "overall_avg_ctr", "test_phase_avg_atr", "overall_avg_atr":
 	case "execution_default":
 		if !defaultSort || !executionPhase {
 			return "", "", "", ErrSmartTargetingSortInvalid
@@ -196,10 +197,11 @@ func (s *SmartTargetingFlowImpl) listAvailableTags(
 	source smartTargetingTagListSource,
 	offset int,
 ) (*dto.ListSmartTargetingTagsResponse, error) {
+	// it gives this error after this method is called "smart targeting sort field or direction is invalid"
 	search, sortBy, direction, err := normalizeSmartTargetingQuery(
 		req.Search,
 		req.SortBy,
-		req.SortDirection,
+		req.SortDirection, // this is the problem it seems
 		source.evaluationAvailable,
 		source.executionPhase,
 	)
