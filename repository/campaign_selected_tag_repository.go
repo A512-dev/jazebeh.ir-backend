@@ -273,7 +273,6 @@ func (r *CampaignSelectedTagRepositoryImpl) listAvailableRowsQuery(
                  available_tags.relation_type,
                  available_tags.reason,
 				 tag_overall_summary.total_selected_count AS total_overall_selected_count,
-				 tag_overall_summary.total_sent_count AS total_overall_sent_count,
 				 tag_overall_summary.total_delivered_count AS total_overall_delivered_count,
 				 tag_overall_summary.total_click_count AS total_overall_click_count,
                  tag_test_summary.test_phase_avg_ctr,

@@ -72,6 +72,15 @@ type SmartTargetingTagItem struct {
 	ClickCount      *int64   `json:"click_count"`
 	TestCampaignCTR *float64 `json:"test_campaign_ctr"`
 
+	// raw counts
+	TotalOverallSelectedCount     *int64 `json:"total_overall_selected_count"`
+	TotalOverallDeliveredCount    *int64 `json:"total_overall_delivered_count"`
+	TotalOverallClickCount        *int64 `json:"total_overall_click_count"`
+	TestActionCount               *int64 `json:"test_action_count"`
+	TestEligibleDeliveredCount    *int64 `json:"test_eligible_delivered_count"`
+	OverallActionCount            *int64 `json:"overall_action_count"`
+	OverallEligibleDeliveredCount *int64 `json:"overall_eligible_delivered_count"`
+
 	// OverallAvgCTR is Bundle-scoped across attributable Test and Execution
 	// Campaigns and remains null when no attributed audience has been delivered.
 	OverallAvgCTR *float64 `json:"overall_avg_ctr"`

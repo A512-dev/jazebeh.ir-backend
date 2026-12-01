@@ -354,8 +354,19 @@ func smartTargetingTagItem(row *models.SmartTargetingTagRow) dto.SmartTargetingT
 		OverallAvgCTR:           row.OverallAvgCTR,
 		TestPhaseAvgATR:         row.TestPhaseAvgATR,
 		OverallAvgATR:           row.OverallAvgATR,
-		UsedInBundle:            row.UsedInBundle,
-		Selected:                row.Selected,
+		// Raw counts before avg
+		TotalOverallSelectedCount:     row.TotalOverallSelectedCount,
+		TotalOverallDeliveredCount:    row.TotalOverallDeliveredCount,
+		TotalOverallClickCount:        row.TotalOverallClickCount,
+		TestActionCount:               row.TestActionCount,
+		TestEligibleDeliveredCount:    row.TestEligibleDeliveredCount,
+		OverallActionCount:            row.OverallActionCount,
+		OverallEligibleDeliveredCount: row.OverallEligibleDeliveredCount,
+		// UsedInBundle is true only when the scheduler has persistently attributed
+		// at least one audience to this tag in an operational campaign for the
+		// same bundle. It deliberately does not treat an editable selection as use.
+		UsedInBundle: row.UsedInBundle,
+		Selected:     row.Selected,
 	}
 }
 
