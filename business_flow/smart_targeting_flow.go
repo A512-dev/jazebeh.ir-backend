@@ -128,7 +128,6 @@ func normalizeSmartTargetingQuery(
 		}
 	}
 	switch sortBy {
-	//TODO: this is where the error comes from, this sortBy s return the default then the
 	case "tag_capacity", "test_phase_avg_ctr", "overall_avg_ctr", "test_phase_avg_atr", "overall_avg_atr":
 	case "execution_default":
 		if !defaultSort || !executionPhase {
