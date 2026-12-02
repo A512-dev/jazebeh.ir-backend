@@ -133,7 +133,7 @@ fmt:
 
 ci-fmt-check:
 	@echo "Checking Go formatting..."
-	@unformatted=$$(find . -path ./vendor -prune -o -name '*.go' -print | xargs gofmt -l); \
+	@unformatted=$$(find . \( -path ./vendor -o -path ./.gomodcache -o -path ./.git \) -prune -o -name '*.go' -print | xargs gofmt -l); \
 	if [ -n "$$unformatted" ]; then \
 		echo "The following files are not gofmt-formatted:"; \
 		echo "$$unformatted"; \

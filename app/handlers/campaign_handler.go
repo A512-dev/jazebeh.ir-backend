@@ -519,8 +519,7 @@ func (h *CampaignHandler) GetCampaignActionMetrics(c fiber.Ctx) error {
 // @Produce json
 // @Security BearerAuth
 // @Param uuid path string true "Owned campaign UUID" format(uuid)
-// @Param request body dto.StartSmartTargetingCapacityCalculationRequest false "Score-class selection; omitted reuses the campaign
-// selection, with an empty campaign selection meaning A, B, and C"
+// @Param request body dto.StartSmartTargetingCapacityCalculationRequest false "Score classes; omitted uses campaign selection, or A/B/C when empty"
 // @Success 202 {object} dto.APIResponse{data=dto.SmartTargetingCapacityCalculationResponse}
 // @Router /api/v1/campaigns/{uuid}/smart-targeting/capacity-calculations [post]
 func (h *CampaignHandler) StartSmartTargetingCapacityCalculation(c fiber.Ctx) error {
@@ -1517,12 +1516,9 @@ func (h *CampaignHandler) CalculateCampaignCostV2(c fiber.Ctx) error {
 // @Produce json
 // @Param page query int true "Page number"
 // @Param limit query int true "Items per page (max 100)"
-// @Param orderby query string false "Order by
-// (newest|oldest|phase_test_first|phase_execution_first|highest_click_rate|lowest_click_rate|schedule_at_asc|schedule_at_desc)"
-// default(newest)
+// @Param orderby query string false "Campaign ordering" default(newest) Enums(newest,oldest,phase_test_first,phase_execution_first,highest_click_rate,lowest_click_rate,schedule_at_asc,schedule_at_desc)
 // @Param title query string false "Filter by title (contains)"
-// @Param status query string false "Filter by status
-// (initiated|in-progress|waiting-for-approval|approved|rejected|running|executed|expired|cancelled|cancelled-by-admin)"
+// @Param status query string false "Filter by campaign status"
 // @Success 200 {object} dto.APIResponse{data=dto.ListCampaignsResponse}
 // @Failure 400 {object} dto.APIResponse "Validation error"
 // @Failure 401 {object} dto.APIResponse "Unauthorized"

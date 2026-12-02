@@ -46,8 +46,7 @@ func (h *LineNumberAdminHandler) SuccessResponse(c fiber.Ctx, status int, messag
 
 // CreateLineNumber creates a new line number or updates an existing one (admin only)
 // @Summary Create Line Number (Admin)
-// @Description Create a line number with name (optional), unique value, price factor, priority (optional), and is_active (optional). If the
-// line number already exists, its mutable fields are updated.
+// @Description Create a line number or update an existing line's mutable fields.
 // @Description smart_targeting_color_selection is black or white-then-pink; it defaults to white-then-pink for new lines and is preserved on existing lines when omitted. It applies only to Smart Targeting.
 // @Tags Admin Line Numbers
 // @Accept json
