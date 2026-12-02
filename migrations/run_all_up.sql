@@ -520,5 +520,8 @@
 \echo 'Running 0170_add_bundle_action_file_staging_status.sql...'
 \i migrations/0170_add_bundle_action_file_staging_status.sql
 
+\echo 'Running 0171_add_line_smart_targeting_color.sql...'
+\i migrations/0171_add_line_smart_targeting_color.sql
+
 \echo 'All migrations completed successfully!'
 \echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.' 

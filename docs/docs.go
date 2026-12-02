@@ -9398,6 +9398,7 @@ const docTemplate = `{
                 "price_factor"
             ],
             "properties": {
+                "smart_targeting_color_selection": {"type": "string", "enum": ["black", "white-then-pink"]},
                 "is_active": {
                     "type": "boolean"
                 },
@@ -10074,6 +10075,7 @@ const docTemplate = `{
         "dto.AdminLineNumberDTO": {
             "type": "object",
             "properties": {
+                "smart_targeting_color_selection": {"type": "string"},
                 "created_at": {
                     "type": "string"
                 },
@@ -10716,6 +10718,7 @@ const docTemplate = `{
                 "id"
             ],
             "properties": {
+                "smart_targeting_color_selection": {"type": "string", "enum": ["black", "white-then-pink"]},
                 "id": {
                     "type": "integer"
                 },

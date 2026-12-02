@@ -11,6 +11,7 @@ import (
 type lineNumberPriceFactorRepoStub struct {
 	byValueResult *models.LineNumber
 	updated       *models.LineNumber
+	batch         []*models.LineNumber
 }
 
 func (s *lineNumberPriceFactorRepoStub) ByFilter(context.Context, models.LineNumberFilter, string, int, int) ([]*models.LineNumber, error) {
@@ -48,8 +49,34 @@ func (s *lineNumberPriceFactorRepoStub) Update(_ context.Context, line *models.L
 	return nil
 }
 
-func (s *lineNumberPriceFactorRepoStub) UpdateBatch(context.Context, []*models.LineNumber) error {
+func (s *lineNumberPriceFactorRepoStub) UpdateBatch(_ context.Context, lines []*models.LineNumber) error {
+	s.batch = lines
 	return nil
+}
+
+func TestAdminLineNumberColorSelection(t *testing.T) {
+	existing := &models.LineNumber{ID: 12, LineNumber: "30001234", Provider: models.SMSProviderCandoo, SmartTargetingColorSelection: models.SmartTargetingColorBlack}
+	repo := &lineNumberPriceFactorRepoStub{byValueResult: existing}
+	flow := &AdminLineNumberFlowImpl{lineRepo: repo}
+	request := &dto.AdminCreateLineNumberRequest{LineNumber: existing.LineNumber, PriceFactor: 1}
+	result, err := flow.Create(context.Background(), request, nil)
+	if err != nil || result.SmartTargetingColorSelection != "black" {
+		t.Fatalf("omitted selection must preserve existing value: result=%+v err=%v", result, err)
+	}
+	selection := "white-then-pink"
+	request.SmartTargetingColorSelection = &selection
+	result, err = flow.Create(context.Background(), request, nil)
+	if err != nil || repo.updated.SmartTargetingColorSelection != models.SmartTargetingColorWhiteThenPink || result.SmartTargetingColorSelection != selection {
+		t.Fatalf("updated selection: result=%+v err=%v", result, err)
+	}
+	err = flow.UpdateBatch(context.Background(), &dto.AdminUpdateLineNumbersRequest{Items: []dto.AdminUpdateLineNumberItem{{ID: 12, SmartTargetingColorSelection: &selection}}}, nil)
+	if err != nil || len(repo.batch) != 1 || repo.batch[0].SmartTargetingColorSelection != models.SmartTargetingColorWhiteThenPink {
+		t.Fatalf("batch selection: %+v, %v", repo.batch, err)
+	}
+	selection = "invalid"
+	if err := flow.UpdateBatch(context.Background(), &dto.AdminUpdateLineNumbersRequest{Items: []dto.AdminUpdateLineNumberItem{{ID: 12, SmartTargetingColorSelection: &selection}}}, nil); err == nil {
+		t.Fatal("invalid selection accepted")
+	}
 }
 
 func TestAdminLineNumberFlowUpdatePriceFactor(t *testing.T) {

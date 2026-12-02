@@ -186,6 +186,18 @@ func (s *CampaignFlowImpl) frozenCandooSmartTargetingTestSamplingIntent(
 	if len(allowedColors) != 1 || allowedColors[0] != "black" {
 		return nil, ErrSmartTargetingTestPreviewRequired
 	}
+	// This exception predates configurable colors and only applies to Candoo
+	// campaigns. Do not extend it to other providers configured as black.
+	if s.lineNumberRepo == nil || campaign.Spec.LineNumber == nil {
+		return nil, ErrSmartTargetingTestPreviewRequired
+	}
+	line, err := s.lineNumberRepo.ByValue(ctx, strings.TrimSpace(*campaign.Spec.LineNumber))
+	if err != nil {
+		return nil, err
+	}
+	if line == nil || line.Provider != models.SMSProviderCandoo {
+		return nil, ErrSmartTargetingTestPreviewRequired
+	}
 	if campaign.SmartTargetingTestSamplingInputHash == nil || campaign.SmartTargetingTestSamplingPreviewedAt == nil ||
 		campaign.SampleSizePerTag == nil ||
 		*campaign.SampleSizePerTag == 0 {
@@ -287,6 +299,9 @@ func (s *CampaignFlowImpl) currentOrFrozenSmartTargetingTestSamplingIntent(
 	legacyIntent, legacyErr := s.frozenCandooSmartTargetingTestSamplingIntent(ctx, campaign, requireSatisfied)
 	if legacyErr == nil {
 		return legacyIntent, nil
+	}
+	if !errors.Is(legacyErr, ErrSmartTargetingTestPreviewRequired) {
+		return nil, legacyErr
 	}
 	return nil, err
 }
