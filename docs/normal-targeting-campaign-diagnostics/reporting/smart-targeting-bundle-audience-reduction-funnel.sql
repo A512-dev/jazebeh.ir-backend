@@ -9,8 +9,8 @@
 -- Smart Targeting differences from the standard-targeting funnel:
 --   * selected tags and their order come from campaign_selected_tags;
 --   * score p33/p66 are calculated from the campaign's eligible tag union;
---   * SMS accepts only exact colors 'white' and 'pink'; other platforms have
---     no color predicate;
+--   * SMS uses the sender line's Smart Targeting color selection; missing
+--     lines default to white/pink. Other platforms have no color predicate;
 --   * bundle_audience_exclusions applies only to Test campaigns;
 --   * Test execution uses the persisted satisfied-tag subsequence, while its
 --     score bounds still use the complete selected-tag union.
@@ -20,8 +20,7 @@
 -- `remaining_before_*` and `remaining_after_*` are current-profile inventory
 -- within that campaign's selected-tag union; they do not apply phone, platform,
 -- grade, or Test-exclusion predicates. `scheduler_eligible_*` applies all those
--- predicates and is therefore the useful capacity result. For SMS campaigns,
--- scheduler_eligible_black_count is expected to be zero.
+-- predicates and is therefore the useful capacity result.
 --
 -- This is a present-time reconstruction. Mutable profile tags, colors, phones,
 -- and scores are not historical snapshots. Test `scheduler_eligible_count` is
@@ -44,6 +43,7 @@ smart_campaigns AS MATERIALIZED (
         campaign.sample_size_per_tag,
         NULLIF(BTRIM(campaign.spec->>'title'), '') AS campaign_title,
         LOWER(BTRIM(campaign.spec->>'platform')) AS platform,
+        COALESCE(line.smart_targeting_color_selection, 'white-then-pink') AS color_selection,
         selected.selected_tag_ids,
         selected.selected_tag_titles,
         COALESCE(
@@ -58,6 +58,8 @@ smart_campaigns AS MATERIALIZED (
     FROM params
     JOIN campaigns AS campaign
       ON campaign.bundle_id = params.bundle_id
+    LEFT JOIN line_numbers AS line
+      ON line.line_number = BTRIM(campaign.spec->>'line_number')
     LEFT JOIN processed_campaigns AS processed
       ON processed.campaign_id = campaign.id
      AND processed.is_current
@@ -153,7 +155,8 @@ profile_flags AS MATERIALIZED (
         profile.phone_number IS NOT NULL
           AND BTRIM(profile.phone_number) <> '' AS has_usable_phone,
         campaign.platform <> 'sms'
-          OR profile.color IN ('white', 'pink') AS platform_color_matches,
+          OR (campaign.color_selection = 'black' AND profile.color = 'black')
+          OR (campaign.color_selection = 'white-then-pink' AND profile.color IN ('white', 'pink')) AS platform_color_matches,
         profile.tags && campaign.execution_tag_ids
             AS execution_tag_matches,
         campaign.phase = 'test'::campaign_phase

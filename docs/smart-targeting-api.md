@@ -138,16 +138,24 @@ Count fields are present only for a current calculated generation, so missing
 is distinct from a real zero. A calculation is current only while its selected
 tags, score classes, platform eligibility, Test Bundle-exclusion mode,
 algorithm/input fingerprint, Bundle allocation fingerprint, and expiry still
-match. SMS generations count only white/pink audiences. Smart Targeting Test
+match. SMS generations use the sender line's `smart_targeting_color_selection`:
+`black` selects black audiences; `white-then-pink` selects white and pink.
+Missing line configuration defaults to white/pink. This setting is independent
+of the SMS provider and does not change standard SMS targeting. Smart Targeting Test
 generations also exclude the Bundle audience-exclusion list. Generations
 normally expire after 24 hours; a scheduled campaign extends expiry to at
 least 24 hours after its scheduled time.
 
-Changing selection or score classes makes previous results stale. Approved and
+Changing selected tags, score classes, or line color selection makes previous results stale. Approved and
 not-yet-materialized campaign allocations are deducted to close the
 approval-to-scheduler reservation gap. Campaign cost/finalization, approval,
 and Execution preparation require a current exact capacity and can return a
 pending/recalculation conflict. Test sampling itself does not.
+
+A compatibility path can retain a complete, already reserved Test selection
+for a finalized Candoo campaign when its current line selection is black. Its
+historical records do not distinguish a pre-policy selection from a later
+selection made before a line's color setting changed.
 
 ## Campaign fields
 

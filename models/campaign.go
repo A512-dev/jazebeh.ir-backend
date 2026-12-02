@@ -187,13 +187,12 @@ func IsValidCampaignAudienceTargetingMethod(method string) bool {
 }
 
 // SmartTargetingAllowedColors returns the audience colors eligible for Smart
-// Targeting. Candoo Smart Targeting uses only black audiences, while PayamSMS
-// retains its white/pink restriction. An empty result means no restriction.
-func SmartTargetingAllowedColors(platform string, provider SMSProvider) []string {
+// Targeting using the configured line selection. An empty result means no restriction.
+func SmartTargetingAllowedColors(platform string, selection SmartTargetingColorSelection) []string {
 	if !strings.EqualFold(strings.TrimSpace(platform), CampaignPlatformSMS) {
 		return nil
 	}
-	if provider == SMSProviderCandoo {
+	if selection == SmartTargetingColorBlack {
 		return []string{"black"}
 	}
 	return []string{"white", "pink"}

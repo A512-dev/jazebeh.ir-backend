@@ -207,6 +207,9 @@ definitions:
     type: object
   dto.AdminCreateLineNumberRequest:
     properties:
+      smart_targeting_color_selection:
+        enum: [black, white-then-pink]
+        type: string
       is_active:
         type: boolean
       line_number:
@@ -660,6 +663,8 @@ definitions:
     type: object
   dto.AdminLineNumberDTO:
     properties:
+      smart_targeting_color_selection:
+        type: string
       created_at:
         type: string
       id:
@@ -1085,6 +1090,9 @@ definitions:
     type: object
   dto.AdminUpdateLineNumberItem:
     properties:
+      smart_targeting_color_selection:
+        enum: [black, white-then-pink]
+        type: string
       id:
         type: integer
       is_active:
