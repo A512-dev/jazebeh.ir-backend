@@ -157,6 +157,9 @@ monitoring/
 .cache/
 *.cache
 
+# Graphify installation, cache, and generated graph
+/graphify-out/
+
 # Local development
 .local/
 local/

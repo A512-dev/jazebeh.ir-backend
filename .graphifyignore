@@ -1,0 +1,22 @@
+# Local state and credentials
+/.agents/
+/.aws/
+/.codex/
+/data/
+/graphify-out/
+/.env*
+*.env
+*.env.*
+*.pem
+*.key
+*.csv
+*.tsv
+*.jsonl
+*.xlsx
+
+# Build products, generated Swagger, and database dumps
+/bin/
+/__debug_bin*
+/docs/docs.go
+/docs/swagger*
+/docker/postgres/init*.sql

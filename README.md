@@ -46,6 +46,8 @@ py-ai/                 Offline/auxiliary Python tooling for audiences and tags
 
 `main.go` wires configuration, logging, Sentry, PostgreSQL, Redis, repositories, business flows, handlers, routes, campaign schedulers, and the metrics server.
 
+See the [Graphify setup guide](docs/graphify.md) to generate and browse a local code graph.
+
 ## Requirements
 
 - Go 1.26.x. The module declares `go 1.26.0` and `toolchain go1.26.2`.
