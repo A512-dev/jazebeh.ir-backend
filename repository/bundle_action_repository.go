@@ -120,6 +120,9 @@ func (r *BundleActionRepositoryImpl) ClaimPending(ctx context.Context, limit int
 	if limit < 1 {
 		limit = 1
 	}
+	// PostgreSQL stores timestamps at microsecond precision. The worker uses
+	// this timestamp to verify that it still owns the persisted lease.
+	at = at.Truncate(time.Microsecond)
 	var out []*models.BundleActionFile
 	err := r.getDB(ctx).Transaction(func(tx *gorm.DB) error {
 		var rows []*models.BundleActionFile
