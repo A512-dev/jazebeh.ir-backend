@@ -6,11 +6,41 @@ import (
 
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ShortLinkClickRepositoryImpl implements ShortLinkClickRepository
 type ShortLinkClickRepositoryImpl struct {
 	*BaseRepository[models.ShortLinkClick, any]
+}
+
+// StoreBufferedClicks atomically stores idempotent local events and updates
+// campaign counters. Inputs are copied because GORM populates inserted IDs.
+func (r *ShortLinkClickRepositoryImpl) StoreBufferedClicks(ctx context.Context, clicks []*models.ShortLinkClick) error {
+	if len(clicks) == 0 {
+		return nil
+	}
+	rows := make([]*models.ShortLinkClick, 0, len(clicks))
+	ids := make([]string, 0, len(clicks))
+	for _, click := range clicks {
+		if click == nil || click.EventUUID == nil {
+			return errors.New("buffered click missing event UUID")
+		}
+		copy := *click
+		copy.ID = 0
+		rows = append(rows, &copy)
+		ids = append(ids, click.EventUUID.String())
+	}
+	return WithTransaction(ctx, r.DB, func(txCtx context.Context) error {
+		db := r.getDB(txCtx).WithContext(txCtx)
+		if err := waitClickRateBatch(db); err != nil {
+			return err
+		}
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(rows, 500).Error; err != nil {
+			return err
+		}
+		return materializeClicks(db, "clk.event_uuid IN ?", ids)
+	})
 }
 
 func NewShortLinkClickRepository(db *gorm.DB) ShortLinkClickRepository {

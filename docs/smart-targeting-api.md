@@ -42,12 +42,17 @@ the materialized value, with unavailable rows last.
 
 The effective tag source is resolved per Bundle:
 
-- if the Bundle has a current completed smart-tag evaluation, the complete
-  score snapshot supplies tag metadata, capacity, fit score, and explanation
-  fields;
+- if the Bundle has at least one current score whose tag is active, the completed
+  score snapshot supplies the fit score and explanation fields, while tag name,
+  display title, persona, and capacity are read from the live `tags` row;
 - otherwise, active live `tags` rows are used and evaluation fields are null.
 
-Sources are never partially merged. An unevaluated Bundle defaults to tag ID
+Tag metadata is therefore always current: renaming a tag or changing its
+audience count is visible immediately without waiting for a new evaluation.
+Sources are never partially merged, so a tag created after the evaluation does
+not appear while any scored tag remains active. If all scored tags become
+inactive, the endpoint falls back to the full active catalog, including newer
+tags, and reports `evaluation_available: false`. An unevaluated Bundle defaults to tag ID
 ascending. An evaluated Bundle defaults to fit score descending with tag ID as
 the stable tie-breaker.
 
@@ -96,9 +101,12 @@ It selects from the entire filtered order, not a visible page, and replaces the
 complete selection. If fewer rows match than requested, all matching rows are
 selected. `count` must be between 1 and 10,000.
 
-`selected_raw_capacity` sums the capacity snapshot stored for each selected
-tag. It does not deduplicate audiences shared across tags and is not the exact
-usable capacity.
+`selected_raw_capacity` sums the current `tags.audience_count` for selected tags
+available in the tag table, excluding inactive and otherwise unavailable tags.
+It covers the entire available selection regardless of search, capacity filter,
+or pagination; `selected_tag_count` still counts all persisted selections.
+Null capacities contribute zero. It does not deduplicate
+audiences shared across tags and is not the exact usable capacity.
 
 ## Exact capacity calculations
 
@@ -138,16 +146,24 @@ Count fields are present only for a current calculated generation, so missing
 is distinct from a real zero. A calculation is current only while its selected
 tags, score classes, platform eligibility, Test Bundle-exclusion mode,
 algorithm/input fingerprint, Bundle allocation fingerprint, and expiry still
-match. SMS generations count only white/pink audiences. Smart Targeting Test
+match. SMS generations use the sender line's `smart_targeting_color_selection`:
+`black` selects black audiences; `white-then-pink` selects white and pink.
+Missing line configuration defaults to white/pink. This setting is independent
+of the SMS provider and does not change standard SMS targeting. Smart Targeting Test
 generations also exclude the Bundle audience-exclusion list. Generations
 normally expire after 24 hours; a scheduled campaign extends expiry to at
 least 24 hours after its scheduled time.
 
-Changing selection or score classes makes previous results stale. Approved and
+Changing selected tags, score classes, or line color selection makes previous results stale. Approved and
 not-yet-materialized campaign allocations are deducted to close the
 approval-to-scheduler reservation gap. Campaign cost/finalization, approval,
 and Execution preparation require a current exact capacity and can return a
 pending/recalculation conflict. Test sampling itself does not.
+
+A compatibility path can retain a complete, already reserved Test selection
+for a finalized Candoo campaign when its current line selection is black. Its
+historical records do not distinguish a pre-policy selection from a later
+selection made before a line's color setting changed.
 
 ## Campaign fields
 
@@ -279,5 +295,6 @@ remain null when the delivery denominator is zero.
 
 The Execution tag table's default order is materialized Test CTR descending,
 then Bundle persona-fit score descending for tags without Test CTR, then tag ID
-as the stable database-order fallback. Selecting tags snapshots display title,
-capacity, persona-fit score, Test CTR, and overall CTR for historical reports.
+as the stable database-order fallback. Selecting tags snapshots the current
+display title, capacity, persona-fit score, Test CTR, and overall CTR for
+historical reports.

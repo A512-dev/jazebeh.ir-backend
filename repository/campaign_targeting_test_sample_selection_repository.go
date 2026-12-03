@@ -54,9 +54,9 @@ WHERE member.selection_id = ?
 	   OR (
 	       LOWER(BTRIM(COALESCE(campaign.spec->>'platform', ''))) = 'sms'
 	       AND (
-	           (line.provider = 'candoo' AND (audience.color IS NULL OR audience.color <> 'black'))
+	           (line.smart_targeting_color_selection = 'black' AND (audience.color IS NULL OR audience.color <> 'black'))
 	           OR
-	           (COALESCE(line.provider, 'payamsms') <> 'candoo'
+	           (COALESCE(line.smart_targeting_color_selection, 'white-then-pink') <> 'black'
 	             AND (audience.color IS NULL OR audience.color <> ALL(ARRAY['white', 'pink']::text[])))
 	       )
 	   )

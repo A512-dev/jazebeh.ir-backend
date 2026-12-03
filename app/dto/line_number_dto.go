@@ -4,35 +4,41 @@ package dto
 // AdminCreateLineNumberRequest represents the payload to create a new line number
 // Admin-only endpoint
 type AdminCreateLineNumberRequest struct {
-	Name        *string `json:"name,omitempty"      validate:"omitempty,max=255"`
-	LineNumber  string  `json:"line_number"         validate:"required,min=3,max=50"`
-	Provider    string  `json:"provider,omitempty"  validate:"omitempty,oneof=payamsms candoo"`
-	PriceFactor float64 `json:"price_factor"        validate:"required,gt=0"`
-	Priority    *int    `json:"priority,omitempty"  validate:"omitempty"`
-	IsActive    *bool   `json:"is_active,omitempty" validate:"omitempty"`
+	Name                         *string `json:"name,omitempty"      validate:"omitempty,max=255"`
+	LineNumber                   string  `json:"line_number"         validate:"required,min=3,max=50"`
+	Provider                     string  `json:"provider,omitempty"  validate:"omitempty,oneof=payamsms candoo"`
+	UsageType                    *string `json:"usage_type,omitempty" validate:"omitempty,oneof=advertising own_users"`
+	SmartTargetingColorSelection *string `json:"smart_targeting_color_selection,omitempty" validate:"omitempty,oneof=black white-then-pink"`
+	PriceFactor                  float64 `json:"price_factor"        validate:"required,gt=0"`
+	Priority                     *int    `json:"priority,omitempty"  validate:"omitempty"`
+	IsActive                     *bool   `json:"is_active,omitempty" validate:"omitempty"`
 }
 
 // AdminLineNumberDTO represents a line number for responses
 type AdminLineNumberDTO struct {
-	ID          uint    `json:"id"`
-	UUID        string  `json:"uuid"`
-	Name        *string `json:"name,omitempty"`
-	LineNumber  string  `json:"line_number"`
-	Provider    string  `json:"provider"`
-	PriceFactor float64 `json:"price_factor"`
-	Priority    *int    `json:"priority,omitempty"`
-	IsActive    *bool   `json:"is_active"`
-	CreatedAt   string  `json:"created_at"`
-	UpdatedAt   string  `json:"updated_at"`
+	ID                           uint    `json:"id"`
+	UUID                         string  `json:"uuid"`
+	Name                         *string `json:"name,omitempty"`
+	LineNumber                   string  `json:"line_number"`
+	Provider                     string  `json:"provider"`
+	UsageType                    string  `json:"usage_type"`
+	SmartTargetingColorSelection string  `json:"smart_targeting_color_selection"`
+	PriceFactor                  float64 `json:"price_factor"`
+	Priority                     *int    `json:"priority,omitempty"`
+	IsActive                     *bool   `json:"is_active"`
+	CreatedAt                    string  `json:"created_at"`
+	UpdatedAt                    string  `json:"updated_at"`
 }
 
 // AdminUpdateLineNumberItem represents one update operation for a line number
 // All IDs must exist; price_factor must be > 0; other fields optional
 type AdminUpdateLineNumberItem struct {
-	ID       uint    `json:"id"                  validate:"required"`
-	Provider *string `json:"provider,omitempty"  validate:"omitempty,oneof=payamsms candoo"`
-	Priority *int    `json:"priority,omitempty"  validate:"omitempty"`
-	IsActive *bool   `json:"is_active,omitempty" validate:"omitempty"`
+	ID                           uint    `json:"id"                  validate:"required"`
+	Provider                     *string `json:"provider,omitempty"  validate:"omitempty,oneof=payamsms candoo"`
+	UsageType                    *string `json:"usage_type,omitempty" validate:"omitempty,oneof=advertising own_users"`
+	SmartTargetingColorSelection *string `json:"smart_targeting_color_selection,omitempty" validate:"omitempty,oneof=black white-then-pink"`
+	Priority                     *int    `json:"priority,omitempty"  validate:"omitempty"`
+	IsActive                     *bool   `json:"is_active,omitempty" validate:"omitempty"`
 }
 
 type AdminUpdateLineNumbersRequest struct {
@@ -62,6 +68,7 @@ type AdminLineNumberReportItem struct {
 // Only non-sensitive fields are exposed
 type ActiveLineNumberItem struct {
 	LineNumber  string  `json:"line_number"`
+	UsageType   string  `json:"usage_type"`
 	PriceFactor float64 `json:"price_factor"`
 }
 

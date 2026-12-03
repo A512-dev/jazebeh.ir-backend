@@ -186,6 +186,18 @@ func (s *CampaignFlowImpl) frozenCandooSmartTargetingTestSamplingIntent(
 	if len(allowedColors) != 1 || allowedColors[0] != "black" {
 		return nil, ErrSmartTargetingTestPreviewRequired
 	}
+	// This exception predates configurable colors and only applies to Candoo
+	// campaigns. Do not extend it to other providers configured as black.
+	if s.lineNumberRepo == nil || campaign.Spec.LineNumber == nil {
+		return nil, ErrSmartTargetingTestPreviewRequired
+	}
+	line, err := s.lineNumberRepo.ByValue(ctx, strings.TrimSpace(*campaign.Spec.LineNumber))
+	if err != nil {
+		return nil, err
+	}
+	if line == nil || line.Provider != models.SMSProviderCandoo {
+		return nil, ErrSmartTargetingTestPreviewRequired
+	}
 	if campaign.SmartTargetingTestSamplingInputHash == nil || campaign.SmartTargetingTestSamplingPreviewedAt == nil ||
 		campaign.SampleSizePerTag == nil ||
 		*campaign.SampleSizePerTag == 0 {
@@ -287,6 +299,9 @@ func (s *CampaignFlowImpl) currentOrFrozenSmartTargetingTestSamplingIntent(
 	legacyIntent, legacyErr := s.frozenCandooSmartTargetingTestSamplingIntent(ctx, campaign, requireSatisfied)
 	if legacyErr == nil {
 		return legacyIntent, nil
+	}
+	if !errors.Is(legacyErr, ErrSmartTargetingTestPreviewRequired) {
+		return nil, legacyErr
 	}
 	return nil, err
 }
@@ -923,18 +938,44 @@ func (s *CampaignFlowImpl) ExecuteSmartTargetingTestSamplingCalculation(
 		// Pricing must use the same final, locked campaign state that receives
 		// the published preview. Unrelated saves no longer invalidate sampling,
 		// so computing this before the lock could publish a stale cost.
-		pricePerMessage, err := s.computePricePerMessage(txCtx, lockedCampaign)
+		price, err := s.computePricePerMessage(txCtx, lockedCampaign)
 		if err != nil {
 			return err
 		}
-		cost, err := checkedCampaignCost(pricePerMessage, sample.effective)
+		cost, err := checkedCampaignCost(price.PricePerMessage, sample.effective)
 		if err != nil {
 			return err
 		}
+		zeroCostOverride := false
 		if customer, lookupErr := getCustomer(txCtx, s.customerRepo, calculation.CustomerID); lookupErr == nil &&
 			s.adminConfig.HasMobile(customer.RepresentativeMobile) {
 			cost = 0
+			zeroCostOverride = true
 		}
+
+		satisfiedIDs := make([]uint, 0, len(sample.satisfied))
+		for _, item := range sample.satisfied {
+			satisfiedIDs = append(satisfiedIDs, item.TagID)
+		}
+		logCampaignCostCalculation(txCtx, campaignCostCalculationLog{
+			Event:             "smart_targeting_sampling_cost_calculated",
+			CustomerID:        calculation.CustomerID,
+			CampaignID:        calculation.CampaignID,
+			Targeting:         lockedCampaign.Spec.EffectiveAudienceTargetingMethod(),
+			Phase:             string(lockedCampaign.Phase),
+			Status:            string(lockedCampaign.Status),
+			Price:             &price,
+			AvailableCapacity: sample.effective,
+			NumTargetAudience: sample.effective,
+			TotalCost:         cost,
+			ZeroCostOverride:  zeroCostOverride,
+			SmartTargeting: smartTargetingTestIntentCostLog(
+				lockedCampaign.SampleSizePerTag,
+				satisfiedIDs,
+				sample.effective,
+				nil,
+			),
+		})
 		satisfied := make(pq.Int64Array, 0, len(sample.satisfied))
 		for _, item := range sample.satisfied {
 			satisfied = append(satisfied, int64(item.TagID))

@@ -55,6 +55,52 @@ fn link(code: String) -> LinkInput {
 
 #[tokio::test]
 #[ignore = "requires EXTERNAL_SHORTLINK_TEST_DATABASE_URL"]
+async fn click_fetch_waits_for_lower_uncommitted_id() {
+    let database_url = env::var("EXTERNAL_SHORTLINK_TEST_DATABASE_URL")
+        .expect("EXTERNAL_SHORTLINK_TEST_DATABASE_URL must be set");
+    let pool = PgPool::connect(&database_url).await.unwrap();
+    let database = Database::new(&settings(database_url)).unwrap();
+    let code = format!("order-{}", Uuid::new_v4().simple());
+    let mapping = link(code.clone()).validate_and_normalize().unwrap();
+    database.upload_links(&[mapping]).await.unwrap();
+    let stored_link = database.lookup_link(&code).await.unwrap().unwrap();
+    let first = click_from_link(&stored_link, None, None, None);
+    let second = click_from_link(&stored_link, None, None, None);
+    let mut pending = pool.begin().await.unwrap();
+    let first_id: i64 = sqlx::query_scalar(
+        "INSERT INTO clicks (event_id, short_code, link_id, long_url, clicked_at) VALUES ($1, $2, $3, $4, $5) RETURNING click_id",
+    )
+    .bind(first.event_id)
+    .bind(&first.short_code)
+    .bind(first.link_id)
+    .bind(&first.long_url)
+    .bind(first.clicked_at)
+    .fetch_one(&mut *pending)
+    .await
+    .unwrap();
+    database.insert_click(&second).await.unwrap();
+    let second_id: i64 = sqlx::query_scalar("SELECT click_id FROM clicks WHERE event_id=$1")
+        .bind(second.event_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(first_id < second_id);
+    let reader = database.clone();
+    let mut page_task = tokio::spawn(async move { reader.fetch_clicks(first_id - 1, 100).await });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut page_task)
+            .await
+            .is_err(),
+        "fetch crossed an uncommitted lower ID"
+    );
+    pending.commit().await.unwrap();
+    let (page, _) = page_task.await.unwrap().unwrap();
+    assert!(page.iter().any(|click| click.click_id == first_id));
+    assert!(page.iter().any(|click| click.click_id == second_id));
+}
+
+#[tokio::test]
+#[ignore = "requires EXTERNAL_SHORTLINK_TEST_DATABASE_URL"]
 async fn postgres_mapping_click_cursor_and_idempotency() {
     let database_url = env::var("EXTERNAL_SHORTLINK_TEST_DATABASE_URL")
         .expect("EXTERNAL_SHORTLINK_TEST_DATABASE_URL must be set");

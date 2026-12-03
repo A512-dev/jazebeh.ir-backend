@@ -9,15 +9,21 @@ import (
 )
 
 type lineNumberPriceFactorRepoStub struct {
-	byValueResult *models.LineNumber
-	updated       *models.LineNumber
+	byValueResult  *models.LineNumber
+	byFilterResult []*models.LineNumber
+	updated        *models.LineNumber
+	batch          []*models.LineNumber
+	saved          *models.LineNumber
 }
 
 func (s *lineNumberPriceFactorRepoStub) ByFilter(context.Context, models.LineNumberFilter, string, int, int) ([]*models.LineNumber, error) {
-	return nil, nil
+	return s.byFilterResult, nil
 }
 
-func (s *lineNumberPriceFactorRepoStub) Save(context.Context, *models.LineNumber) error { return nil }
+func (s *lineNumberPriceFactorRepoStub) Save(_ context.Context, line *models.LineNumber) error {
+	s.saved = line
+	return nil
+}
 
 func (s *lineNumberPriceFactorRepoStub) SaveBatch(context.Context, []*models.LineNumber) error {
 	return nil
@@ -48,8 +54,34 @@ func (s *lineNumberPriceFactorRepoStub) Update(_ context.Context, line *models.L
 	return nil
 }
 
-func (s *lineNumberPriceFactorRepoStub) UpdateBatch(context.Context, []*models.LineNumber) error {
+func (s *lineNumberPriceFactorRepoStub) UpdateBatch(_ context.Context, lines []*models.LineNumber) error {
+	s.batch = lines
 	return nil
+}
+
+func TestAdminLineNumberColorSelection(t *testing.T) {
+	existing := &models.LineNumber{ID: 12, LineNumber: "30001234", Provider: models.SMSProviderCandoo, SmartTargetingColorSelection: models.SmartTargetingColorBlack}
+	repo := &lineNumberPriceFactorRepoStub{byValueResult: existing}
+	flow := &AdminLineNumberFlowImpl{lineRepo: repo}
+	request := &dto.AdminCreateLineNumberRequest{LineNumber: existing.LineNumber, PriceFactor: 1}
+	result, err := flow.Create(context.Background(), request, nil)
+	if err != nil || result.SmartTargetingColorSelection != "black" {
+		t.Fatalf("omitted selection must preserve existing value: result=%+v err=%v", result, err)
+	}
+	selection := "white-then-pink"
+	request.SmartTargetingColorSelection = &selection
+	result, err = flow.Create(context.Background(), request, nil)
+	if err != nil || repo.updated.SmartTargetingColorSelection != models.SmartTargetingColorWhiteThenPink || result.SmartTargetingColorSelection != selection {
+		t.Fatalf("updated selection: result=%+v err=%v", result, err)
+	}
+	err = flow.UpdateBatch(context.Background(), &dto.AdminUpdateLineNumbersRequest{Items: []dto.AdminUpdateLineNumberItem{{ID: 12, SmartTargetingColorSelection: &selection}}}, nil)
+	if err != nil || len(repo.batch) != 1 || repo.batch[0].SmartTargetingColorSelection != models.SmartTargetingColorWhiteThenPink {
+		t.Fatalf("batch selection: %+v, %v", repo.batch, err)
+	}
+	selection = "invalid"
+	if err := flow.UpdateBatch(context.Background(), &dto.AdminUpdateLineNumbersRequest{Items: []dto.AdminUpdateLineNumberItem{{ID: 12, SmartTargetingColorSelection: &selection}}}, nil); err == nil {
+		t.Fatal("invalid selection accepted")
+	}
 }
 
 func TestAdminLineNumberFlowUpdatePriceFactor(t *testing.T) {
@@ -75,5 +107,127 @@ func TestAdminLineNumberFlowUpdatePriceFactor(t *testing.T) {
 	}
 	if existing.PriceFactor != 1.35 {
 		t.Fatalf("record price_factor = %v, want 1.35", existing.PriceFactor)
+	}
+}
+
+func TestAdminLineNumberUsageType(t *testing.T) {
+	tests := []struct {
+		name      string
+		provider  string
+		usageType *string
+		existing  *models.LineNumber
+		want      models.LineNumberUsageType
+		wantErr   bool
+	}{
+		{
+			name:     "candoo defaults to own users",
+			provider: string(models.SMSProviderCandoo),
+			want:     models.LineNumberUsageOwnUsers,
+		},
+		{
+			name:     "payamsms defaults to advertising",
+			provider: string(models.SMSProviderPayamSMS),
+			want:     models.LineNumberUsageAdvertising,
+		},
+		{
+			name:      "explicit value overrides provider default",
+			provider:  string(models.SMSProviderCandoo),
+			usageType: stringPtr("advertising"),
+			want:      models.LineNumberUsageAdvertising,
+		},
+		{
+			name:      "explicit value updates existing row",
+			provider:  string(models.SMSProviderCandoo),
+			usageType: stringPtr("own_users"),
+			existing: &models.LineNumber{
+				ID:         12,
+				LineNumber: "30001234",
+				Provider:   models.SMSProviderPayamSMS,
+				UsageType:  models.LineNumberUsageAdvertising,
+			},
+			want: models.LineNumberUsageOwnUsers,
+		},
+		{
+			name:     "omitted value preserves existing row",
+			provider: string(models.SMSProviderPayamSMS),
+			existing: &models.LineNumber{
+				ID:         12,
+				LineNumber: "30001234",
+				Provider:   models.SMSProviderCandoo,
+				UsageType:  models.LineNumberUsageOwnUsers,
+			},
+			want: models.LineNumberUsageOwnUsers,
+		},
+		{
+			name:      "invalid value is rejected",
+			provider:  string(models.SMSProviderPayamSMS),
+			usageType: stringPtr("transactional"),
+			wantErr:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &lineNumberPriceFactorRepoStub{byValueResult: tt.existing}
+			flow := &AdminLineNumberFlowImpl{lineRepo: repo}
+			req := &dto.AdminCreateLineNumberRequest{
+				LineNumber:  "30009999",
+				Provider:    tt.provider,
+				UsageType:   tt.usageType,
+				PriceFactor: 1,
+			}
+			result, err := flow.Create(context.Background(), req, nil)
+			if tt.wantErr {
+				if err == nil || !IsLineNumberUsageTypeInvalid(err) {
+					t.Fatalf("expected invalid usage type error, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Create returned error: %v", err)
+			}
+			if result.UsageType != string(tt.want) {
+				t.Fatalf("usage_type = %q, want %q", result.UsageType, tt.want)
+			}
+		})
+	}
+}
+
+func TestAdminLineNumberUsageTypeBatchUpdate(t *testing.T) {
+	repo := &lineNumberPriceFactorRepoStub{}
+	flow := &AdminLineNumberFlowImpl{lineRepo: repo}
+	usageType := string(models.LineNumberUsageOwnUsers)
+	err := flow.UpdateBatch(context.Background(), &dto.AdminUpdateLineNumbersRequest{
+		Items: []dto.AdminUpdateLineNumberItem{{ID: 7, UsageType: &usageType}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("UpdateBatch returned error: %v", err)
+	}
+	if len(repo.batch) != 1 || repo.batch[0].UsageType != models.LineNumberUsageOwnUsers {
+		t.Fatalf("batch usage_type = %+v, want own_users", repo.batch)
+	}
+
+	invalid := "transactional"
+	err = flow.UpdateBatch(context.Background(), &dto.AdminUpdateLineNumbersRequest{
+		Items: []dto.AdminUpdateLineNumberItem{{ID: 7, UsageType: &invalid}},
+	}, nil)
+	if err == nil || !IsLineNumberUsageTypeInvalid(err) {
+		t.Fatalf("expected invalid usage type error, got %v", err)
+	}
+}
+
+func TestListActiveLineNumbersIncludesUsageType(t *testing.T) {
+	repo := &lineNumberPriceFactorRepoStub{byFilterResult: []*models.LineNumber{{
+		LineNumber:  "30001234",
+		UsageType:   models.LineNumberUsageOwnUsers,
+		PriceFactor: 1.25,
+	}}}
+	flow := NewLineNumberFlow(repo)
+	result, err := flow.ListActiveLineNumbers(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListActiveLineNumbers returned error: %v", err)
+	}
+	if len(result.Items) != 1 || result.Items[0].UsageType != string(models.LineNumberUsageOwnUsers) {
+		t.Fatalf("items = %+v, want one own_users line", result.Items)
 	}
 }

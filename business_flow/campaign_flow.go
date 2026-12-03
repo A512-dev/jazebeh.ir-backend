@@ -656,7 +656,9 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 		return nil, NewBusinessError("PAGE_PRICE_NOT_FOUND", "Page price not found", ErrPagePriceNotFound)
 	}
 
-	cost, err := s.CalculateCampaignCost(ctx, &dto.CalculateCampaignCostRequest{
+	var finalCostLog campaignCostCalculationLog
+	costCtx := context.WithValue(ctx, campaignCostLogContextKey{}, &finalCostLog)
+	cost, err := s.CalculateCampaignCost(costCtx, &dto.CalculateCampaignCostRequest{
 		CampaignID: campaign.ID,
 		CustomerID: campaign.CustomerID,
 	}, metadata)
@@ -911,6 +913,11 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 		_ = s.createAuditLog(ctx, &customer, models.AuditActionCampaignUpdateFailed, errMsg, false, &errMsg, metadata)
 		return nil, executionReservationBusinessError(err)
 	}
+
+	finalCostLog.Event = "campaign_cost_finalized"
+	finalCostLog.Status = string(campaign.Status)
+	finalCostLog.PersistedBudget = campaign.Spec.Budget
+	logCampaignCostCalculation(ctx, finalCostLog)
 
 	// Send admin notifications after the transaction commits so network
 	// latency does not extend the transaction lifetime.
@@ -1170,8 +1177,7 @@ func (s *CampaignFlowImpl) CloneCampaign(
 		}
 		src = *lockedSource
 
-		ensureCampaignSpecDefaults(&src.Spec)
-		src.Spec.ScheduleAt = nil // Clear schedule to avoid cloning campaigns with past schedule times
+		src.Spec = campaignSpecForClone(src.Spec)
 		clone = models.Campaign{
 			UUID:             uuid.New(),
 			CustomerID:       src.CustomerID,
@@ -1219,6 +1225,16 @@ func (s *CampaignFlowImpl) CloneCampaign(
 		Status:    string(clone.Status),
 		CreatedAt: clone.CreatedAt.Format(time.RFC3339),
 	}, nil
+}
+
+// campaignSpecForClone keeps a clone editable by resetting configuration that
+// cannot safely be reused. In particular, an SMS sender may no longer be
+// active or compatible when the clone is created, so it must be selected again.
+func campaignSpecForClone(spec models.CampaignSpec) models.CampaignSpec {
+	ensureCampaignSpecDefaults(&spec)
+	spec.ScheduleAt = nil // Do not copy a schedule that may already be in the past.
+	spec.LineNumber = nil
+	return spec
 }
 
 // CancelCampaign allows a customer to cancel their own campaign and refunds budget according to current campaign status.
@@ -2032,6 +2048,9 @@ func (s *CampaignFlowImpl) CalculateCampaignCapacity(
 		return nil, NewBusinessError("CAMPAIGN_LOOKUP_FAILED", "Failed to lookup campaign", err)
 	}
 	ensureCampaignSpecDefaults(&campaign.Spec)
+	if capture, ok := ctx.Value(campaignCapacityLogContextKey{}).(*campaignCapacitySpecLog); ok {
+		*capture = capacitySpecLog(campaign.Spec)
+	}
 
 	usingTargetAudienceExcelFile := campaign.Spec.UsesExcelTargeting()
 	if campaign.Spec.UsesSmartTargeting() {
@@ -2340,10 +2359,13 @@ func (s *CampaignFlowImpl) CalculateCampaignCost(
 		return nil, NewBusinessError("CAMPAIGN_LOOKUP_FAILED", "Failed to lookup campaign", err)
 	}
 
-	pricePerMsg, availableCapacity, err := s.computeCostInputs(ctx, campaign, metadata)
+	inputs, err := s.computeCostInputs(ctx, campaign, metadata)
 	if err != nil {
 		return nil, err
 	}
+	pricePerMsg := inputs.Price.PricePerMessage
+	availableCapacity := inputs.AvailableCapacity
+	smartTargetingLog := inputs.SmartTargeting
 
 	numTargetAudience := availableCapacity
 	if campaign.Spec.UsesSmartTargeting() && campaign.Phase == models.CampaignPhaseTest {
@@ -2364,6 +2386,7 @@ func (s *CampaignFlowImpl) CalculateCampaignCost(
 		}
 		numTargetAudience = intent.effective
 		availableCapacity = intent.effective
+		smartTargetingLog = smartTargetingTestIntentCostLog(campaign.SampleSizePerTag, intent.satisfied, intent.effective, smartTargetingLog)
 	}
 	budget := campaign.Spec.Budget
 	if req.Budget != nil {
@@ -2378,12 +2401,31 @@ func (s *CampaignFlowImpl) CalculateCampaignCost(
 		return nil, err
 	}
 
+	zeroCostOverride := false
 	if req.CustomerID != 0 {
 		customer, err := getCustomer(ctx, s.customerRepo, req.CustomerID)
 		if err == nil && s.adminConfig.HasMobile(customer.RepresentativeMobile) {
 			totalCost = 0
+			zeroCostOverride = true
 		}
 	}
+
+	logCampaignCostCalculation(ctx, campaignCostCalculationLog{
+		Event:             "campaign_cost_calculated",
+		CustomerID:        campaign.CustomerID,
+		CampaignID:        campaign.ID,
+		Targeting:         campaign.Spec.EffectiveAudienceTargetingMethod(),
+		Phase:             string(campaign.Phase),
+		Status:            string(campaign.Status),
+		Price:             &inputs.Price,
+		AvailableCapacity: availableCapacity,
+		Budget:            budget,
+		NumTargetAudience: numTargetAudience,
+		TotalCost:         totalCost,
+		ZeroCostOverride:  zeroCostOverride,
+		SmartTargeting:    smartTargetingLog,
+		CapacitySpec:      inputs.CapacitySpec,
+	})
 
 	return &dto.CalculateCampaignCostResponse{
 		Message:           "Campaign cost calculated successfully",
@@ -2405,11 +2447,15 @@ func (s *CampaignFlowImpl) CalculateCampaignCostV2(
 		return nil, NewBusinessError("CAMPAIGN_LOOKUP_FAILED", "Failed to lookup campaign", err)
 	}
 
-	pricePerMsg, availableCapacity, err := s.computeCostInputs(ctx, campaign, metadata)
+	inputs, err := s.computeCostInputs(ctx, campaign, metadata)
 	if err != nil {
 		return nil, err
 	}
+	pricePerMsg := inputs.Price.PricePerMessage
+	availableCapacity := inputs.AvailableCapacity
+	smartTargetingLog := inputs.SmartTargeting
 
+	requestedMessages := req.NumMessages
 	numTargetAudience := req.NumMessages
 	if campaign.Spec.UsesSmartTargeting() && campaign.Phase == models.CampaignPhaseTest {
 		if currentErr := s.requireCurrentSmartTargetingTestSampling(ctx, &campaign); currentErr != nil {
@@ -2429,6 +2475,7 @@ func (s *CampaignFlowImpl) CalculateCampaignCostV2(
 		}
 		numTargetAudience = intent.effective
 		availableCapacity = intent.effective
+		smartTargetingLog = smartTargetingTestIntentCostLog(campaign.SampleSizePerTag, intent.satisfied, intent.effective, smartTargetingLog)
 	}
 	if campaign.Spec.UsesSmartTargeting() && campaign.Phase == models.CampaignPhaseExecution && numTargetAudience > availableCapacity {
 		return nil, NewBusinessError(
@@ -2446,12 +2493,31 @@ func (s *CampaignFlowImpl) CalculateCampaignCostV2(
 		return nil, err
 	}
 
+	zeroCostOverride := false
 	if req.CustomerID != 0 {
 		customer, err := getCustomer(ctx, s.customerRepo, req.CustomerID)
 		if err == nil && s.adminConfig.HasMobile(customer.RepresentativeMobile) {
 			totalCost = 0
+			zeroCostOverride = true
 		}
 	}
+
+	logCampaignCostCalculation(ctx, campaignCostCalculationLog{
+		Event:             "campaign_cost_calculated_v2",
+		CustomerID:        campaign.CustomerID,
+		CampaignID:        campaign.ID,
+		Targeting:         campaign.Spec.EffectiveAudienceTargetingMethod(),
+		Phase:             string(campaign.Phase),
+		Status:            string(campaign.Status),
+		Price:             &inputs.Price,
+		AvailableCapacity: availableCapacity,
+		NumMessages:       &requestedMessages,
+		NumTargetAudience: numTargetAudience,
+		TotalCost:         totalCost,
+		ZeroCostOverride:  zeroCostOverride,
+		SmartTargeting:    smartTargetingLog,
+		CapacitySpec:      inputs.CapacitySpec,
+	})
 
 	return &dto.CalculateCampaignCostResponse{
 		Message:           "Campaign cost calculated successfully",
@@ -2461,41 +2527,59 @@ func (s *CampaignFlowImpl) CalculateCampaignCostV2(
 	}, nil
 }
 
-func (s *CampaignFlowImpl) computePricePerMessage(ctx context.Context, campaign models.Campaign) (uint64, error) {
+func (s *CampaignFlowImpl) computePricePerMessage(ctx context.Context, campaign models.Campaign) (campaignPriceBreakdown, error) {
+	var breakdown campaignPriceBreakdown
+
 	platform, err := sanitizeCampaignPlatform(&campaign.Spec.Platform)
 	if err != nil {
-		return 0, NewBusinessError("CAMPAIGN_VALIDATION_FAILED", "Campaign validation failed", err)
+		return breakdown, NewBusinessError("CAMPAIGN_VALIDATION_FAILED", "Campaign validation failed", err)
 	}
+	breakdown.Platform = platform
 
 	if platform == models.CampaignPlatformSMS && (campaign.Spec.LineNumber == nil || strings.TrimSpace(*campaign.Spec.LineNumber) == "") {
-		return 0, NewBusinessError("LINE_NUMBER_REQUIRED", "Line number is required for SMS campaigns", ErrCampaignLineNumberRequired)
+		return breakdown, NewBusinessError("LINE_NUMBER_REQUIRED", "Line number is required for SMS campaigns", ErrCampaignLineNumberRequired)
 	}
 
 	usingTargetAudienceExcelFile := campaign.Spec.UsesExcelTargeting()
 	if len(campaign.Spec.Level3s) == 0 && !usingTargetAudienceExcelFile && !campaign.Spec.UsesSmartTargeting() {
-		return 0, NewBusinessError(
+		return breakdown, NewBusinessError(
 			"LEVEL3_REQUIRED",
 			"At least one level3 option or target audience Excel file is required for cost calculation",
 			ErrLevel3Required,
 		)
 	}
 
-	// Pricing constants
-	numParts := s.calculateParts(
+	breakdown.Level3s = append([]string(nil), campaign.Spec.Level3s...)
+	if campaign.Spec.Content != nil {
+		breakdown.ContentRuneCount = len([]rune(*campaign.Spec.Content))
+	}
+	if campaign.Spec.AdLink != nil {
+		breakdown.HasAdLink = strings.TrimSpace(*campaign.Spec.AdLink) != ""
+		breakdown.AdLinkHasUID = strings.Contains(*campaign.Spec.AdLink, "{uid}")
+	}
+	if campaign.Spec.ShortLinkDomain != nil {
+		breakdown.ShortLinkDomain = strings.TrimSpace(*campaign.Spec.ShortLinkDomain)
+	}
+
+	numParts, charCount := s.messageParts(
 		campaign.Spec.Content,
 		campaign.Spec.AdLink,
 		campaign.Spec.ShortLinkDomain,
 		platform,
 	)
+	breakdown.NumParts = numParts
+	breakdown.CharCount = charCount
 
 	lineNumberFactor := defaultLineNumberPriceFactor
 	if platform == models.CampaignPlatformSMS && campaign.Spec.LineNumber != nil && strings.TrimSpace(*campaign.Spec.LineNumber) != "" {
 		var err error
 		lineNumberFactor, err = s.fetchLineNumberPriceFactor(ctx, campaign.Spec.LineNumber)
 		if err != nil {
-			return 0, NewBusinessError("LINE_NUMBER_PRICE_FACTOR_FETCH_FAILED", "Failed to fetch line number price factor", err)
+			return breakdown, NewBusinessError("LINE_NUMBER_PRICE_FACTOR_FETCH_FAILED", "Failed to fetch line number price factor", err)
 		}
+		breakdown.LineNumber = strings.TrimSpace(*campaign.Spec.LineNumber)
 	}
+	breakdown.LineNumberPriceFactor = lineNumberFactor
 
 	segmentPriceFactor := defaultSegmentPriceFactor
 	if len(campaign.Spec.Level3s) > 0 && !usingTargetAudienceExcelFile && !campaign.Spec.UsesSmartTargeting() {
@@ -2503,17 +2587,17 @@ func (s *CampaignFlowImpl) computePricePerMessage(ctx context.Context, campaign 
 		if err != nil {
 			if errors.Is(err, ErrSegmentPriceFactorNotFound) {
 				s.notifyMissingSegmentPriceFactor(campaign.Spec.Level3s)
-				return 0, NewBusinessError(
+				return breakdown, NewBusinessError(
 					"SEGMENT_PRICE_FACTOR_NOT_FOUND",
 					"Segment price factor not found for provided level3 options",
 					ErrSegmentPriceFactorNotFound,
 				)
 			}
-			return 0, NewBusinessError("SEGMENT_PRICE_FACTOR_FETCH_FAILED", "Failed to fetch segment price factors", err)
+			return breakdown, NewBusinessError("SEGMENT_PRICE_FACTOR_FETCH_FAILED", "Failed to fetch segment price factors", err)
 		}
 		if maxFactor == 0 {
 			s.notifyMissingSegmentPriceFactor(campaign.Spec.Level3s)
-			return 0, NewBusinessError(
+			return breakdown, NewBusinessError(
 				"SEGMENT_PRICE_FACTOR_NOT_FOUND",
 				"Segment price factor not found for provided level3 options",
 				ErrSegmentPriceFactorNotFound,
@@ -2521,27 +2605,33 @@ func (s *CampaignFlowImpl) computePricePerMessage(ctx context.Context, campaign 
 		}
 		segmentPriceFactor = maxFactor
 	}
-
-	pricePerMsg := uint64(0)
+	breakdown.SegmentPriceFactor = segmentPriceFactor
 
 	pbp, err := s.platformBaseRepo.LatestByPlatform(ctx, platform)
 	if err != nil {
-		return 0, NewBusinessError("PLATFORM_BASE_PRICE_FETCH_FAILED", "Failed to fetch platform base price", err)
+		return breakdown, NewBusinessError("PLATFORM_BASE_PRICE_FETCH_FAILED", "Failed to fetch platform base price", err)
 	}
 	if pbp == nil {
-		return 0, NewBusinessError(
+		return breakdown, NewBusinessError(
 			"PLATFORM_BASE_PRICE_NOT_FOUND",
 			"Platform base price not found for platform "+platform,
 			ErrPlatformBasePriceNotFound,
 		)
 	}
+	breakdown.PlatformBasePriceID = pbp.ID
+	breakdown.PlatformBasePrice = pbp.Price
+
 	pp, err := s.pagePriceRepo.LatestByPlatform(ctx, platform)
 	if err != nil {
-		return 0, NewBusinessError("PAGE_PRICE_FETCH_FAILED", "Failed to fetch page price", err)
+		return breakdown, NewBusinessError("PAGE_PRICE_FETCH_FAILED", "Failed to fetch page price", err)
 	}
 	if pp == nil {
-		return 0, NewBusinessError("PAGE_PRICE_NOT_FOUND", "Page price not found for platform "+platform, ErrPagePriceNotFound)
+		return breakdown, NewBusinessError("PAGE_PRICE_NOT_FOUND", "Page price not found for platform "+platform, ErrPagePriceNotFound)
 	}
+	breakdown.PagePriceID = pp.ID
+	breakdown.PagePrice = pp.Price
+
+	pricePerMsg := uint64(0)
 	pagePrice := float64(pp.Price)
 	numPages := float64(numParts)
 	if platform == models.CampaignPlatformSMS {
@@ -2549,18 +2639,22 @@ func (s *CampaignFlowImpl) computePricePerMessage(ctx context.Context, campaign 
 	} else {
 		pricePerMsg = pbp.Price*uint64(1*1) + uint64(segmentPriceFactor*pagePrice)
 	}
-	return pricePerMsg, nil
+	breakdown.PricePerMessage = pricePerMsg
+	return breakdown, nil
 }
 
 func (s *CampaignFlowImpl) computeCostInputs(
 	ctx context.Context,
 	campaign models.Campaign,
 	metadata *ClientMetadata,
-) (uint64, uint64, error) {
-	pricePerMsg, err := s.computePricePerMessage(ctx, campaign)
+) (campaignCostInputs, error) {
+	var inputs campaignCostInputs
+
+	price, err := s.computePricePerMessage(ctx, campaign)
 	if err != nil {
-		return 0, 0, err
+		return inputs, err
 	}
+	inputs.Price = price
 
 	// Smart Targeting cost must use the persisted exact generation rather than
 	// Feature 2's raw sum. Pending, failed, expired, or fingerprint-stale
@@ -2568,7 +2662,7 @@ func (s *CampaignFlowImpl) computeCostInputs(
 	// capacity that is no longer operationally valid.
 	if campaign.Spec.UsesSmartTargeting() {
 		if s.capacityCalculationRepo == nil {
-			return 0, 0, NewBusinessError(
+			return inputs, NewBusinessError(
 				"SMART_TARGETING_EXACT_CAPACITY_REQUIRED",
 				"A current exact Smart Targeting capacity calculation is required",
 				ErrSmartTargetingExactCapacityRequired,
@@ -2585,38 +2679,52 @@ func (s *CampaignFlowImpl) computeCostInputs(
 		)
 		if err != nil {
 			if errors.Is(err, ErrSmartTargetingCapacityPending) {
-				return 0, 0, NewBusinessError(
+				return inputs, NewBusinessError(
 					"SMART_TARGETING_CAPACITY_PENDING",
 					"Exact Smart Targeting capacity calculation was submitted; please wait and retry",
 					err,
 				)
 			}
-			return 0, 0, NewBusinessError(
+			return inputs, NewBusinessError(
 				"SMART_TARGETING_EXACT_CAPACITY_LOOKUP_FAILED",
 				"Failed to validate exact Smart Targeting capacity",
 				err,
 			)
 		}
 		if exact.UsableUniqueAudienceCount < 0 {
-			return 0, 0, NewBusinessError(
+			return inputs, NewBusinessError(
 				"SMART_TARGETING_EXACT_CAPACITY_INVALID",
 				"Exact Smart Targeting capacity is invalid",
 				ErrInvalidState,
 			)
 		}
-		return pricePerMsg, uint64(exact.UsableUniqueAudienceCount), nil
+		inputs.AvailableCapacity = uint64(exact.UsableUniqueAudienceCount)
+		inputs.SmartTargeting = &campaignSmartTargetingCostLog{
+			CapacityCalculationID:       exact.ID,
+			InputHash:                   exact.InputHash,
+			SelectedTagCount:            exact.SelectedTagCount,
+			RawAudienceCount:            exact.RawAudienceCount,
+			EligibleUniqueAudienceCount: exact.EligibleUniqueAudienceCount,
+			ApprovedCampaignDeduction:   exact.ApprovedCampaignDeduction,
+			UsableUniqueAudienceCount:   exact.UsableUniqueAudienceCount,
+		}
+		return inputs, nil
 	}
 
 	// Calculate campaign capacity (target audience size) for standard and Excel
 	// targeting. Their established behavior remains unchanged.
-	capacityResp, err := s.CalculateCampaignCapacity(ctx, &dto.CalculateCampaignCapacityRequest{
+	var capacitySpec campaignCapacitySpecLog
+	capacityCtx := context.WithValue(ctx, campaignCapacityLogContextKey{}, &capacitySpec)
+	capacityResp, err := s.CalculateCampaignCapacity(capacityCtx, &dto.CalculateCampaignCapacityRequest{
 		CampaignID: campaign.ID,
 		CustomerID: campaign.CustomerID,
 	}, metadata)
 	if err != nil {
-		return 0, 0, NewBusinessError("CAPACITY_CALCULATION_FAILED", "Failed to calculate campaign capacity", err)
+		return inputs, NewBusinessError("CAPACITY_CALCULATION_FAILED", "Failed to calculate campaign capacity", err)
 	}
-	return pricePerMsg, capacityResp.Capacity, nil
+	inputs.AvailableCapacity = capacityResp.Capacity
+	inputs.CapacitySpec = &capacitySpec
+	return inputs, nil
 }
 
 func (s *CampaignFlowImpl) fetchLineNumberPriceFactor(ctx context.Context, lineNumber *string) (float64, error) {
@@ -3212,16 +3320,6 @@ func (s *CampaignFlowImpl) ListCampaigns(
 		return nil, err
 	}
 
-	// Precompute click counts per campaign
-	campaignIDs := make([]uint, 0, len(rows))
-	for _, c := range rows {
-		campaignIDs = append(campaignIDs, c.ID)
-	}
-	clickCounts, err := s.campaignRepo.AggregateClickCountsByCampaignIDs(ctx, campaignIDs)
-	if err != nil {
-		return nil, err
-	}
-
 	// Map to response items
 	items := make([]dto.GetCampaignResponse, 0, len(rows))
 	for _, c := range rows {
@@ -3229,13 +3327,9 @@ func (s *CampaignFlowImpl) ListCampaigns(
 		if len(c.Statistics) > 0 {
 			_ = json.Unmarshal(c.Statistics, &statsMap)
 		}
-		clicks := clickCounts[c.ID]
-		totalClicks := clicks
-		// computeClickRate returns nil when aggregatedTotalSent is 0 so callers can
-		// distinguish "campaign not yet executed" from "0% click-through rate".
-		// Refund reconciliation may append "undeliveredRefund*" keys in the
-		// independent worker, but it never overwrites aggregatedTotalSent.
-		clickRate := computeClickRate(clicks, parseAggregatedTotalSentFromMap(statsMap))
+		// Click counts and rates are materialized by the ClickRateScheduler.
+		totalClicks := c.ClickCount
+		clickRate := c.ClickRate
 
 		enrichments, err := s.fetchCampaignDisplayEnrichments(ctx, c)
 		if err != nil {
@@ -4491,6 +4585,25 @@ func (s *CampaignFlowImpl) reconcileUndeliveredCampaignRefunds(
 			return repository.ErrCampaignRefundReconciliationNoop
 		}
 
+		debitTxs, err := s.transactionRepo.ByFilter(txCtx, models.TransactionFilter{
+			CustomerID: &campaign.CustomerID,
+			CampaignID: &campaign.ID,
+			Source:     utils.ToPtr("admin_campaign_approve"),
+			Operation:  utils.ToPtr("approve_campaign_budget_consume"),
+			Type:       utils.ToPtr(models.TransactionTypeFee),
+			Status:     utils.ToPtr(models.TransactionStatusCompleted),
+		}, "id DESC", 0, 0)
+		if err != nil {
+			return err
+		}
+		if len(debitTxs) != 1 {
+			return campaignRefundManualReview(fmt.Errorf("expected one campaign debit, found %d", len(debitTxs)))
+		}
+		debitTx := debitTxs[0]
+		if debitTx.Amount == 0 {
+			return repository.ErrCampaignRefundReconciliationNoop
+		}
+
 		var costPerMessage uint64
 		if costPerMessage, ok = s.resolveCampaignCostPerMessageFromMetadata(txCtx, campaign); !ok {
 			return campaignRefundManualReview(ErrCampaignRefundCostUnavailable)
@@ -4506,22 +4619,6 @@ func (s *CampaignFlowImpl) reconcileUndeliveredCampaignRefunds(
 		if refundAmount == 0 {
 			return repository.ErrCampaignRefundReconciliationNoop
 		}
-
-		debitTxs, err := s.transactionRepo.ByFilter(txCtx, models.TransactionFilter{
-			CustomerID: &campaign.CustomerID,
-			CampaignID: &campaign.ID,
-			Source:     utils.ToPtr("admin_campaign_approve"),
-			Operation:  utils.ToPtr("approve_campaign_budget_consume"),
-			Type:       utils.ToPtr(models.TransactionTypeFee),
-			Status:     utils.ToPtr(models.TransactionStatusCompleted),
-		}, "id DESC", 1, 0)
-		if err != nil {
-			return err
-		}
-		if len(debitTxs) == 0 {
-			return campaignRefundManualReview(ErrCampaignDebitTransactionNotFound)
-		}
-		debitTx := debitTxs[0]
 
 		if debitTx.Amount < refundAmount {
 			return campaignRefundManualReview(
@@ -4548,27 +4645,6 @@ func (s *CampaignFlowImpl) reconcileUndeliveredCampaignRefunds(
 			return campaignRefundManualReview(ErrInsufficientFunds)
 		}
 
-		// TODO:
-		// // Recover the original FreeBalance/CreditBalance split by looking up the
-		// // freeze transaction that shares the same CorrelationID as the debit tx.
-		// debitCorrID := debitTx.CorrelationID
-		// origFreezeTxs, err := s.transactionRepo.ByFilter(txCtx, models.TransactionFilter{
-		// 	CorrelationID: &debitCorrID,
-		// 	CustomerID:    &campaign.CustomerID,
-		// 	Type:          utils.ToPtr(models.TransactionTypeFreeze),
-		// 	Status:        utils.ToPtr(models.TransactionStatusCompleted),
-		// }, "id ASC", 1, 0)
-		// if err != nil {
-		// 	return err
-		// }
-		// var freeRefund, creditRefund uint64
-		// if len(origFreezeTxs) > 0 {
-		// 	freeRefund, creditRefund = computeFreezeRefundSplit(origFreezeTxs[0], refundAmount)
-		// } else {
-		// 	// No freeze tx found; conservatively return all to free balance.
-		// 	freeRefund = refundAmount
-		// }
-
 		meta := map[string]any{
 			"source":                "campaign_partial_refund",
 			"operation":             "partial_undelivered_messages_refund",
@@ -4582,29 +4658,10 @@ func (s *CampaignFlowImpl) reconcileUndeliveredCampaignRefunds(
 		}
 		metaBytes, _ := json.Marshal(meta)
 
-		// newFree := latestBalance.FreeBalance + freeRefund
-		// newCredit := latestBalance.CreditBalance + creditRefund
-		// newSpentOnCampaign := latestBalance.SpentOnCampaign - refundAmount
-
-		// newSnap := &models.BalanceSnapshot{
-		// 	UUID:               uuid.New(),
-		// 	CorrelationID:      debitTx.CorrelationID,
-		// 	WalletID:           wallet.ID,
-		// 	CustomerID:         customer.ID,
-		// 	FreeBalance:        newFree,
-		// 	FrozenBalance:      latestBalance.FrozenBalance,
-		// 	LockedBalance:      latestBalance.LockedBalance,
-		// 	CreditBalance:      newCredit,
-		// 	SpentOnCampaign:    newSpentOnCampaign,
-		// 	AgencyShareWithTax: latestBalance.AgencyShareWithTax,
-		// 	TotalBalance:       newFree + latestBalance.FrozenBalance + latestBalance.LockedBalance + newCredit + newSpentOnCampaign +
-		// latestBalance.AgencyShareWithTax,
-		// 	Reason:             "campaign_partial_refund_for_undelivered_messages",
-		// 	Description:        fmt.Sprintf("Refund undelivered messages for campaign %d", campaign.ID),
-		// 	Metadata:           metaBytes,
-		// }
-		newCredit := latestBalance.CreditBalance + refundAmount
-		newSpentOnCampaign := latestBalance.SpentOnCampaign - refundAmount
+		newCredit, newSpentOnCampaign, ok := campaignCreditRefundBalances(&latestBalance, refundAmount)
+		if !ok {
+			return campaignRefundManualReview(errors.New("campaign refund balance overflow or insufficient spent balance"))
+		}
 
 		newSnap := &models.BalanceSnapshot{
 			UUID:               uuid.New(),
@@ -4682,6 +4739,15 @@ func campaignRefundManualReview(err error) error {
 	return fmt.Errorf("%w: %v", repository.ErrCampaignRefundReconciliationManualReview, err)
 }
 
+// campaignCreditRefundBalances returns refunds entirely as campaign credit,
+// regardless of the free/credit mix used to fund the original reservation.
+func campaignCreditRefundBalances(balance *models.BalanceSnapshot, amount uint64) (uint64, uint64, bool) {
+	if balance == nil || balance.SpentOnCampaign < amount || balance.CreditBalance > math.MaxUint64-amount {
+		return 0, 0, false
+	}
+	return balance.CreditBalance + amount, balance.SpentOnCampaign - amount, true
+}
+
 func (s *CampaignFlowImpl) tryAcquireFlowLock(ctx context.Context, suffix, token string, ttl time.Duration) bool {
 	if s.rc == nil {
 		return true
@@ -4723,10 +4789,7 @@ func parseAggregatedTotalSent(stats json.RawMessage) (uint64, bool) {
 
 	switch n := v.(type) {
 	case float64:
-		if n < 0 {
-			return 0, false
-		}
-		return uint64(n), true
+		return parseAggregatedTotalSentFloat(n)
 	case int64:
 		if n < 0 {
 			return 0, false
@@ -4734,13 +4797,26 @@ func parseAggregatedTotalSent(stats json.RawMessage) (uint64, bool) {
 		return uint64(n), true
 	case json.Number:
 		f, err := n.Float64()
-		if err != nil || f < 0 {
+		if err != nil {
 			return 0, false
 		}
-		return uint64(f), true
+		return parseAggregatedTotalSentFloat(f)
 	default:
 		return 0, false
 	}
+}
+
+// parseAggregatedTotalSentFloat validates a decoded JSON number so a malformed
+// fractional or out-of-range sent count fails closed instead of silently
+// truncating the refund base.
+func parseAggregatedTotalSentFloat(f float64) (uint64, bool) {
+	if math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f != math.Trunc(f) {
+		return 0, false
+	}
+	if f >= float64(math.MaxUint64) {
+		return 0, false
+	}
+	return uint64(f), true
 }
 
 func hasProcessedUndeliveredRefund(stats json.RawMessage) bool {
@@ -4781,48 +4857,40 @@ func (s *CampaignFlowImpl) resolveCampaignCostPerMessageFromMetadata(ctx context
 		return 0, false
 	}
 
+	return resolveCampaignCostPerMessage(meta, campaign.Spec.Platform)
+}
+
+// resolveCampaignCostPerMessage derives the frozen per-message price from the
+// finalization transaction metadata. It fails closed when a required input is
+// missing instead of falling back to live price tables, which could silently
+// produce a wrong refund amount if prices changed after finalization.
+func resolveCampaignCostPerMessage(meta map[string]any, platform string) (uint64, bool) {
 	basePrice, ok := parseMetadataUint64(meta["base_price"])
 	if !ok || basePrice == 0 {
-		pbp, err := s.platformBaseRepo.LatestByPlatform(ctx, campaign.Spec.Platform)
-		if err != nil || pbp == nil || pbp.Price == 0 {
-			return 0, false
-		}
-		basePrice = pbp.Price
+		return 0, false
 	}
 	pagePrice, ok := parseMetadataUint64(meta["page_price"])
 	if !ok || pagePrice == 0 {
-		pp, err := s.pagePriceRepo.LatestByPlatform(ctx, campaign.Spec.Platform)
-		if err != nil || pp == nil || pp.Price == 0 {
-			return 0, false
-		}
-		pagePrice = pp.Price
+		return 0, false
 	}
-
 	numPages, ok := parseMetadataUint64(meta["num_pages"])
 	if !ok || numPages == 0 {
-		numPages = s.calculateParts(
-			campaign.Spec.Content,
-			campaign.Spec.AdLink,
-			campaign.Spec.ShortLinkDomain,
-			campaign.Spec.Platform,
-		)
+		return 0, false
 	}
 
-	f := parseMetadataFloat(meta["line_number_price_factor"])
 	lineFactor := defaultLineNumberPriceFactor
-	if f != nil && *f > 0 {
+	if f := parseMetadataFloat(meta["line_number_price_factor"]); f != nil && *f > 0 {
 		lineFactor = *f
 	}
 
 	segmentFactor := defaultSegmentPriceFactor
-	f = parseMetadataFloat(meta["segment_price_factor"])
-	if f != nil && *f > 0 {
+	if f := parseMetadataFloat(meta["segment_price_factor"]); f != nil && *f > 0 {
 		segmentFactor = *f
 	}
 
 	pagePriceFloat := float64(pagePrice)
 	numPagesFloat := float64(numPages)
-	if campaign.Spec.Platform == models.CampaignPlatformSMS {
+	if platform == models.CampaignPlatformSMS {
 		return basePrice*uint64(lineFactor*numPagesFloat) + uint64(segmentFactor*pagePriceFloat), true
 	}
 	return basePrice*uint64(1*1) + uint64(segmentFactor*pagePriceFloat), true
@@ -4985,12 +5053,20 @@ func (s *CampaignFlowImpl) GetApprovedRunningSummary(ctx context.Context, custom
 // character count after link substitution rules are applied.
 // Non-SMS platforms always use a single part.
 func (s *CampaignFlowImpl) calculateParts(content *string, adLink *string, shortLinkDomain *string, platform string) uint64 {
+	numParts, _ := s.messageParts(content, adLink, shortLinkDomain, platform)
+	return numParts
+}
+
+// messageParts returns the number of SMS parts and the effective character
+// count used to derive it. The extra character count is exposed so cost
+// logging can record the exact content metric without recomputing it.
+func (s *CampaignFlowImpl) messageParts(content *string, adLink *string, shortLinkDomain *string, platform string) (uint64, uint64) {
 	if platform != models.CampaignPlatformSMS {
-		return 1
+		return 1, 0
 	}
 
 	if content == nil || *content == "" {
-		return 1
+		return 1, 0
 	}
 
 	// Count characters after link substitution.
@@ -5000,9 +5076,9 @@ func (s *CampaignFlowImpl) calculateParts(content *string, adLink *string, short
 	// characters per part. Do not cap the result: long valid campaign content
 	// must reserve and charge for every part it will send.
 	if charCount <= 70 {
-		return 1
+		return 1, charCount
 	}
-	return (charCount + 65) / 66
+	return (charCount + 65) / 66, charCount
 }
 
 // countCharacters counts characters after applying campaign link expansion rules.

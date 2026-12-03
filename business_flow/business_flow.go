@@ -151,16 +151,18 @@ func ToBotSessionDTO(accessToken, refreshToken string) dto.BotSessionDTO {
 
 func ToLineNumberDTO(line models.LineNumber) dto.AdminLineNumberDTO {
 	return dto.AdminLineNumberDTO{
-		ID:          line.ID,
-		UUID:        line.UUID.String(),
-		Name:        line.Name,
-		LineNumber:  line.LineNumber,
-		Provider:    string(line.Provider),
-		PriceFactor: line.PriceFactor,
-		Priority:    line.Priority,
-		IsActive:    line.IsActive,
-		CreatedAt:   line.CreatedAt.Format(time.RFC3339),
-		UpdatedAt:   line.UpdatedAt.Format(time.RFC3339),
+		ID:                           line.ID,
+		UUID:                         line.UUID.String(),
+		Name:                         line.Name,
+		LineNumber:                   line.LineNumber,
+		Provider:                     string(line.Provider),
+		UsageType:                    string(line.UsageType),
+		SmartTargetingColorSelection: string(line.SmartTargetingColorSelection),
+		PriceFactor:                  line.PriceFactor,
+		Priority:                     line.Priority,
+		IsActive:                     line.IsActive,
+		CreatedAt:                    line.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:                    line.UpdatedAt.Format(time.RFC3339),
 	}
 }
 

@@ -402,7 +402,7 @@ stop_application_writers() {
 	if $docker_cmd container inspect yamata-campaign-scheduler-beta >/dev/null 2>&1; then
 		$docker_cmd stop --time 60 yamata-campaign-scheduler-beta >/dev/null
 	fi
-	$docker_cmd compose --env-file "$ENV_FILE" -f docker-compose.beta.yml stop -t 60 app-beta >/dev/null 2>&1 || true
+	$docker_cmd compose --env-file "$ENV_FILE" -f docker-compose.beta.yml stop -t 120 app-beta >/dev/null 2>&1 || true
 	print_success "Database writers stopped"
 }
 
@@ -718,6 +718,10 @@ main() {
 	if [ "${TAG_TEST_PERFORMANCE_SCHEDULER_ENABLED:-}" != "true" ]; then
 		print_error "TAG_TEST_PERFORMANCE_SCHEDULER_ENABLED must remain true in .env.beta"
 		print_error "Tag Test performance jobs are managed by the main API instance"
+		exit 1
+	fi
+	if [ "${CLICK_RATE_SCHEDULER_ENABLED:-true}" != "true" ]; then
+		print_error "CLICK_RATE_SCHEDULER_ENABLED must remain true for the main API instance"
 		exit 1
 	fi
 	if [ "${SMART_TAG_EVALUATION_ENABLED:-}" != "true" ] ||

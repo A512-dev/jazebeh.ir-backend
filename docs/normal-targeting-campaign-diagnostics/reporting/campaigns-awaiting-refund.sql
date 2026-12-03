@@ -4,7 +4,7 @@
 -- ID to limit the report, or leave it NULL for all customers. This report
 -- covers the two refund paths implemented by the application:
 --   * rejected/cancelled campaigns with a completed reserve or approved charge;
---   * executed campaigns, older than the 72-hour reconciliation delay, whose
+--   * executed campaigns, older than the 96-hour reconciliation delay, whose
 --     aggregatedTotalSent is lower than NumAudience.
 --
 -- It intentionally includes reconciliation-error details.  Those rows need
@@ -147,7 +147,7 @@ WHERE refunds.campaign_id IS NULL
       OR (
           c.status = 'executed'
           AND c.spec ->> 'schedule_at' IS NOT NULL
-          AND (c.spec ->> 'schedule_at')::timestamptz <= NOW() - INTERVAL '72 hours'
+          AND (c.spec ->> 'schedule_at')::timestamptz <= NOW() - INTERVAL '96 hours'
           AND c.num_audience IS NOT NULL
           AND c.num_audience > 0
           AND c.aggregated_total_sent IS NOT NULL

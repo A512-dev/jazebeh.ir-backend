@@ -187,13 +187,12 @@ func IsValidCampaignAudienceTargetingMethod(method string) bool {
 }
 
 // SmartTargetingAllowedColors returns the audience colors eligible for Smart
-// Targeting. Candoo Smart Targeting uses only black audiences, while PayamSMS
-// retains its white/pink restriction. An empty result means no restriction.
-func SmartTargetingAllowedColors(platform string, provider SMSProvider) []string {
+// Targeting using the configured line selection. An empty result means no restriction.
+func SmartTargetingAllowedColors(platform string, selection SmartTargetingColorSelection) []string {
 	if !strings.EqualFold(strings.TrimSpace(platform), CampaignPlatformSMS) {
 		return nil
 	}
-	if provider == SMSProviderCandoo {
+	if selection == SmartTargetingColorBlack {
 		return []string{"black"}
 	}
 	return []string{"white", "pink"}
@@ -277,6 +276,14 @@ type Campaign struct {
 	Spec       CampaignSpec    `gorm:"type:jsonb;not null"                                                              json:"spec"`
 	Comment    *string         `gorm:"type:text"                                                                        json:"comment,omitempty"`
 	Statistics json.RawMessage `gorm:"type:jsonb"                                                                       json:"statistics,omitempty"`
+
+	// ClickCount is the materialized lifetime (first-click-to-last-click) human
+	// click count for this campaign, maintained by the ClickRateScheduler. It is
+	// read-only for GORM so campaign saves/updates never reset the counter.
+	ClickCount int64 `gorm:"->" json:"click_count,omitempty"`
+	// ClickRate is the generated click-through rate (click_count /
+	// statistics.aggregatedTotalSent). Read-only and derived by the database.
+	ClickRate *float64 `gorm:"->" json:"click_rate,omitempty"`
 
 	// Number of targeted audiences
 	NumAudience *uint64 `gorm:"type:bigint" json:"num_audience,omitempty"`

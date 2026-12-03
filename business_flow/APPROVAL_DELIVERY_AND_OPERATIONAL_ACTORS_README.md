@@ -30,7 +30,7 @@ waiting-for-approval
 | --- | --- |
 | `CampaignRepository.Count(filter)` | `COUNT(*)` using the same filter to supply total pages. |
 | `CampaignRepository.ByFilter(filter, schedule order, limit, offset)` | Reads the selected campaign projection, preloading customer/account/bundle and omitting large `statistics.trackingResults`. The custom ordering places editable campaigns last, otherwise prioritizes unscheduled/upcoming/past schedules safely even for malformed legacy timestamps. |
-| `CampaignRepository.AggregateClickCountsByCampaignIDs(ids)` | Groups `short_link_clicks` by campaign and counts distinct audience UIDs after excluding test/automated traffic. |
+| Materialized `campaigns.click_count` / `campaigns.click_rate` | Lifetime click counts and click rates folded into the campaign row by the `ClickRateScheduler` (durable cursor over `short_link_clicks.id`, bounded batches). List/detail paths read these instead of aggregating the click table. |
 | `PlatformBasePriceRepository.LatestByPlatform` | Reads the newest base-price history row per platform, cached within the list request. |
 | `TransactionRepository.ByFilter` | For an individual display, locates the finalization freeze transaction and extracts price factors from its immutable metadata when present. |
 
@@ -158,7 +158,7 @@ The queue classifies no refund as complete/no-op, impossible/inconsistent accoun
 | --- | --- |
 | `LockCampaignForUpdate`, `LockBundleForUpdate`, `LockWalletForUpdate` | Explicit row locks used inside transactions to serialize state, recipient allocation, and ledger changes respectively. |
 | `CampaignRepository.ByFilter`, `ByID`, `Count`, `Update`, `MergeStatistics` | Ready/admin lists, locked state rechecks and transitions, metadata-safe statistics updates. |
-| `CampaignRepository.AggregateClickCountsByCampaignIDs` | Distinct human-click reporting aggregate. |
+| Materialized `campaigns.click_count` / `campaigns.click_rate` | Lifetime distinct human-click count maintained by `ClickRateScheduler`; the database derives the rate from the count and current statistics. |
 | `TransactionRepository.ByFilter`, `Save`, `HasCompletedCampaignPartialRefund` | Unique freeze/fee evidence, append-only fee/refund records, and partial-refund idempotency. |
 | `WalletRepository.ByCustomerID`, `GetCurrentBalance`; `BalanceSnapshotRepository.Save` | Finds wallet/latest ledger state and appends the next authoritative balance state. |
 | `CampaignSelectedTagRepository.Validate`, `ListSelected` | Ensures the scheduler receives current valid Smart Targeting tag order. |

@@ -125,7 +125,8 @@ compose=(docker compose -p yamata-staging --env-file .env.staging -f docker-comp
 "${compose[@]}" config -q
 "$script_dir/ensure-openresty-base-image.sh"
 docker build -f docker/Dockerfile.production -t yamata-no-orochi-staging .
-"${compose[@]}" stop -t 60 app-beta campaign-scheduler-beta
+# Allow the API time to drain its in-memory click buffer before migrations.
+"${compose[@]}" stop -t 120 app-beta campaign-scheduler-beta
 "${compose[@]}" up -d postgres-beta redis-beta
 for attempt in {1..60}; do
 	[[ "$(docker inspect -f '{{.State.Health.Status}}' yamata-postgres-beta 2>/dev/null || true)" == healthy ]] && break

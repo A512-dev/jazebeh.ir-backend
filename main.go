@@ -31,6 +31,7 @@ import (
 	businessflow "github.com/amirphl/Yamata-no-Orochi/business_flow"
 	"github.com/amirphl/Yamata-no-Orochi/config"
 	_ "github.com/amirphl/Yamata-no-Orochi/docs"
+	"github.com/amirphl/Yamata-no-Orochi/internal/clickbuffer"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	"github.com/gofiber/fiber/v3"
 	"github.com/prometheus/client_golang/prometheus"
@@ -74,10 +75,12 @@ func redactDatabaseLogMessage(message string) string {
 
 // Application represents the main application structure
 type Application struct {
-	router    *router.FiberRouter
-	config    *config.ProductionConfig
-	server    *fiber.App
-	stopFuncs []func()
+	router          *router.FiberRouter
+	config          *config.ProductionConfig
+	server          *fiber.App
+	stopFuncs       []func()
+	stopClickRate   func()
+	stopLocalClicks func()
 }
 
 // dbStatsCollector exposes sql.DB Stats to Prometheus
@@ -261,17 +264,24 @@ func main() {
 	<-sigChan
 	log.Println("Shutting down gracefully...")
 
-	// Stop background workers
-	for _, fn := range app.stopFuncs {
-		fn()
-	}
-
-	// Graceful  shutdown
+	// Stop accepting requests before flushing the local click buffer.
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
 	defer shutdownCancel()
 
 	if err := app.server.ShutdownWithContext(shutdownCtx); err != nil {
 		log.Printf("Error during shutdown: %v", err)
+	}
+	// Cancel the historical worker first, then flush while the process still
+	// has a shutdown budget. Other workers can take longer to drain.
+	if app.stopClickRate != nil {
+		app.stopClickRate()
+	}
+	if app.stopLocalClicks != nil {
+		app.stopLocalClicks()
+	}
+	// Stop remaining background workers.
+	for _, fn := range app.stopFuncs {
+		fn()
 	}
 	observability.ShutdownSentry(shutdownCtx)
 
@@ -475,6 +485,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	shortLinkClickRepo := repository.NewShortLinkClickRepository(db)
 	externalShortLinkSyncRepo := repository.NewExternalShortLinkSyncRepository(db)
 	tagTestPerformanceRepo := repository.NewTagTestPerformanceRepository(db)
+	clickRateRepo := repository.NewClickRateRepository(db)
 	campaignRefundReconciliationRepo := repository.NewCampaignRefundReconciliationRepository(db)
 	segmentPriceFactorRepo := repository.NewSegmentPriceFactorRepository(db)
 	platformBasePriceRepo := repository.NewPlatformBasePriceRepository(db)
@@ -788,7 +799,9 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	platformBasePriceFlow := businessflow.NewPlatformBasePriceFlow(platformBasePriceRepo)
 	platformBasePriceAdminFlow := businessflow.NewPlatformBasePriceAdminFlow(platformBasePriceRepo, auditRepo)
 
-	shortLinkVisitFlow := businessflow.NewShortLinkVisitFlow(shortLinkRepo, shortLinkClickRepo)
+	localClickBuffer := clickbuffer.New(shortLinkClickRepo.(clickbuffer.Store))
+	stopLocalClickBuffer := localClickBuffer.Start(context.Background())
+	shortLinkVisitFlow := businessflow.NewShortLinkVisitFlow(shortLinkRepo, localClickBuffer)
 
 	// Admin short-links flows and handler
 	adminShortLinkFlow := businessflow.NewAdminShortLinkFlow(
@@ -1144,6 +1157,19 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		stopFuncs = append(stopFuncs, stopTagTestPerformanceScheduler)
 	}
 
+	var stopClickRateScheduler func()
+	if cfg.Scheduler.ClickRateSchedulerEnabled {
+		clickRateScheduler := scheduler.NewClickRateScheduler(
+			clickRateRepo,
+			log.Default(),
+			cfg.Scheduler.ClickRateSchedulerInterval,
+			cfg.Scheduler.ClickRateSchedulerBatchSize,
+			cfg.Scheduler.ClickRateSchedulerMaxBatchesPerRun,
+			cfg.Scheduler.ClickRateSchedulerJobTimeout,
+		)
+		stopClickRateScheduler = clickRateScheduler.Start(context.Background())
+	}
+
 	if cfg.Scheduler.BundleActionFileSchedulerEnabled {
 		bundleActionScheduler := scheduler.NewBundleActionFileScheduler(
 			bundleActionFlow,
@@ -1197,12 +1223,13 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	} else if err != nil {
 		log.Printf("failed to start metrics server: %v", err)
 	}
-
 	application := &Application{
-		router:    fiberRouter,
-		config:    cfg,
-		server:    fiberRouter.GetApp(),
-		stopFuncs: stopFuncs,
+		router:          fiberRouter,
+		config:          cfg,
+		server:          fiberRouter.GetApp(),
+		stopFuncs:       stopFuncs,
+		stopClickRate:   stopClickRateScheduler,
+		stopLocalClicks: stopLocalClickBuffer,
 	}
 
 	return application, nil

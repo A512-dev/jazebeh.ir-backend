@@ -46,8 +46,9 @@ func (h *LineNumberAdminHandler) SuccessResponse(c fiber.Ctx, status int, messag
 
 // CreateLineNumber creates a new line number or updates an existing one (admin only)
 // @Summary Create Line Number (Admin)
-// @Description Create a line number with name (optional), unique value, price factor, priority (optional), and is_active (optional). If the
-// line number already exists, its mutable fields are updated.
+// @Description Create a line number or update an existing line's mutable fields.
+// @Description usage_type is advertising or own_users; new lines default to own_users for candoo and advertising for other providers, and existing lines preserve it when omitted.
+// @Description smart_targeting_color_selection is black or white-then-pink; it defaults to white-then-pink for new lines and is preserved on existing lines when omitted. It applies only to Smart Targeting.
 // @Tags Admin Line Numbers
 // @Accept json
 // @Produce json
@@ -78,6 +79,9 @@ func (h *LineNumberAdminHandler) CreateLineNumber(c fiber.Ctx) error {
 		}
 		if businessflow.IsPriceFactorInvalid(err) {
 			return h.ErrorResponse(c, fiber.StatusBadRequest, "Price factor must be greater than zero", "PRICE_FACTOR_INVALID", nil)
+		}
+		if businessflow.IsLineNumberUsageTypeInvalid(err) {
+			return h.ErrorResponse(c, fiber.StatusBadRequest, "Usage type is invalid", "LINE_NUMBER_USAGE_TYPE_INVALID", nil)
 		}
 		log.Println("Create line number failed:", err)
 		return h.ErrorResponse(c, fiber.StatusInternalServerError, "Create or update line number failed", "LINE_NUMBER_CREATE_FAILED", nil)
@@ -140,6 +144,9 @@ func (h *LineNumberAdminHandler) UpdateLineNumbersBatch(c fiber.Ctx) error {
 		}
 		if businessflow.IsLineNumberAlreadyExists(err) {
 			return h.ErrorResponse(c, fiber.StatusBadRequest, "Line number already exists", "LINE_NUMBER_ALREADY_EXISTS", nil)
+		}
+		if businessflow.IsLineNumberUsageTypeInvalid(err) {
+			return h.ErrorResponse(c, fiber.StatusBadRequest, "Usage type is invalid", "LINE_NUMBER_USAGE_TYPE_INVALID", nil)
 		}
 		log.Println("Batch update line numbers failed:", err)
 		return h.ErrorResponse(c, fiber.StatusInternalServerError, "Batch update failed", "LINE_NUMBER_BATCH_UPDATE_FAILED", nil)

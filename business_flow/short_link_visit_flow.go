@@ -2,6 +2,7 @@ package businessflow
 
 import (
 	"context"
+	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
@@ -16,12 +17,16 @@ type ShortLinkVisitFlow interface {
 }
 
 type ShortLinkVisitFlowImpl struct {
-	repo      repository.ShortLinkRepository
-	clickRepo repository.ShortLinkClickRepository
+	repo        repository.ShortLinkRepository
+	clickBuffer interface {
+		Enqueue(*models.ShortLinkClick) bool
+	}
 }
 
-func NewShortLinkVisitFlow(repo repository.ShortLinkRepository, clickRepo repository.ShortLinkClickRepository) ShortLinkVisitFlow {
-	return &ShortLinkVisitFlowImpl{repo: repo, clickRepo: clickRepo}
+func NewShortLinkVisitFlow(repo repository.ShortLinkRepository, clickBuffer interface {
+	Enqueue(*models.ShortLinkClick) bool
+}) ShortLinkVisitFlow {
+	return &ShortLinkVisitFlowImpl{repo: repo, clickBuffer: clickBuffer}
 }
 
 func (f *ShortLinkVisitFlowImpl) Visit(ctx context.Context, uid string, userAgent *string, ip *string) (string, error) {
@@ -37,8 +42,7 @@ func (f *ShortLinkVisitFlowImpl) Visit(ctx context.Context, uid string, userAgen
 	shortLink := row.ShortLink
 	shortLinkCreatedAt := row.CreatedAt
 	shortLinkUpdatedAt := row.UpdatedAt
-	// Insert click row
-	if err := f.clickRepo.Save(ctx, &models.ShortLinkClick{
+	click := &models.ShortLinkClick{
 		ShortLinkID:        row.ID,
 		UID:                &row.UID,
 		CampaignID:         row.CampaignID,
@@ -53,8 +57,10 @@ func (f *ShortLinkVisitFlowImpl) Visit(ctx context.Context, uid string, userAgen
 		ShortLinkUpdatedAt: &shortLinkUpdatedAt,
 		UserAgent:          userAgent,
 		IP:                 ip,
-	}); err != nil {
-		return "", NewBusinessError("SHORT_LINK_TRACK_FAILED", "Failed to track short link click", err)
+		CreatedAt:          time.Now().UTC(),
+	}
+	if f.clickBuffer != nil {
+		f.clickBuffer.Enqueue(click)
 	}
 	return row.LongLink, nil
 }
