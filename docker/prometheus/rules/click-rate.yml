@@ -1,0 +1,45 @@
+groups:
+  - name: click-rate
+    rules:
+      - alert: ClickBufferDroppedEvents
+        expr: increase(yamata_click_buffer_dropped_total{job="yamata_app"}[10m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Local clicks were dropped from the in-memory buffer
+      - alert: ClickBufferNearlyFull
+        expr: yamata_click_buffer_reserved_bytes{job="yamata_app"} > 107374182
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Local click buffer exceeds 80 percent of its 128 MiB limit
+      - alert: ClickRateSchedulerStopped
+        expr: (time() - yamata_click_rate_scheduler_last_run_timestamp_seconds{job="yamata_app"} > 600) or absent(yamata_click_rate_scheduler_last_run_timestamp_seconds{job="yamata_app"})
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Click-rate scheduler is not running
+      - alert: ClickRateHealthStale
+        expr: time() - yamata_click_rate_last_health_success_timestamp_seconds{job="yamata_app"} > 600
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Click-rate health snapshot is stale
+      - alert: ClickRatePendingOld
+        expr: yamata_click_buffer_oldest_timestamp_seconds{job="yamata_app"} > 0 and time() - yamata_click_buffer_oldest_timestamp_seconds{job="yamata_app"} > 60
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Local click buffer contains old work
+      - alert: ClickRateBackfillStalled
+        expr: yamata_click_rate_backfill_complete{job="yamata_app"} == 0 and changes(yamata_click_rate_backfill_cursor{job="yamata_app"}[30m]) == 0 and yamata_click_rate_last_health_success_timestamp_seconds{job="yamata_app"} > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Click-rate historical backfill has stopped advancing

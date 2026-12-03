@@ -457,6 +457,11 @@ type SchedulerConfig struct {
 	CampaignRefundReconciliationMaxAttempts            int           `json:"campaign_refund_reconciliation_max_attempts"`
 	CampaignRefundReconciliationRetryBase              time.Duration `json:"campaign_refund_reconciliation_retry_base"`
 	CampaignRefundReconciliationRetryMax               time.Duration `json:"campaign_refund_reconciliation_retry_max"`
+	ClickRateSchedulerEnabled                          bool          `json:"click_rate_scheduler_enabled"`
+	ClickRateSchedulerInterval                         time.Duration `json:"click_rate_scheduler_interval"`
+	ClickRateSchedulerBatchSize                        int           `json:"click_rate_scheduler_batch_size"`
+	ClickRateSchedulerMaxBatchesPerRun                 int           `json:"click_rate_scheduler_max_batches_per_run"`
+	ClickRateSchedulerJobTimeout                       time.Duration `json:"click_rate_scheduler_job_timeout"`
 	PayamBalanceMonitorEnabled                         bool          `json:"payam_balance_monitor_enabled"`
 	PayamBalanceMonitorInterval                        time.Duration `json:"payam_balance_monitor_interval"`
 	PayamBalanceMonitorThresholdTomans                 int64         `json:"payam_balance_monitor_threshold_tomans"`
@@ -539,6 +544,11 @@ func loadSchedulerConfig() SchedulerConfig {
 		CampaignRefundReconciliationMaxAttempts:        getEnvInt("CAMPAIGN_REFUND_RECONCILIATION_MAX_ATTEMPTS", 8),
 		CampaignRefundReconciliationRetryBase:          getEnvDuration("CAMPAIGN_REFUND_RECONCILIATION_RETRY_BASE", time.Minute),
 		CampaignRefundReconciliationRetryMax:           getEnvDuration("CAMPAIGN_REFUND_RECONCILIATION_RETRY_MAX", time.Hour),
+		ClickRateSchedulerEnabled:                      getEnvBool("CLICK_RATE_SCHEDULER_ENABLED", true),
+		ClickRateSchedulerInterval:                     getEnvDuration("CLICK_RATE_SCHEDULER_INTERVAL", 2*time.Minute),
+		ClickRateSchedulerBatchSize:                    getEnvInt("CLICK_RATE_SCHEDULER_BATCH_SIZE", 5_000),
+		ClickRateSchedulerMaxBatchesPerRun:             getEnvInt("CLICK_RATE_SCHEDULER_MAX_BATCHES_PER_RUN", 100),
+		ClickRateSchedulerJobTimeout:                   getEnvDuration("CLICK_RATE_SCHEDULER_JOB_TIMEOUT", 30*time.Second),
 		PayamBalanceMonitorEnabled:                     getEnvBool("PAYAM_BALANCE_MONITOR_ENABLED", true),
 		PayamBalanceMonitorInterval:                    getEnvDuration("PAYAM_BALANCE_MONITOR_INTERVAL", 5*time.Minute),
 		PayamBalanceMonitorThresholdTomans:             getEnvInt64("PAYAM_BALANCE_MONITOR_THRESHOLD_TOMANS", 100_000_000),
@@ -1426,6 +1436,20 @@ func ValidateProductionConfig(cfg *ProductionConfig) error {
 		if cfg.Scheduler.CampaignRefundReconciliationRetryBase <= 0 ||
 			cfg.Scheduler.CampaignRefundReconciliationRetryMax < cfg.Scheduler.CampaignRefundReconciliationRetryBase {
 			errors = append(errors, "CAMPAIGN_REFUND_RECONCILIATION retry durations must be positive and max must be at least base")
+		}
+	}
+	if cfg.Scheduler.ClickRateSchedulerEnabled {
+		if cfg.Scheduler.ClickRateSchedulerInterval <= 0 {
+			errors = append(errors, "CLICK_RATE_SCHEDULER_INTERVAL must be positive")
+		}
+		if cfg.Scheduler.ClickRateSchedulerBatchSize <= 0 {
+			errors = append(errors, "CLICK_RATE_SCHEDULER_BATCH_SIZE must be positive")
+		}
+		if cfg.Scheduler.ClickRateSchedulerMaxBatchesPerRun <= 0 {
+			errors = append(errors, "CLICK_RATE_SCHEDULER_MAX_BATCHES_PER_RUN must be positive")
+		}
+		if cfg.Scheduler.ClickRateSchedulerJobTimeout <= 0 {
+			errors = append(errors, "CLICK_RATE_SCHEDULER_JOB_TIMEOUT must be positive")
 		}
 	}
 

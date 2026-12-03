@@ -49,6 +49,7 @@ func (f *LineNumberFlowImpl) ListActiveLineNumbers(
 	for _, r := range rows {
 		items = append(items, dto.ActiveLineNumberItem{
 			LineNumber:  r.LineNumber,
+			UsageType:   string(r.UsageType),
 			PriceFactor: r.PriceFactor,
 		})
 	}

@@ -43,9 +43,10 @@ type ListSmartTargetingTagsRequest struct {
 }
 
 // SmartTargetingTagItem is one selectable tag row. Evaluated bundles expose
-// the tag metadata and score explanation captured by their latest completed
-// evaluation. Unevaluated bundles expose live tag metadata and nil evaluation
-// fields. Nullable CTR values mean that those metrics are not yet available.
+// fit scores and score explanations from their latest completed evaluation,
+// while tag metadata always reflects the live tag catalog. Unevaluated bundles
+// expose live tag metadata and nil evaluation fields. Nullable CTR values mean
+// that those metrics are not yet available.
 type SmartTargetingTagItem struct {
 	TagID uint `json:"tag_id"`
 	// TagName               string   `json:"tag_name"`
@@ -86,7 +87,9 @@ type SmartTargetingTagItem struct {
 }
 
 // SmartTargetingSelectionSummary describes the complete selection, not only
-// the tags visible on the current page.
+// the tags visible on the current page. SelectedRawCapacity sums the live
+// audience count of selected tags available in the bundle's tag list, regardless
+// of search, filters, or pagination.
 type SmartTargetingSelectionSummary struct {
 	SelectedTagCount    int64 `json:"selected_tag_count"`
 	SelectedRawCapacity int64 `json:"selected_raw_capacity"`

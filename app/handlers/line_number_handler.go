@@ -37,6 +37,7 @@ func (h *LineNumberHandler) SuccessResponse(c fiber.Ctx, statusCode int, message
 
 // ListActive returns active line numbers for customers
 // @Summary List Active Line Numbers
+// @Description Returns each active line's usage_type (advertising or own_users) and price factor.
 // @Tags Line Numbers
 // @Produce json
 // @Success 200 {object} dto.APIResponse{data=dto.ListActiveLineNumbersResponse}

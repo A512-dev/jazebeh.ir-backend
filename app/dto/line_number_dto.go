@@ -7,6 +7,7 @@ type AdminCreateLineNumberRequest struct {
 	Name                         *string `json:"name,omitempty"      validate:"omitempty,max=255"`
 	LineNumber                   string  `json:"line_number"         validate:"required,min=3,max=50"`
 	Provider                     string  `json:"provider,omitempty"  validate:"omitempty,oneof=payamsms candoo"`
+	UsageType                    *string `json:"usage_type,omitempty" validate:"omitempty,oneof=advertising own_users"`
 	SmartTargetingColorSelection *string `json:"smart_targeting_color_selection,omitempty" validate:"omitempty,oneof=black white-then-pink"`
 	PriceFactor                  float64 `json:"price_factor"        validate:"required,gt=0"`
 	Priority                     *int    `json:"priority,omitempty"  validate:"omitempty"`
@@ -20,6 +21,7 @@ type AdminLineNumberDTO struct {
 	Name                         *string `json:"name,omitempty"`
 	LineNumber                   string  `json:"line_number"`
 	Provider                     string  `json:"provider"`
+	UsageType                    string  `json:"usage_type"`
 	SmartTargetingColorSelection string  `json:"smart_targeting_color_selection"`
 	PriceFactor                  float64 `json:"price_factor"`
 	Priority                     *int    `json:"priority,omitempty"`
@@ -33,6 +35,7 @@ type AdminLineNumberDTO struct {
 type AdminUpdateLineNumberItem struct {
 	ID                           uint    `json:"id"                  validate:"required"`
 	Provider                     *string `json:"provider,omitempty"  validate:"omitempty,oneof=payamsms candoo"`
+	UsageType                    *string `json:"usage_type,omitempty" validate:"omitempty,oneof=advertising own_users"`
 	SmartTargetingColorSelection *string `json:"smart_targeting_color_selection,omitempty" validate:"omitempty,oneof=black white-then-pink"`
 	Priority                     *int    `json:"priority,omitempty"  validate:"omitempty"`
 	IsActive                     *bool   `json:"is_active,omitempty" validate:"omitempty"`
@@ -65,6 +68,7 @@ type AdminLineNumberReportItem struct {
 // Only non-sensitive fields are exposed
 type ActiveLineNumberItem struct {
 	LineNumber  string  `json:"line_number"`
+	UsageType   string  `json:"usage_type"`
 	PriceFactor float64 `json:"price_factor"`
 }
 

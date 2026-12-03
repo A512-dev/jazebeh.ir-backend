@@ -3,6 +3,12 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0173_create_campaign_click_rate_materialization_down.sql...'
+\i migrations/0173_create_campaign_click_rate_materialization_down.sql
+
+\echo 'Running 0172_add_line_usage_type_down.sql...'
+\i migrations/0172_add_line_usage_type_down.sql
+
 \echo 'Running 0171_add_line_smart_targeting_color_down.sql...'
 \i migrations/0171_add_line_smart_targeting_color_down.sql
 

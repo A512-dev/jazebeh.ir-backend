@@ -277,6 +277,14 @@ type Campaign struct {
 	Comment    *string         `gorm:"type:text"                                                                        json:"comment,omitempty"`
 	Statistics json.RawMessage `gorm:"type:jsonb"                                                                       json:"statistics,omitempty"`
 
+	// ClickCount is the materialized lifetime (first-click-to-last-click) human
+	// click count for this campaign, maintained by the ClickRateScheduler. It is
+	// read-only for GORM so campaign saves/updates never reset the counter.
+	ClickCount int64 `gorm:"->" json:"click_count,omitempty"`
+	// ClickRate is the generated click-through rate (click_count /
+	// statistics.aggregatedTotalSent). Read-only and derived by the database.
+	ClickRate *float64 `gorm:"->" json:"click_rate,omitempty"`
+
 	// Number of targeted audiences
 	NumAudience *uint64 `gorm:"type:bigint" json:"num_audience,omitempty"`
 

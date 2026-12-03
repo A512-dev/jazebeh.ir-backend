@@ -156,6 +156,7 @@ func ToLineNumberDTO(line models.LineNumber) dto.AdminLineNumberDTO {
 		Name:                         line.Name,
 		LineNumber:                   line.LineNumber,
 		Provider:                     string(line.Provider),
+		UsageType:                    string(line.UsageType),
 		SmartTargetingColorSelection: string(line.SmartTargetingColorSelection),
 		PriceFactor:                  line.PriceFactor,
 		Priority:                     line.Priority,

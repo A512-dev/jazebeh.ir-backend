@@ -5,10 +5,10 @@ The complete ordered procedure is in
 
 | Script | Purpose |
 |---|---|
-| `deploy-beta.sh` | Deploy the Compose API stack; requires API campaign execution to remain disabled |
+| `deploy-beta.sh` | Deploy the Compose API stack; stops writers for migrations and allows the API 120 seconds to shut down |
 | `ensure-openresty-base-image.sh` | Ensures the local, pinned OpenResty base-image alias used by Nginx builds; pulls upstream only when absent |
 | `deploy-production-beta.sh` | Canonical release command; deploys API then recreates isolated campaign workers |
-| `deploy-campaign-scheduler-beta.sh` | Recreates the private, restartable campaign-worker container from the running API environment |
+| `deploy-campaign-scheduler-beta.sh` | Recreates the private campaign worker from the API environment, verifying API scheduler ownership and disabling click-rate scheduling on the worker |
 | `apply-yamata-required-migrations.sh` | Verifies required schema by default; `--repair` explicitly reapplies the restore/repair subset through 0149 |
 | `restore-yamata-audience-profiles.sh` | Atomically restores an `audience_profiles`-only PostgreSQL 17 plain dump |
 | `audience-profile-csv-import/run-yamata-audience-profiles-csv-import.sh` | Starts the validated, atomic large-CSV audience-profile upsert in a transient systemd unit |
@@ -18,7 +18,7 @@ The complete ordered procedure is in
 | `run-yamata-data-restore.sh` | Starts either large restore in the background with systemd/journal progress |
 | `tune-yamata-restore.sh` | Enables/resets temporary PostgreSQL checkpoint tuning |
 | `check-yamata-certificates.sh` | Validates existing certificate/key files; never issues or renews |
-| `check-yamata-production.sh` | Read-only topology, environment, network, schema, secret-hash, and certificate checks |
+| `check-yamata-production.sh` | Read-only topology, scheduler ownership, environment, network, schema, secret-hash, and certificate checks |
 | `install-yamata-operations.sh` | Installs restore/check helpers in `/usr/local/sbin` |
 | `backup-yamata-audience-profiles.bat` | Creates the Windows PostgreSQL 17 audience-only plain dump |
 | `backup-yamata-scheduler-runtime-data.bat` | Creates the Windows PostgreSQL 17 scheduler-table plain dump |
@@ -63,6 +63,14 @@ Key rules:
 - Keep `CAMPAIGN_EXECUTION_ENABLED=false` in `.env.beta` and the API container.
 - Keep exact-capacity and smart-tag scheduling enabled in the API container;
   the isolated campaign scheduler overrides both to `false`.
+- Keep `CLICK_RATE_SCHEDULER_ENABLED=true` on the API. The deployment scripts
+  reject an explicitly disabled setting, the isolated worker overrides it to
+  `false`, and the production check verifies both containers. Historical click
+  counts remain partial until backfill completes; see the
+  [click-rate flow](../business_flow/SHORT_LINKS_AND_CLICK_RATE_README.md).
+- Stop all click writers before migration `0173` captures its backfill cutoff.
+  The API shutdown window permits its in-memory click buffer to flush; a forced
+  shutdown can still lose buffered events.
 - Keep external short-link sync enabled only in the API container; the isolated
   campaign scheduler always overrides `EXTERNAL_SHORTLINK_ENABLED=false`.
 - Run `deploy-production-beta.sh` after every image or environment change.

@@ -4,10 +4,10 @@ This directory contains the ordered PostgreSQL schema history for Yamata no
 Orochi. The current schema head is:
 
 ```text
-0171_add_line_smart_targeting_color.sql
+0173_create_campaign_click_rate_materialization.sql
 ```
 
-There are 173 numbered up files and 171 numbered down files. Both aggregate
+There are 175 numbered up files and 173 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -27,15 +27,15 @@ number—is the migration identity:
 - `0104_create_sent_rubika_messages`
 - `0104_create_splus_status_results`
 
-New changes should use the next unused ordinal (`0172` after the current head),
+New changes should use the next unused ordinal (`0174` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 173 up files in filename order.
-[`run_all_down.sql`](run_all_down.sql) includes all 171 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 175 up files in filename order.
+[`run_all_down.sql`](run_all_down.sql) includes all 173 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.
@@ -134,6 +134,22 @@ columns, constraints, indexes, and data representations while retaining the
 same table.
 
 ## Recent rollout notes
+
+### `0173`: campaign click-rate materialization
+
+Adds `campaigns.click_count` and the generated `campaigns.click_rate`, a
+durable `click_rate_scheduler_state` cursor, a distinct recipient table, and
+an event UUID for idempotent local flushes. Existing click history is not
+backfilled by the migration: the scheduler folds it in incrementally. The
+generated rate updates automatically when either the count or statistics changes.
+
+### `0172`: line-number usage category
+
+Adds `line_numbers.usage_type`, backfilling Candoo rows as `own_users` and all
+other rows as `advertising`, then enforcing those two values. New rows default
+to `advertising`; application-level creation chooses `own_users` for Candoo
+when no usage type is supplied. The down migration drops the column and
+permanently discards the configured category.
 
 ### `0171`: Smart Targeting line colors
 
