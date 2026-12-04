@@ -480,12 +480,7 @@ func (f *BundleFlowImpl) injectBundleStatistics(ctx context.Context, customerID 
 		agg := aggregates[item.ID]
 		item.Statistics["aggregatedTotalRecords"] = agg.aggregatedTotalRecords
 		item.Statistics["aggregatedTotalSent"] = agg.aggregatedTotalSent
-		// Live click totals are intentionally not calculated while listing
-		// bundles. Calculating them here requires an unbounded aggregate over
-		// short_link_clicks for every historical campaign in the page and can
-		// exceed the request deadline. Leave an existing persisted value intact
-		// rather than replacing it with an inaccurate zero.
-		// item.Statistics["aggregatedTotalClicks"] = agg.aggregatedTotalClicks
+		item.Statistics["aggregatedTotalClicks"] = agg.aggregatedTotalClicks
 		item.Statistics["totalCampaignsPhaseTest"] = agg.totalCampaignsPhaseTest
 		item.Statistics["totalCampaignsPhaseExecution"] = agg.totalCampaignsPhaseExecution
 		item.Statistics["totalCampaigns"] = agg.totalCampaigns
@@ -503,12 +498,7 @@ func (f *BundleFlowImpl) aggregateBundleStatistics(
 		return out, nil
 	}
 
-	// Do not aggregate short_link_clicks during a bundle list/detail request.
-	// A bundle can contain an unbounded campaign history, so this otherwise
-	// produces a large COUNT(DISTINCT uid) query and blocks the endpoint.
-	// Per-campaign click counts are materialized by the ClickRateScheduler in
-	// campaigns.click_count; bundle-level click totals remain intentionally
-	// untouched until reporting is moved to a bounded/cached path.
+	// Use materialized campaign counts rather than scanning short_link_clicks.
 
 	for _, campaign := range campaigns {
 		if campaign == nil || campaign.BundleID == nil {
@@ -527,10 +517,7 @@ func (f *BundleFlowImpl) aggregateBundleStatistics(
 		statsMap := unmarshalStatisticsMap(campaign.Statistics)
 		agg.aggregatedTotalRecords += parseUint64Stat(statsMap, "aggregatedTotalRecords")
 		agg.aggregatedTotalSent += parseUint64Stat(statsMap, "aggregatedTotalSent")
-		// See the disabled live aggregation above. Keep persisted bundle click
-		// totals untouched; per-campaign counts are already materialized in
-		// campaigns.click_count by the ClickRateScheduler.
-		// agg.aggregatedTotalClicks += campaign.ClickCount
+		agg.aggregatedTotalClicks += campaign.ClickCount
 
 		out[*campaign.BundleID] = agg
 	}

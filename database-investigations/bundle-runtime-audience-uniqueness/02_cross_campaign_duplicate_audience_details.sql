@@ -14,7 +14,7 @@ WITH runtime_claims AS (
     JOIN bundle_audience_selections AS selection
       ON selection.id = member.selection_id
      AND selection.bundle_id = member.bundle_id
-    WHERE member.bundle_id = 347--:'bundle_id'::integer
+    WHERE member.bundle_id = :'bundle_id'::integer
       AND selection.campaign_id IS NOT NULL
 
     UNION ALL
@@ -22,14 +22,14 @@ WITH runtime_claims AS (
     SELECT bundle_id, audience_id, campaign_id, 'active_test_reservation',
            id, created_at, state
     FROM campaign_targeting_test_sample_reservations
-    WHERE bundle_id = 347--:'bundle_id'::integer AND state = 'active'
+    WHERE bundle_id = :'bundle_id'::integer AND state = 'active'
 
     UNION ALL
 
     SELECT bundle_id, audience_id, campaign_id, 'active_execution_reservation',
            id, created_at, state
     FROM campaign_targeting_execution_reservations
-    WHERE bundle_id = 347--:'bundle_id'::integer AND state = 'active'
+    WHERE bundle_id = :'bundle_id'::integer AND state = 'active'
 
     UNION ALL
 
@@ -39,7 +39,7 @@ WITH runtime_claims AS (
     FROM campaign_targeting_execution_calculations AS calculation
     JOIN campaign_targeting_execution_calculation_members AS member
       ON member.calculation_id = calculation.id
-    WHERE calculation.bundle_id = 347--:'bundle_id'::integer
+    WHERE calculation.bundle_id = :'bundle_id'::integer
       AND calculation.status = 'committed'
 ), duplicate_audiences AS (
     SELECT audience_id

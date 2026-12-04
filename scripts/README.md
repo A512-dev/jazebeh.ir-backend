@@ -8,8 +8,8 @@ The complete ordered procedure is in
 | `deploy-beta.sh` | Deploy the Compose API stack; stops writers for migrations and allows the API 120 seconds to shut down |
 | `ensure-openresty-base-image.sh` | Ensures the local, pinned OpenResty base-image alias used by Nginx builds; pulls upstream only when absent |
 | `deploy-production-beta.sh` | Canonical release command; deploys API then recreates isolated campaign workers |
-| `deploy-campaign-scheduler-beta.sh` | Recreates the private campaign worker from the API environment, verifying API scheduler ownership and disabling click-rate scheduling on the worker |
-| `apply-yamata-required-migrations.sh` | Verifies required schema by default; `--repair` explicitly reapplies the restore/repair subset through 0149 |
+| `deploy-campaign-scheduler-beta.sh` | Recreates the private campaign worker from the API environment, verifying API scheduler ownership and disabling API-owned background jobs on the worker |
+| `apply-yamata-required-migrations.sh` | Verifies required schema by default; `--repair` explicitly reapplies the restore/repair subset through 0152 |
 | `restore-yamata-audience-profiles.sh` | Atomically restores an `audience_profiles`-only PostgreSQL 17 plain dump |
 | `audience-profile-csv-import/run-yamata-audience-profiles-csv-import.sh` | Starts the validated, atomic large-CSV audience-profile upsert in a transient systemd unit |
 | `audience-profile-csv-import/monitor-yamata-audience-profiles-csv-import.sh` | Shows the import backend, COPY progress, blockers, and table-maintenance status |
@@ -61,8 +61,10 @@ substitution, or unresolved placeholders copied from `env.template`.
 Key rules:
 
 - Keep `CAMPAIGN_EXECUTION_ENABLED=false` in `.env.beta` and the API container.
-- Keep exact-capacity and smart-tag scheduling enabled in the API container;
-  the isolated campaign scheduler overrides both to `false`.
+- Keep Smart Targeting capacity, Test sampling, execution calculation, tag-Test,
+  click-rate, audience-report, bundle-action-file, refund, and smart-tag
+  scheduling enabled in the API container; the isolated campaign scheduler
+  overrides every one to `false`.
 - Keep `CLICK_RATE_SCHEDULER_ENABLED=true` on the API. The deployment scripts
   reject an explicitly disabled setting, the isolated worker overrides it to
   `false`, and the production check verifies both containers. Historical click

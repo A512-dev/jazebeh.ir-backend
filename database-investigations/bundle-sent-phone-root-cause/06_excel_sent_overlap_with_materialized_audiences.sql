@@ -6,7 +6,7 @@ WITH excel_campaigns AS MATERIALIZED (
     SELECT campaign.id AS campaign_id,
            campaign.spec->>'target_audience_excel_file_uuid' AS excel_file_uuid
     FROM campaigns AS campaign
-    WHERE campaign.bundle_id = 347 -- :'bundle_id'::integer
+    WHERE campaign.bundle_id = :'bundle_id'::integer
       AND (
           lower(btrim(coalesce(campaign.spec->>'audience_targeting_method', ''))) = 'excel'
           OR (
@@ -50,7 +50,7 @@ SELECT
 FROM excel_sent_messages AS excel
 JOIN audience_profiles AS audience ON audience.phone_number = excel.phone_number
 JOIN bundle_audience_selection_members AS member
-  ON member.bundle_id = 347 -- :'bundle_id'::integer
+  ON member.bundle_id = :'bundle_id'::integer
  AND member.audience_id = audience.id
 JOIN bundle_audience_selections AS owner
   ON owner.id = member.selection_id

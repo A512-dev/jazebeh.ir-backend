@@ -1,5 +1,5 @@
 -- Return one pass/fail row for runtime audience claims in one bundle.
--- Replace 347 to investigate another bundle.
+-- Usage with psql: \set bundle_id 123
 
 WITH runtime_claims AS (
     SELECT member.audience_id, selection.campaign_id
@@ -7,21 +7,21 @@ WITH runtime_claims AS (
     JOIN bundle_audience_selections AS selection
       ON selection.id = member.selection_id
      AND selection.bundle_id = member.bundle_id
-    WHERE member.bundle_id = 347 -- :'bundle_id'::integer
+    WHERE member.bundle_id = :'bundle_id'::integer
       AND selection.campaign_id IS NOT NULL
 
     UNION ALL
 
     SELECT audience_id, campaign_id
     FROM campaign_targeting_test_sample_reservations
-    WHERE bundle_id = 347 -- :'bundle_id'::integer
+    WHERE bundle_id = :'bundle_id'::integer
       AND state = 'active'
 
     UNION ALL
 
     SELECT audience_id, campaign_id
     FROM campaign_targeting_execution_reservations
-    WHERE bundle_id = 347 -- :'bundle_id'::integer
+    WHERE bundle_id = :'bundle_id'::integer
       AND state = 'active'
 
     UNION ALL
@@ -30,7 +30,7 @@ WITH runtime_claims AS (
     FROM campaign_targeting_execution_calculations AS calculation
     JOIN campaign_targeting_execution_calculation_members AS member
       ON member.calculation_id = calculation.id
-    WHERE calculation.bundle_id = 347 -- :'bundle_id'::integer
+    WHERE calculation.bundle_id = :'bundle_id'::integer
       AND calculation.status = 'committed'
 ), claim_counts AS (
     SELECT audience_id, COUNT(DISTINCT campaign_id) AS claiming_campaign_count
@@ -44,8 +44,7 @@ WITH runtime_claims AS (
     FROM claim_counts
 )
 SELECT
-    347 -- :'bundle_id'::integer
-        AS bundle_id,
+    :'bundle_id'::integer AS bundle_id,
     runtime_claim_row_count,
     claimed_audience_count,
     duplicate_audience_count,

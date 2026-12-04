@@ -38,7 +38,7 @@ proxy-to-pgAdmin link, so all four subnets must be available on the host. See
 - A Linux host with Docker Engine and Docker Compose v2.
 - Git, Python 3, `envsubst` (usually from `gettext-base`), OpenSSL, `sed`,
   `find`, and `mktemp`.
-- DNS records for the main, API, monitoring, and Sentry hostnames.
+- DNS records for the main, monitoring, and Sentry hostnames.
 - A DNS record for `pg.<domain>`, an existing main-domain certificate that
   covers it (SAN or wildcard), and the selected host-interface IPv4 address for
   `PGADMIN_LISTEN_BIND_IP` in `.env.beta`.
@@ -83,6 +83,8 @@ SMART_TARGETING_TEST_SAMPLING_SCHEDULER_ENABLED=true
 SMART_TARGETING_EXECUTION_CALCULATION_SCHEDULER_ENABLED=true
 SMART_TARGETING_TEST_SAMPLING_MAX_PARALLEL_RUNS=1
 TAG_TEST_PERFORMANCE_SCHEDULER_ENABLED=true
+CLICK_RATE_SCHEDULER_ENABLED=true
+CAMPAIGN_AUDIENCE_REPORT_SCHEDULER_ENABLED=true
 BUNDLE_ACTION_FILE_SCHEDULER_ENABLED=true
 CAMPAIGN_REFUND_RECONCILIATION_SCHEDULER_ENABLED=true
 SMART_TAG_EVALUATION_ENABLED=true
@@ -109,7 +111,7 @@ The wrapper performs these operations:
 2. validates pre-provisioned TLS certificates and renders nginx configuration;
 3. builds/starts the Compose dependencies;
 4. stops application writers and applies pending migrations through the current
-   checked-in manifest (currently `0170_add_bundle_action_file_staging_status.sql`);
+   checked-in manifest (currently `0174_make_bundle_campaign_titles_unique.sql`);
 5. starts and health-checks `yamata-app-beta`;
 6. recreates `yamata-campaign-scheduler-beta` from the API image and effective
    environment, with campaign-only worker overrides;
@@ -125,7 +127,6 @@ the scheduler.
 docker compose --env-file .env.beta -f docker-compose.beta.yml ps
 ./scripts/check-yamata-production.sh /srv/yamata
 curl --fail https://example.com/api/v1/health
-curl --fail https://api.example.com/api/v1/health
 curl -I https://pg.example.com:14433 # expected: 401 HTTP Basic challenge
 docker logs --tail 100 yamata-app-beta
 docker logs --tail 100 yamata-campaign-scheduler-beta
@@ -140,6 +141,8 @@ Expected worker settings:
 
 The scheduler has no published port. Its bot callback base is the internal
 `http://app-beta:8080`; port 443 belongs to nginx, not the API container.
+The checked-in Nginx template serves the API through the main domain; it does
+not define an `api.<domain>` virtual host.
 
 ## Updates and environment changes
 

@@ -157,6 +157,12 @@ func TestSchedulerDeploymentInheritsProductionConfigEnvironmentVariables(t *test
 		!strings.Contains(string(schedulerDeployment), "\"${MAIN_CLICK_RATE_SETTING,,}\" == \"true\"") {
 		t.Fatal("click-rate scheduler must run only in the API container")
 	}
+	if _, isOverridden := overridden["SMART_TARGETING_EXECUTION_CALCULATION_SCHEDULER_ENABLED"]; !isOverridden ||
+		!strings.Contains(string(schedulerDeployment), "SMART_TARGETING_EXECUTION_CALCULATION_SCHEDULER_ENABLED=false\n") ||
+		!strings.Contains(string(schedulerDeployment), "MAIN_EXECUTION_CALCULATION_SETTING=\"$(source_env_value SMART_TARGETING_EXECUTION_CALCULATION_SCHEDULER_ENABLED)\"") ||
+		!strings.Contains(string(schedulerDeployment), "\"${MAIN_EXECUTION_CALCULATION_SETTING,,}\" == \"true\"") {
+		t.Fatal("Smart Targeting execution calculation must run only in the API container")
+	}
 	if !strings.Contains(string(schedulerDeployment), "[[ -n \"$expected\" && \"$expected\" != \\#* ]] || continue") {
 		t.Fatal("scheduler deployment must ignore comments while verifying its Docker env file")
 	}
@@ -167,6 +173,16 @@ func TestSchedulerDeploymentInheritsProductionConfigEnvironmentVariables(t *test
 		!strings.Contains(string(schedulerDeployment), "\"${MAIN_REFUND_SETTING,,}\" == \"true\"") ||
 		!strings.Contains(string(schedulerDeployment), "CAMPAIGN_REFUND_RECONCILIATION_SCHEDULER_ENABLED=false\n") {
 		t.Fatal("scheduler deployment must keep refund reconciliation in the API container")
+	}
+	for _, scheduler := range []string{
+		"CAMPAIGN_AUDIENCE_REPORT_SCHEDULER_ENABLED",
+		"BUNDLE_ACTION_FILE_SCHEDULER_ENABLED",
+	} {
+		if _, isOverridden := overridden[scheduler]; !isOverridden ||
+			!strings.Contains(string(schedulerDeployment), scheduler+"=false\n") ||
+			!strings.Contains(string(schedulerDeployment), "source_env_value "+scheduler) {
+			t.Fatalf("scheduler deployment must keep %s in the API container", scheduler)
+		}
 	}
 	missing := make(map[string]struct{})
 	for _, match := range productionConfigEnvCallPattern.FindAllStringSubmatch(string(productionConfig), -1) {

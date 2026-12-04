@@ -7,7 +7,7 @@
 WITH bundle_campaigns AS MATERIALIZED (
     SELECT id, phase, status, spec
     FROM campaigns
-    WHERE bundle_id = 347 -- :'bundle_id'::integer
+    WHERE bundle_id = :'bundle_id'::integer
 ), bundle_processed_campaigns AS MATERIALIZED (
     SELECT processed.id, processed.campaign_id
     FROM processed_campaigns AS processed
@@ -48,18 +48,18 @@ WITH bundle_campaigns AS MATERIALIZED (
     JOIN bundle_audience_selection_members AS member
       ON member.selection_id = selection.id
      AND member.bundle_id = selection.bundle_id
-    WHERE selection.bundle_id = 347 -- :'bundle_id'::integer
+    WHERE selection.bundle_id = :'bundle_id'::integer
     GROUP BY selection.campaign_id
 ), active_test_claims AS (
     SELECT reservation.campaign_id, COUNT(*) AS active_test_audience_count
     FROM campaign_targeting_test_sample_reservations AS reservation
-    WHERE reservation.bundle_id = 347 -- :'bundle_id'::integer
+    WHERE reservation.bundle_id = :'bundle_id'::integer
       AND reservation.state = 'active'
     GROUP BY reservation.campaign_id
 ), active_execution_claims AS (
     SELECT reservation.campaign_id, COUNT(*) AS active_execution_audience_count
     FROM campaign_targeting_execution_reservations AS reservation
-    WHERE reservation.bundle_id = 347 -- :'bundle_id'::integer
+    WHERE reservation.bundle_id = :'bundle_id'::integer
       AND reservation.state = 'active'
     GROUP BY reservation.campaign_id
 ), committed_execution_claims AS (
@@ -67,7 +67,7 @@ WITH bundle_campaigns AS MATERIALIZED (
     FROM campaign_targeting_execution_calculations AS calculation
     JOIN campaign_targeting_execution_calculation_members AS member
       ON member.calculation_id = calculation.id
-    WHERE calculation.bundle_id = 347 -- :'bundle_id'::integer
+    WHERE calculation.bundle_id = :'bundle_id'::integer
       AND calculation.status = 'committed'
     GROUP BY calculation.campaign_id
 )

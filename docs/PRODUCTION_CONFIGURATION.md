@@ -75,7 +75,7 @@ values after deployment.
 | Business identities | `ADMIN_*`, `SYSTEM_*`, `TAX_*` | UUIDs must match the database identities and wallets. |
 | Messaging | `SMS_*`, `PAYAM_SMS_*`, `BALE_*`, `RUBIKA_*`, `SPLUS_*`, `MESSAGE_*` | Bale provider behavior is documented in [`bale.md`](bale.md). |
 | Payments | `ATIPAY_*`, `CRYPTO_*`, `OXA_*` | Set `CRYPTO_ENABLED=false` to disable crypto payments; only OxaPay is accepted when enabled. |
-| Bot/schedulers | `BOT_*`, `CAMPAIGN_*`, `SMART_TARGETING_CAPACITY_SCHEDULER_ENABLED`, `SMART_TARGETING_TEST_SAMPLING_SCHEDULER_ENABLED`, `TAG_TEST_PERFORMANCE_SCHEDULER_*`, `CLICK_RATE_SCHEDULER_*` | Production deliberately splits API-owned and campaign-execution workers. |
+| Bot/schedulers | `BOT_*`, `CAMPAIGN_*`, `SMART_TARGETING_*_SCHEDULER_*`, `TAG_TEST_PERFORMANCE_SCHEDULER_*`, `CLICK_RATE_SCHEDULER_*`, `BUNDLE_ACTION_FILE_SCHEDULER_*` | Production deliberately splits API-owned and campaign-execution workers. |
 | Smart-tag evaluation | `SMART_TAG_EVALUATION_*`, `OPENAI_API_KEY`, `IR_HTTPS_PROXY` | The API owns these jobs in the current production topology. |
 | Certificate monitor | `CERT_ALERT_*`, `DOMAIN_MONITOR_*` | Monitoring checks and alerts; it does not issue or renew certificates. |
 
@@ -96,6 +96,7 @@ SMART_TARGETING_EXECUTION_CALCULATION_SCHEDULER_ENABLED=true
 SMART_TARGETING_TEST_SAMPLING_MAX_PARALLEL_RUNS=1
 TAG_TEST_PERFORMANCE_SCHEDULER_ENABLED=true
 CLICK_RATE_SCHEDULER_ENABLED=true
+CAMPAIGN_AUDIENCE_REPORT_SCHEDULER_ENABLED=true
 BUNDLE_ACTION_FILE_SCHEDULER_ENABLED=true
 CAMPAIGN_REFUND_RECONCILIATION_SCHEDULER_ENABLED=true
 SMART_TAG_EVALUATION_ENABLED=true
@@ -118,15 +119,16 @@ worker explicitly disables it. The staging Compose overlay follows the same
 ownership rule. PostgreSQL serializes click-rate batches and validates the
 cursor across accidental overlaps, but this is not lifetime leader election;
 keep one designated scheduler owner.
-`CLICK_RATE_SCHEDULER_INTERVAL` defaults to `2m`; each run processes at most
+The application default for `CLICK_RATE_SCHEDULER_INTERVAL` is `2m`; the
+production Compose stack supplies `1m`. Each run processes at most
 `CLICK_RATE_SCHEDULER_MAX_BATCHES_PER_RUN` batches (default `100`) of
 `CLICK_RATE_SCHEDULER_BATCH_SIZE` ID positions (default `5000`), and each
 batch is bounded by `CLICK_RATE_SCHEDULER_JOB_TIMEOUT` (default `30s`). The
-checked-in production template intentionally uses a `1m` interval. Backfill is
-partial until the scheduler reports completion, so do not treat click counts or
-rates as complete immediately after migration `0173`.
-Existing `.env.beta` files are not updated when `env.template` changes; explicitly
-enable the bundle action-file scheduler in them and redeploy the API.
+Backfill is partial until the scheduler reports completion, so do not treat
+click counts or rates as complete immediately after migration `0173`.
+Existing `.env.beta` files are not updated when `env.template` changes;
+explicitly enable the audience-report, bundle action-file, and refund
+reconciliation schedulers in them and redeploy the API.
 When either of the latter switches is omitted, it inherits the capacity switch
 for backward compatibility; set both explicitly in production. The API also
 owns campaign-audience report generation, bundle action-file processing, refund
@@ -135,6 +137,11 @@ because they use its persistent data volumes or central scheduling state. Test
 sampling has one worker by default. Set
 `SMART_TARGETING_TEST_SAMPLING_MAX_PARALLEL_RUNS=2` only after confirming that
 PostgreSQL has headroom for two simultaneous large audience scans.
+
+`CAMPAIGN_REFUND_RECONCILIATION_ELIGIBILITY_DELAY` is `96h` in the current
+template and Compose stack. It intentionally exceeds the latest scheduled
+non-Candoo delivery-status poll (88 hours), so zero-delivery refunds cannot be
+reconciled while a provider outcome is still pending.
 
 This prevents two processes from claiming the same job family. Run
 `scripts/deploy-production-beta.sh` after any image or environment change;
