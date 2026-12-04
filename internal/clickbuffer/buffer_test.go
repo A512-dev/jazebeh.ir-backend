@@ -13,11 +13,12 @@ import (
 )
 
 type testStore struct {
-	mu      sync.Mutex
-	failed  bool
-	ids     []string
-	entered chan struct{}
-	release chan struct{}
+	mu       sync.Mutex
+	failed   bool
+	failures int
+	ids      []string
+	entered  chan struct{}
+	release  chan struct{}
 }
 
 func (s *testStore) StoreBufferedClicks(ctx context.Context, clicks []*models.ShortLinkClick) error {
@@ -38,6 +39,10 @@ func (s *testStore) StoreBufferedClicks(ctx context.Context, clicks []*models.Sh
 	}
 	if s.failed {
 		return errors.New("ambiguous commit")
+	}
+	if s.failures > 0 {
+		s.failures--
+		return errors.New("transient error")
 	}
 	return nil
 }
@@ -128,7 +133,7 @@ func TestEnqueueDuringFlushAndBoundedOverflow(t *testing.T) {
 func TestConcurrentEnqueuesAndFinalFlush(t *testing.T) {
 	store := &testStore{}
 	b := New(store)
-	stop := b.Start(context.Background())
+	stop := b.start(context.Background(), 20*time.Millisecond, time.Millisecond)
 	var wg sync.WaitGroup
 	for i := 0; i < 10; i++ {
 		wg.Add(1)
@@ -159,7 +164,7 @@ func TestFailedShutdownFlushCountsUnflushed(t *testing.T) {
 	before := metric.GetCounter().GetValue()
 	store := &testStore{failed: true}
 	b := New(store)
-	stop := b.Start(context.Background())
+	stop := b.start(context.Background(), 20*time.Millisecond, time.Millisecond)
 	if !b.Enqueue(&models.ShortLinkClick{ShortLinkID: 1}) {
 		t.Fatal("enqueue failed")
 	}
@@ -169,6 +174,20 @@ func TestFailedShutdownFlushCountsUnflushed(t *testing.T) {
 	}
 	if got := metric.GetCounter().GetValue(); got != before+1 {
 		t.Fatalf("unflushed counter = %v, want %v", got, before+1)
+	}
+}
+
+func TestShutdownRetriesAndIsIdempotent(t *testing.T) {
+	store := &testStore{failures: 1}
+	b := New(store)
+	stop := b.start(context.Background(), time.Second, time.Millisecond)
+	if !b.Enqueue(&models.ShortLinkClick{ShortLinkID: 1}) {
+		t.Fatal("enqueue failed")
+	}
+	stop()
+	stop()
+	if len(store.ids) != 2 || store.ids[0] != store.ids[1] || len(b.items) != 0 {
+		t.Fatalf("shutdown did not retry the same event: ids=%v remaining=%d", store.ids, len(b.items))
 	}
 }
 
