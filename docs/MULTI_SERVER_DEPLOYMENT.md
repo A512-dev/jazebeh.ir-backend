@@ -64,7 +64,6 @@ Provision DNS and certificates for:
 ```text
 example.com
 www.example.com
-api.example.com
 monitoring.example.com
 sentry.example.com
 landing.example.com
@@ -109,9 +108,10 @@ Test the destination directly:
 ```bash
 curl --resolve 'example.com:443:DESTINATION_IP' \
   'https://example.com/api/v1/health'
-curl --resolve 'api.example.com:443:DESTINATION_IP' \
-  'https://api.example.com/api/v1/health'
 ```
+
+The checked-in Nginx template serves the API through the main domain; it does
+not define an `api.<domain>` virtual host.
 
 ## Verification on every host
 

@@ -88,7 +88,7 @@ Recommended first-boot settings:
 
 ## 4. Decide What To Do About Extra Hardcoded Domains
 
-Open [docker/nginx/sites-available/yamata-beta.conf](/home/amirphl/Downloads/Yamata-no-Orochi/docker/nginx/sites-available/yamata-beta.conf) and decide:
+Open [`docker/nginx/sites-available/yamata-beta.conf`](../docker/nginx/sites-available/yamata-beta.conf) and decide:
 
 - If this server must also serve `jaazebeh.ir`, `jo1n.ir`, and `joinsahel.ir`, keep those blocks and provision certs for them.
 - If this server is only for your own domain, remove those hardcoded server blocks before rendering the generated config.
