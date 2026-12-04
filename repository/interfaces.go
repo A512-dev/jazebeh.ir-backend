@@ -141,6 +141,7 @@ type BundleRepository interface {
 // CampaignRepository defines the interface for campaign data access
 type CampaignRepository interface {
 	Repository[models.Campaign, models.CampaignFilter]
+	TitleExistsInBundle(ctx context.Context, bundleID uint, title string, excludeID uint) (bool, error)
 	ByID(ctx context.Context, id uint) (*models.Campaign, error)
 	ByUUID(ctx context.Context, uuid string) (*models.Campaign, error)
 	ByCustomerID(ctx context.Context, customerID uint, limit, offset int) ([]*models.Campaign, error)

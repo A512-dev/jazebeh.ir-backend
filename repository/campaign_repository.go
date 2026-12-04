@@ -26,6 +26,15 @@ func NewCampaignRepository(db *gorm.DB) CampaignRepository {
 	}
 }
 
+// TitleExistsInBundle checks the same exact-title scope as the unique index.
+func (r *CampaignRepositoryImpl) TitleExistsInBundle(ctx context.Context, bundleID uint, title string, excludeID uint) (bool, error) {
+	var count int64
+	err := r.getDB(ctx).Model(&models.Campaign{}).
+		Where("bundle_id = ? AND spec->>'title' = ? AND id <> ?", bundleID, title, excludeID).
+		Count(&count).Error
+	return count > 0, err
+}
+
 // statisticsWithoutTrackingResults is the SELECT expression that returns all statistics
 // keys except "trackingResults", which can be very large and is excluded from read queries.
 const statisticsWithoutTrackingResults = "campaigns.id, campaigns.uuid, campaigns.customer_id, campaigns.hidden, campaigns.status, " +

@@ -50,6 +50,7 @@ var (
 	ErrCampaignUpdateNotAllowed                   = errors.New("campaign update not allowed")
 	ErrInsufficientCampaignCapacity               = errors.New("insufficient campaign capacity")
 	ErrCampaignTitleRequired                      = errors.New("campaign title is required")
+	ErrCampaignTitleDuplicate                     = errors.New("campaign title already exists in this bundle")
 	ErrCampaignContentRequired                    = errors.New("campaign content is required")
 	ErrCampaignLevel1Required                     = errors.New("campaign level 1 is required")
 	ErrCampaignLevel2sRequired                    = errors.New("at least one campaign level 2 is required")
