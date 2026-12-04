@@ -503,6 +503,7 @@ func (s *CampaignFlowImpl) StartSmartTargetingTestSampling(
 	}
 
 	var calculation *models.CampaignTargetingTestSamplingCalculation
+	var calculationIsCurrent bool
 	err = repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
 		txDB := smartTargetingDB(txCtx, s.db)
 		var lockedCampaign models.Campaign
@@ -569,6 +570,7 @@ func (s *CampaignFlowImpl) StartSmartTargetingTestSampling(
 			}
 			if current {
 				calculation = calculated
+				calculationIsCurrent = true
 				return nil
 			}
 		}
@@ -622,7 +624,7 @@ func (s *CampaignFlowImpl) StartSmartTargetingTestSampling(
 		}
 	}
 	_ = metadata
-	return smartTargetingTestSamplingCalculationDTO(calculation, false, false)
+	return smartTargetingTestSamplingCalculationDTO(calculation, calculationIsCurrent, false)
 }
 
 func (s *CampaignFlowImpl) GetCurrentSmartTargetingTestSampling(
