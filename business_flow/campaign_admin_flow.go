@@ -682,18 +682,18 @@ func (s *AdminCampaignFlowImpl) ApproveCampaign(
 	}
 
 	// Notify customer (best-effort, outside transaction)
-	if s.notifier != nil {
-		title := campaign.UUID.String()
-		if campaign.Spec.Title != nil && *campaign.Spec.Title != "" {
-			title = *campaign.Spec.Title
-		}
-		customerMobile := normalizeIranMobile(customer.RepresentativeMobile)
-		msgCustomer := fmt.Sprintf("Your campaign '%s' has been approved.", title)
-		id64 := int64(customer.ID)
-		smsCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = s.notifier.SendSMS(smsCtx, customerMobile, msgCustomer, &id64)
-	}
+	// if s.notifier != nil {
+	// 	title := campaign.UUID.String()
+	// 	if campaign.Spec.Title != nil && *campaign.Spec.Title != "" {
+	// 		title = *campaign.Spec.Title
+	// 	}
+	// 	customerMobile := normalizeIranMobile(customer.RepresentativeMobile)
+	// 	msgCustomer := fmt.Sprintf("Your campaign '%s' has been approved.", title)
+	// 	id64 := int64(customer.ID)
+	// 	smsCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// 	defer cancel()
+	// 	_ = s.notifier.SendSMS(smsCtx, customerMobile, msgCustomer, &id64)
+	// }
 
 	logAdminAction(ctx, s.auditRepo, models.AuditActionAdminCampaignApproved, "Admin approved campaign", true, &customer.ID, map[string]any{
 		"campaign_id": campaign.ID,

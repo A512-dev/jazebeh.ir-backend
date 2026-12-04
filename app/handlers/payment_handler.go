@@ -68,6 +68,7 @@ func NewPaymentHandler(paymentFlow businessflow.PaymentFlow, mockPayments bool) 
 
 	// Setup custom validations
 	handler.setupCustomValidations()
+	handler.validator.RegisterAlias("max_payment_amount", "max="+strconv.FormatUint(utils.MaxPaymentAmountWithTax, 10))
 
 	return handler
 }
@@ -726,7 +727,7 @@ func (h *PaymentHandler) PreviewProformaInvoiceByAmount(c fiber.Ctx) error {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "Amount is required", "INVALID_AMOUNT", nil)
 	}
 	amount, err := strconv.ParseUint(amountStr, 10, 64)
-	if err != nil || amount == 0 {
+	if err != nil || amount == 0 || amount > utils.MaxPaymentAmountWithTax {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid amount", "INVALID_AMOUNT", nil)
 	}
 	lang := c.Query("lang")

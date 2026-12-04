@@ -46,6 +46,9 @@ const (
 	MinAcceptableCampaignCapacity = 500
 
 	TomanCurrency = "TMN"
+
+	// MaxPaymentAmountWithTax is 2 billion toman before 10% tax.
+	MaxPaymentAmountWithTax uint64 = 2_200_000_000
 )
 
 const (
