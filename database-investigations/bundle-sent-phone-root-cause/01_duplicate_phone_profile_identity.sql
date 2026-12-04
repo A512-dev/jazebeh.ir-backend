@@ -5,7 +5,7 @@
 WITH bundle_campaigns AS MATERIALIZED (
     SELECT id
     FROM campaigns
-    WHERE bundle_id = 347 -- :'bundle_id'::integer
+    WHERE bundle_id = :'bundle_id'::integer
 ), sent_messages AS (
     SELECT sent.phone_number
     FROM bundle_campaigns AS campaign

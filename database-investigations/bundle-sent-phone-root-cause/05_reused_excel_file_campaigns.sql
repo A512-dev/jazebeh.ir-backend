@@ -9,7 +9,7 @@ WITH excel_campaigns AS (
         campaign.status,
         campaign.spec->>'target_audience_excel_file_uuid' AS excel_file_uuid
     FROM campaigns AS campaign
-    WHERE campaign.bundle_id = 347 -- :'bundle_id'::integer
+    WHERE campaign.bundle_id = :'bundle_id'::integer
       AND (
           lower(btrim(coalesce(campaign.spec->>'audience_targeting_method', ''))) = 'excel'
           OR (

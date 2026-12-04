@@ -21,7 +21,7 @@ LEFT JOIN bundle_audience_selections AS selection
   ON selection.id = member.selection_id
  AND selection.bundle_id = member.bundle_id
 LEFT JOIN campaigns AS campaign ON campaign.id = selection.campaign_id
-WHERE member.bundle_id = 347--:'bundle_id'::integer
+WHERE member.bundle_id = :'bundle_id'::integer
   AND (
       selection.id IS NULL
       OR selection.campaign_id IS NULL
@@ -49,7 +49,7 @@ FROM campaign_targeting_test_sample_reservations AS reservation
 LEFT JOIN campaigns AS campaign ON campaign.id = reservation.campaign_id
 LEFT JOIN campaign_targeting_test_sample_selections AS selection
   ON selection.id = reservation.selection_id
-WHERE reservation.bundle_id = 347--:'bundle_id'::integer
+WHERE reservation.bundle_id = :'bundle_id'::integer
   AND reservation.state = 'active'
   AND (
       campaign.id IS NULL
@@ -79,7 +79,7 @@ FROM campaign_targeting_execution_reservations AS reservation
 LEFT JOIN campaigns AS campaign ON campaign.id = reservation.campaign_id
 LEFT JOIN campaign_targeting_execution_reservation_headers AS header
   ON header.id = reservation.header_id
-WHERE reservation.bundle_id = 347--:'bundle_id'::integer
+WHERE reservation.bundle_id = :'bundle_id'::integer
   AND reservation.state = 'active'
   AND (
       campaign.id IS NULL
