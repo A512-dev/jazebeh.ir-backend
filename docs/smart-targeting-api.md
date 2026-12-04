@@ -244,8 +244,9 @@ Bundle-allocation fingerprint. Editing sampling inputs or changing Bundle
 allocation state makes the preview stale; starting an exact-capacity generation
 by itself does not.
 
-Finalization requires a current preview with at least one satisfied tag and a
-current exact-capacity generation. Under the Bundle lock it activates a
+Finalization requires a current preview with at least one satisfied tag; Test
+pricing and finalization do not require a separate exact-capacity generation.
+Under the Bundle lock it activates a
 releasable reservation for the exact persisted snapshot. At scheduler time,
 that reservation is materialized into the normal Bundle audience allocation
 ledger and the scheduler sends those stored audiences in the saved order; it

@@ -608,16 +608,18 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 	// Capacity check outside any transaction: avoids holding a DB connection
 	// while doing Redis/file I/O and in-memory computation.
 	usingTargetAudienceExcelFile := campaign.Spec.UsesExcelTargeting()
-	capacity, err := s.CalculateCampaignCapacity(ctx, &dto.CalculateCampaignCapacityRequest{
-		CampaignID: campaign.ID,
-		CustomerID: campaign.CustomerID,
-	}, metadata)
-	if err != nil {
-		return nil, NewBusinessError("CAPACITY_CALCULATION_FAILED", "Failed to calculate campaign capacity", err)
-	}
 	isSmartTargetingTest := campaign.Spec.UsesSmartTargeting() && campaign.Phase == models.CampaignPhaseTest
-	if !usingTargetAudienceExcelFile && !isSmartTargetingTest && capacity.Capacity < utils.MinAcceptableCampaignCapacity {
-		return nil, NewBusinessError("INSUFFICIENT_CAPACITY", "Insufficient campaign capacity", ErrInsufficientCampaignCapacity)
+	if !isSmartTargetingTest {
+		capacity, err := s.CalculateCampaignCapacity(ctx, &dto.CalculateCampaignCapacityRequest{
+			CampaignID: campaign.ID,
+			CustomerID: campaign.CustomerID,
+		}, metadata)
+		if err != nil {
+			return nil, NewBusinessError("CAPACITY_CALCULATION_FAILED", "Failed to calculate campaign capacity", err)
+		}
+		if !usingTargetAudienceExcelFile && capacity.Capacity < utils.MinAcceptableCampaignCapacity {
+			return nil, NewBusinessError("INSUFFICIENT_CAPACITY", "Insufficient campaign capacity", ErrInsufficientCampaignCapacity)
+		}
 	}
 
 	// --- Finalize path ---
@@ -2693,7 +2695,12 @@ func (s *CampaignFlowImpl) computeCostInputs(
 	}
 	inputs.Price = price
 
-	// Smart Targeting cost must use the persisted exact generation rather than
+	// Test pricing uses the validated sampling intent in the callers below.
+	if campaign.Spec.UsesSmartTargeting() && campaign.Phase == models.CampaignPhaseTest {
+		return inputs, nil
+	}
+
+	// Other Smart Targeting cost must use the persisted exact generation rather than
 	// Feature 2's raw sum. Pending, failed, expired, or fingerprint-stale
 	// generations are deliberately rejected so budget reservations cannot use a
 	// capacity that is no longer operationally valid.
