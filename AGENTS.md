@@ -1,5 +1,34 @@
 # Repository instructions
 
+## Project Structure & Module Organization
+
+This repository is a Go backend for the Jazebeh campaign platform. `main.go` wires the application. HTTP handlers, routes, middleware, services, and schedulers live under `app/`; `business_flow/` contains use-case orchestration, `models/` domain entities, and `repository/` data access. Configuration lives in `config/`, ordered SQL migrations in `migrations/`, deployment assets in `docker/` and `scripts/`, and operational guides and generated OpenAPI files in `docs/`. Payment HTML templates are in `templates/`; `py-ai/` contains auxiliary Python tooling. Go tests generally sit beside their packages as `*_test.go` files.
+
+## Build, Test & Development Commands
+
+- `./scripts/configure-development-env.sh` and `./scripts/setup-development.sh` prepare the mock development environment; see `docs/DEVELOPMENT.md` for prerequisites.
+- `go run .` starts the application with the appropriate environment loaded.
+- `make build` builds `bin/yamata-no-orochi`.
+- `make ci-test-unit` runs the maintained database-independent Go test subset with race detection; `go test ./business_flow/...` targets a package tree.
+- `make fmt`, `make vet`, and `make lint` format Go code, run static checks, and invoke `golangci-lint` respectively.
+- `make swag` regenerates Swagger output; review generated changes before committing.
+
+## Coding Style & Testing
+
+Use `gofmt` formatting and standard Go naming: exported identifiers use PascalCase, unexported identifiers use camelCase, and package names are short and lowercase. Follow existing layer boundaries and pass `context.Context` through request and database operations. Name tests `TestBehavior` in `*_test.go`, and prefer table-driven cases where useful. Add focused tests for behavior changes, including failure paths; run integration tests only with appropriately isolated PostgreSQL and Redis instances. No repository-wide coverage threshold is documented.
+
+## Commits & Pull Requests
+
+Recent commits commonly use short, imperative subjects such as `Document campaign environment settings`; describe the change specifically. Pull requests should explain the problem and behavior change, identify relevant issues, list validation performed, and call out migrations, configuration changes, or deployment effects. Include screenshots when a visible interface changes.
+
+## Security & Configuration
+
+Use separate development databases and mock credentials; never commit `.env` files, provider secrets, customer data, or OTP outboxes. Follow `docs/DEVELOPMENT.md` and `docs/STAGING.md` for mock environments, and review `migrations/README.md` before schema changes.
+
+## Agent Instructions
+
+Follow the command-output instructions in `/Users/mac/.codex/RTK.md` when available.
+
 ## Use Graphify for codebase navigation
 
 - Start architecture, dependency, and impact questions with the local Graphify graph. Use a focused query before broad source searches, then read the relevant source and tests to confirm behavior. Graphify labels inferred relationships, and the graph can lag behind working-tree edits.

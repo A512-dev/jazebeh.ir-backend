@@ -25,6 +25,8 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/lib/pq"
 	"github.com/redis/go-redis/v9"
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
@@ -1190,8 +1192,26 @@ func (s *CampaignFlowImpl) CloneCampaign(
 			Phase:            src.Phase,
 			SampleSizePerTag: src.SampleSizePerTag,
 		}
-		if err := s.campaignRepo.Save(txCtx, &clone); err != nil {
-			return err
+		originalTitle := clone.Spec.Title
+		txDB := smartTargetingDB(txCtx, s.db)
+		for attempt := 0; ; attempt++ {
+			if originalTitle != nil {
+				clone.Spec.Title = utils.ToPtr(cloneCampaignTitle(*originalTitle, uuid.NewString()[:5]))
+			}
+			if err := txDB.SavePoint("clone_title_attempt").Error; err != nil {
+				return err
+			}
+			err := s.campaignRepo.Save(txCtx, &clone)
+			if err == nil {
+				break
+			}
+			if !isCloneTitleConflict(err) || originalTitle == nil || attempt >= 9 {
+				return err
+			}
+			if rollbackErr := txDB.RollbackTo("clone_title_attempt").Error; rollbackErr != nil {
+				return rollbackErr
+			}
+			clone.ID = 0
 		}
 		if !clone.Spec.UsesSmartTargeting() {
 			return nil
@@ -1225,6 +1245,23 @@ func (s *CampaignFlowImpl) CloneCampaign(
 		Status:    string(clone.Status),
 		CreatedAt: clone.CreatedAt.Format(time.RFC3339),
 	}, nil
+}
+
+func cloneCampaignTitle(title, suffix string) string {
+	runes := []rune(title)
+	if len(runes) > 249 {
+		runes = runes[:249]
+	}
+	return string(runes) + " " + suffix
+}
+
+func isCloneTitleConflict(err error) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "23505" && pgErr.ConstraintName == "uk_campaigns_bundle_title"
+	}
+	var pqErr *pq.Error
+	return errors.As(err, &pqErr) && string(pqErr.Code) == "23505" && pqErr.Constraint == "uk_campaigns_bundle_title"
 }
 
 // campaignSpecForClone keeps a clone editable by resetting configuration that

@@ -1,12 +1,44 @@
 package businessflow
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/lib/pq"
 )
+
+func TestCloneCampaignTitleFitsCharacterLimit(t *testing.T) {
+	for _, title := range []string{"Campaign", strings.Repeat("آ", 255)} {
+		got := cloneCampaignTitle(title, "a123b")
+		if !strings.HasSuffix(got, " a123b") || len([]rune(got)) > 255 {
+			t.Fatalf("invalid clone title %q", got)
+		}
+		if !strings.HasPrefix(title, strings.TrimSuffix(got, " a123b")) {
+			t.Fatalf("clone title does not preserve source prefix: %q", got)
+		}
+	}
+}
+
+func TestCloneTitleConflictOnlyRetriesTitleIndex(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{fmt.Errorf("wrapped: %w", &pgconn.PgError{Code: "23505", ConstraintName: "uk_campaigns_bundle_title"}), true},
+		{&pq.Error{Code: "23505", Constraint: "uk_campaigns_bundle_title"}, true},
+		{&pgconn.PgError{Code: "23505", ConstraintName: "other"}, false},
+		{&pgconn.PgError{Code: "23503", ConstraintName: "uk_campaigns_bundle_title"}, false},
+	} {
+		if got := isCloneTitleConflict(tc.err); got != tc.want {
+			t.Errorf("isCloneTitleConflict(%v) = %t, want %t", tc.err, got, tc.want)
+		}
+	}
+}
 
 func TestCampaignSpecForCloneClearsScheduleAndLineNumber(t *testing.T) {
 	scheduledAt := time.Date(2026, time.December, 3, 9, 0, 0, 0, time.UTC)
