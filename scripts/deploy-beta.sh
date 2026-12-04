@@ -724,6 +724,14 @@ main() {
 		print_error "CLICK_RATE_SCHEDULER_ENABLED must remain true for the main API instance"
 		exit 1
 	fi
+	if [ "${CAMPAIGN_AUDIENCE_REPORT_SCHEDULER_ENABLED:-true}" != "true" ]; then
+		print_error "CAMPAIGN_AUDIENCE_REPORT_SCHEDULER_ENABLED must remain true for the main API instance"
+		exit 1
+	fi
+	if [ "${BUNDLE_ACTION_FILE_SCHEDULER_ENABLED:-true}" != "true" ]; then
+		print_error "BUNDLE_ACTION_FILE_SCHEDULER_ENABLED must remain true for the main API instance"
+		exit 1
+	fi
 	if [ "${SMART_TAG_EVALUATION_ENABLED:-}" != "true" ] ||
 		[ "${SMART_TAG_EVALUATION_SCHEDULER_ENABLED:-}" != "true" ]; then
 		print_error "Smart-tag evaluation and its scheduler must remain enabled in .env.beta"
