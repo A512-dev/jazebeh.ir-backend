@@ -123,7 +123,7 @@ func (r *CampaignRepositoryImpl) ByCustomerIDAndBundleIDs(
 	db := r.getDB(ctx)
 	var campaigns []*models.Campaign
 	err := db.Model(&models.Campaign{}).
-		Select("id", "bundle_id", "phase", "statistics").
+		Select("id", "bundle_id", "phase", "statistics", "click_count").
 		Where("customer_id = ?", customerID).
 		Where("bundle_id IN ?", bundleIDs).
 		Find(&campaigns).Error
