@@ -255,6 +255,9 @@ func (s *CampaignFlowImpl) CreateCampaign(
 	if err := s.validateCreateCampaignRequest(ctx, req); err != nil {
 		return nil, NewBusinessError("CAMPAIGN_VALIDATION_FAILED", "Campaign validation failed", err)
 	}
+	if err := s.checkCampaignTitle(ctx, req.BundleID, req.Title, 0); err != nil {
+		return nil, err
+	}
 
 	customer, err := getCustomer(ctx, s.customerRepo, req.CustomerID)
 	if err != nil {
@@ -323,6 +326,9 @@ func (s *CampaignFlowImpl) CreateCampaign(
 		errMsg := fmt.Sprintf("Campaign creation failed: %s", err.Error())
 		_ = s.createAuditLog(ctx, &customer, models.AuditActionCampaignCreationFailed, errMsg, false, &errMsg, metadata)
 
+		if isCloneTitleConflict(err) {
+			return nil, ErrCampaignTitleDuplicate
+		}
 		return nil, NewBusinessError("CAMPAIGN_CREATION_FAILED", "Campaign creation failed", err)
 	}
 
@@ -372,6 +378,16 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 			"Campaign cannot be updated in current status",
 			ErrCampaignUpdateNotAllowed,
 		)
+	}
+	bundleID, title := campaign.BundleID, campaign.Spec.Title
+	if req.BundleID != nil {
+		bundleID = req.BundleID
+	}
+	if req.Title != nil && *req.Title != "" {
+		title = req.Title
+	}
+	if err := s.checkCampaignTitle(ctx, bundleID, title, campaign.ID); err != nil {
+		return nil, err
 	}
 
 	// if req.ScheduleAt == nil && campaign.Spec.ScheduleAt == nil {
@@ -587,6 +603,9 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 	if err != nil {
 		errMsg := fmt.Sprintf("Campaign update failed for campaign %d: %s", campaign.ID, err.Error())
 		_ = s.createAuditLog(ctx, &customer, models.AuditActionCampaignUpdateFailed, errMsg, false, &errMsg, metadata)
+		if isCloneTitleConflict(err) {
+			return nil, ErrCampaignTitleDuplicate
+		}
 		return nil, NewBusinessError("CAMPAIGN_UPDATE_FAILED", "Campaign update failed", err)
 	}
 
@@ -1264,6 +1283,20 @@ func isCloneTitleConflict(err error) bool {
 	}
 	var pqErr *pq.Error
 	return errors.As(err, &pqErr) && string(pqErr.Code) == "23505" && pqErr.Constraint == "uk_campaigns_bundle_title"
+}
+
+func (s *CampaignFlowImpl) checkCampaignTitle(ctx context.Context, bundleID *uint, title *string, excludeID uint) error {
+	if bundleID == nil || title == nil || strings.TrimSpace(*title) == "" {
+		return nil
+	}
+	exists, err := s.campaignRepo.TitleExistsInBundle(ctx, *bundleID, *title, excludeID)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return ErrCampaignTitleDuplicate
+	}
+	return nil
 }
 
 // campaignSpecForClone keeps a clone editable by resetting configuration that
