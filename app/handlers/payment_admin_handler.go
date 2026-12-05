@@ -281,7 +281,7 @@ func (h *PaymentAdminHandler) PreviewWalletChargeImpact(c fiber.Ctx) error {
 
 // ListDepositReceipts lists receipts with filters.
 // @Summary Admin list deposit receipts
-// @Description Lists deposit receipts with optional filters and previews.
+// @Description Lists deposit receipts with optional filters, previews, and note (including an empty note).
 // @Tags Payments Admin
 // @Produce json
 // @Param status query string false "Receipt status (pending|approved|rejected)"

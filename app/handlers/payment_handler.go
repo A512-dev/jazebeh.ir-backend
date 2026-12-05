@@ -580,7 +580,7 @@ func (h *PaymentHandler) setupCustomValidations() {
 
 // SubmitDepositReceipt uploads a deposit receipt for manual review (no immediate credit).
 // @Summary Submit deposit receipt
-// @Description Upload a bank deposit receipt file (base64) for finance review; balance is credited only after approval.
+// @Description Upload a bank deposit receipt file (base64) for finance review with an optional note of up to 2,000 Unicode characters; balance is credited only after approval.
 // @Tags Payments
 // @Accept json
 // @Produce json
@@ -636,7 +636,7 @@ func (h *PaymentHandler) SubmitDepositReceipt(c fiber.Ctx) error {
 
 // ListDepositReceipts returns current user's receipts.
 // @Summary List deposit receipts
-// @Description Returns the user's submitted deposit receipts with status and metadata.
+// @Description Returns the user's submitted deposit receipts with status, metadata, and note (including an empty note).
 // @Tags Payments
 // @Produce json
 // @Param lang query string false "Language filter (FA or EN)"
