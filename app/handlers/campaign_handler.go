@@ -2228,6 +2228,9 @@ func (h *CampaignHandler) handleCampaignFlowError(c fiber.Ctx, err error, defaul
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "At least one level3 option is required", "LEVEL3_REQUIRED", nil)
 	}
 
+	if errors.Is(err, businessflow.ErrCampaignTitleDuplicate) {
+		return h.ErrorResponse(c, fiber.StatusConflict, "Campaign title already exists in this bundle", "CAMPAIGN_TITLE_DUPLICATE", nil)
+	}
 	if businessflow.IsCampaignTitleRequired(err) ||
 		businessflow.IsCampaignContentRequired(err) ||
 		businessflow.IsCampaignLevel1Required(err) ||

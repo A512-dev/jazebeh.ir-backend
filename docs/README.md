@@ -18,12 +18,12 @@ The application is a Go 1.26 service built on Fiber v3, GORM, PostgreSQL, and Re
 - Prometheus metrics, Grafana dashboards, structured/rotated logs, request IDs, and Sentry-compatible GlitchTip reporting.
 
 The checked-in aggregate migration manifest currently ends at
-`0173_create_campaign_click_rate_materialization.sql`. Recent schema work
-includes sender-line usage categories, durable bounded click-rate
-materialization, customer campaign-audience report jobs, optimized bounded
-click reporting, and explicit staging state for bundle action files. Treat the
-aggregate manifest as the authoritative migration history before operating on
-an existing database.
+`0174_make_bundle_campaign_titles_unique.sql`. Recent schema work includes
+sender-line usage categories, durable bounded click-rate materialization,
+customer campaign-audience report jobs, optimized bounded click reporting,
+explicit staging state for bundle action files, and unique non-blank campaign
+titles within a Bundle. Treat the aggregate manifest as the authoritative
+migration history before operating on an existing database.
 
 ## Source of Truth
 

@@ -43,7 +43,7 @@ Campaign read and ordering paths use the materialized columns. Customer click sh
 
 ## Live local buffer and failure behavior
 
-[`internal/clickbuffer/buffer.go`](../internal/clickbuffer/buffer.go) currently uses a 128 MiB estimated reservation, batches of at most 1,000 events, a 10-second periodic interval, a 15-second database timeout per batch, and a 30-second final shutdown flush. Reaching a full batch wakes the worker early. The limit is accounting for buffered data and estimated copies, not a hard cap on Go heap or process RSS. JSON encoding and request allocations also consume memory.
+[`internal/clickbuffer/buffer.go`](../internal/clickbuffer/buffer.go) currently uses a 256 MiB estimated reservation, batches of at most 1,000 events, a 10-second periodic interval, a 15-second database timeout per batch, and a 30-second final shutdown flush with retries. Reaching a full batch wakes the worker early. The limit is accounting for buffered data and estimated copies, not a hard cap on Go heap or process RSS. JSON encoding and request allocations also consume memory.
 
 Each accepted event receives a stable UUID. The flush inserts clicks and materializes their unique campaign/UID pairs in one PostgreSQL transaction. A successful commit removes the batch from memory; a failed or ambiguous commit leaves it available for retry with the same UUID. The UUID index and recipient primary key prevent duplicate event insertion and duplicate count increments. A database advisory transaction lock serializes live materialization with historical backfill and external imports. Lock waits are subject to caller deadlines.
 

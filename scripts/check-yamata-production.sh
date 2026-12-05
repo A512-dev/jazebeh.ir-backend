@@ -129,6 +129,10 @@ log "PostgreSQL shared_buffers: $((postgres_shared_buffers / 1024 / 1024 / 1024)
 	die "Smart Targeting Test sampling must be enabled in yamata-app-beta"
 [[ "$(env_value yamata-campaign-scheduler-beta SMART_TARGETING_TEST_SAMPLING_SCHEDULER_ENABLED)" == false ]] ||
 	die "Smart Targeting Test sampling must be disabled in the campaign scheduler"
+[[ "$(env_value yamata-app-beta SMART_TARGETING_EXECUTION_CALCULATION_SCHEDULER_ENABLED)" == true ]] ||
+	die "Smart Targeting execution calculation must be enabled in yamata-app-beta"
+[[ "$(env_value yamata-campaign-scheduler-beta SMART_TARGETING_EXECUTION_CALCULATION_SCHEDULER_ENABLED)" == false ]] ||
+	die "Smart Targeting execution calculation must be disabled in the campaign scheduler"
 [[ "$(env_value yamata-app-beta TAG_TEST_PERFORMANCE_SCHEDULER_ENABLED)" == true ]] ||
 	die "Tag Test performance scheduling must be enabled in yamata-app-beta"
 [[ "$(env_value yamata-campaign-scheduler-beta TAG_TEST_PERFORMANCE_SCHEDULER_ENABLED)" == false ]] ||
@@ -137,6 +141,14 @@ log "PostgreSQL shared_buffers: $((postgres_shared_buffers / 1024 / 1024 / 1024)
 	die "Click-rate scheduling must be enabled in yamata-app-beta"
 [[ "$(env_value yamata-campaign-scheduler-beta CLICK_RATE_SCHEDULER_ENABLED)" == false ]] ||
 	die "Click-rate scheduling must be disabled in the campaign scheduler"
+[[ "$(env_value yamata-app-beta CAMPAIGN_AUDIENCE_REPORT_SCHEDULER_ENABLED)" == true ]] ||
+	die "Campaign-audience report scheduling must be enabled in yamata-app-beta"
+[[ "$(env_value yamata-campaign-scheduler-beta CAMPAIGN_AUDIENCE_REPORT_SCHEDULER_ENABLED)" == false ]] ||
+	die "Campaign-audience report scheduling must be disabled in the campaign scheduler"
+[[ "$(env_value yamata-app-beta BUNDLE_ACTION_FILE_SCHEDULER_ENABLED)" == true ]] ||
+	die "Bundle action-file scheduling must be enabled in yamata-app-beta"
+[[ "$(env_value yamata-campaign-scheduler-beta BUNDLE_ACTION_FILE_SCHEDULER_ENABLED)" == false ]] ||
+	die "Bundle action-file scheduling must be disabled in the campaign scheduler"
 [[ "$(env_value yamata-app-beta CAMPAIGN_REFUND_RECONCILIATION_SCHEDULER_ENABLED)" == true ]] ||
 	die "Refund reconciliation must be enabled in yamata-app-beta"
 [[ "$(env_value yamata-campaign-scheduler-beta CAMPAIGN_REFUND_RECONCILIATION_SCHEDULER_ENABLED)" == false ]] ||

@@ -6,7 +6,7 @@ WITH target AS (
 ), bundle_campaigns AS MATERIALIZED (
     SELECT id, phase, status, spec
     FROM campaigns
-    WHERE bundle_id = 347 -- :'bundle_id'::integer
+    WHERE bundle_id = :'bundle_id'::integer
 ), sent_messages AS (
     SELECT campaign.id AS campaign_id, campaign.phase, campaign.status, campaign.spec,
            processed.id AS processed_campaign_id, processed.is_current,
@@ -85,7 +85,7 @@ SELECT
         JOIN bundle_audience_selections AS selection
           ON selection.id = member.selection_id
          AND selection.bundle_id = member.bundle_id
-        WHERE member.bundle_id = 347 -- :'bundle_id'::integer
+        WHERE member.bundle_id = :'bundle_id'::integer
           AND member.audience_id = profile.audience_id
     ) AS profile_id_has_materialized_bundle_claim,
     message.platform,

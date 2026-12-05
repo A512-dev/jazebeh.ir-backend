@@ -529,5 +529,8 @@
 \echo 'Running 0173_create_campaign_click_rate_materialization.sql...'
 \i migrations/0173_create_campaign_click_rate_materialization.sql
 
+\echo 'Running 0174_make_bundle_campaign_titles_unique.sql...'
+\i migrations/0174_make_bundle_campaign_titles_unique.sql
+
 \echo 'All migrations completed successfully!'
 \echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.' 

@@ -25,6 +25,8 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/lib/pq"
 	"github.com/redis/go-redis/v9"
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
@@ -253,6 +255,9 @@ func (s *CampaignFlowImpl) CreateCampaign(
 	if err := s.validateCreateCampaignRequest(ctx, req); err != nil {
 		return nil, NewBusinessError("CAMPAIGN_VALIDATION_FAILED", "Campaign validation failed", err)
 	}
+	if err := s.checkCampaignTitle(ctx, req.BundleID, req.Title, 0); err != nil {
+		return nil, err
+	}
 
 	customer, err := getCustomer(ctx, s.customerRepo, req.CustomerID)
 	if err != nil {
@@ -321,6 +326,9 @@ func (s *CampaignFlowImpl) CreateCampaign(
 		errMsg := fmt.Sprintf("Campaign creation failed: %s", err.Error())
 		_ = s.createAuditLog(ctx, &customer, models.AuditActionCampaignCreationFailed, errMsg, false, &errMsg, metadata)
 
+		if isCloneTitleConflict(err) {
+			return nil, ErrCampaignTitleDuplicate
+		}
 		return nil, NewBusinessError("CAMPAIGN_CREATION_FAILED", "Campaign creation failed", err)
 	}
 
@@ -370,6 +378,16 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 			"Campaign cannot be updated in current status",
 			ErrCampaignUpdateNotAllowed,
 		)
+	}
+	bundleID, title := campaign.BundleID, campaign.Spec.Title
+	if req.BundleID != nil {
+		bundleID = req.BundleID
+	}
+	if req.Title != nil && *req.Title != "" {
+		title = req.Title
+	}
+	if err := s.checkCampaignTitle(ctx, bundleID, title, campaign.ID); err != nil {
+		return nil, err
 	}
 
 	// if req.ScheduleAt == nil && campaign.Spec.ScheduleAt == nil {
@@ -585,6 +603,9 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 	if err != nil {
 		errMsg := fmt.Sprintf("Campaign update failed for campaign %d: %s", campaign.ID, err.Error())
 		_ = s.createAuditLog(ctx, &customer, models.AuditActionCampaignUpdateFailed, errMsg, false, &errMsg, metadata)
+		if isCloneTitleConflict(err) {
+			return nil, ErrCampaignTitleDuplicate
+		}
 		return nil, NewBusinessError("CAMPAIGN_UPDATE_FAILED", "Campaign update failed", err)
 	}
 
@@ -606,16 +627,18 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 	// Capacity check outside any transaction: avoids holding a DB connection
 	// while doing Redis/file I/O and in-memory computation.
 	usingTargetAudienceExcelFile := campaign.Spec.UsesExcelTargeting()
-	capacity, err := s.CalculateCampaignCapacity(ctx, &dto.CalculateCampaignCapacityRequest{
-		CampaignID: campaign.ID,
-		CustomerID: campaign.CustomerID,
-	}, metadata)
-	if err != nil {
-		return nil, NewBusinessError("CAPACITY_CALCULATION_FAILED", "Failed to calculate campaign capacity", err)
-	}
 	isSmartTargetingTest := campaign.Spec.UsesSmartTargeting() && campaign.Phase == models.CampaignPhaseTest
-	if !usingTargetAudienceExcelFile && !isSmartTargetingTest && capacity.Capacity < utils.MinAcceptableCampaignCapacity {
-		return nil, NewBusinessError("INSUFFICIENT_CAPACITY", "Insufficient campaign capacity", ErrInsufficientCampaignCapacity)
+	if !isSmartTargetingTest {
+		capacity, err := s.CalculateCampaignCapacity(ctx, &dto.CalculateCampaignCapacityRequest{
+			CampaignID: campaign.ID,
+			CustomerID: campaign.CustomerID,
+		}, metadata)
+		if err != nil {
+			return nil, NewBusinessError("CAPACITY_CALCULATION_FAILED", "Failed to calculate campaign capacity", err)
+		}
+		if !usingTargetAudienceExcelFile && capacity.Capacity < utils.MinAcceptableCampaignCapacity {
+			return nil, NewBusinessError("INSUFFICIENT_CAPACITY", "Insufficient campaign capacity", ErrInsufficientCampaignCapacity)
+		}
 	}
 
 	// --- Finalize path ---
@@ -1190,8 +1213,26 @@ func (s *CampaignFlowImpl) CloneCampaign(
 			Phase:            src.Phase,
 			SampleSizePerTag: src.SampleSizePerTag,
 		}
-		if err := s.campaignRepo.Save(txCtx, &clone); err != nil {
-			return err
+		originalTitle := clone.Spec.Title
+		txDB := smartTargetingDB(txCtx, s.db)
+		for attempt := 0; ; attempt++ {
+			if originalTitle != nil {
+				clone.Spec.Title = utils.ToPtr(cloneCampaignTitle(*originalTitle, uuid.NewString()[:5]))
+			}
+			if err := txDB.SavePoint("clone_title_attempt").Error; err != nil {
+				return err
+			}
+			err := s.campaignRepo.Save(txCtx, &clone)
+			if err == nil {
+				break
+			}
+			if !isCloneTitleConflict(err) || originalTitle == nil || attempt >= 9 {
+				return err
+			}
+			if rollbackErr := txDB.RollbackTo("clone_title_attempt").Error; rollbackErr != nil {
+				return rollbackErr
+			}
+			clone.ID = 0
 		}
 		if !clone.Spec.UsesSmartTargeting() {
 			return nil
@@ -1225,6 +1266,37 @@ func (s *CampaignFlowImpl) CloneCampaign(
 		Status:    string(clone.Status),
 		CreatedAt: clone.CreatedAt.Format(time.RFC3339),
 	}, nil
+}
+
+func cloneCampaignTitle(title, suffix string) string {
+	runes := []rune(title)
+	if len(runes) > 249 {
+		runes = runes[:249]
+	}
+	return string(runes) + " " + suffix
+}
+
+func isCloneTitleConflict(err error) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "23505" && pgErr.ConstraintName == "uk_campaigns_bundle_title"
+	}
+	var pqErr *pq.Error
+	return errors.As(err, &pqErr) && string(pqErr.Code) == "23505" && pqErr.Constraint == "uk_campaigns_bundle_title"
+}
+
+func (s *CampaignFlowImpl) checkCampaignTitle(ctx context.Context, bundleID *uint, title *string, excludeID uint) error {
+	if bundleID == nil || title == nil || strings.TrimSpace(*title) == "" {
+		return nil
+	}
+	exists, err := s.campaignRepo.TitleExistsInBundle(ctx, *bundleID, *title, excludeID)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return ErrCampaignTitleDuplicate
+	}
+	return nil
 }
 
 // campaignSpecForClone keeps a clone editable by resetting configuration that
@@ -2656,7 +2728,12 @@ func (s *CampaignFlowImpl) computeCostInputs(
 	}
 	inputs.Price = price
 
-	// Smart Targeting cost must use the persisted exact generation rather than
+	// Test pricing uses the validated sampling intent in the callers below.
+	if campaign.Spec.UsesSmartTargeting() && campaign.Phase == models.CampaignPhaseTest {
+		return inputs, nil
+	}
+
+	// Other Smart Targeting cost must use the persisted exact generation rather than
 	// Feature 2's raw sum. Pending, failed, expired, or fingerprint-stale
 	// generations are deliberately rejected so budget reservations cannot use a
 	// capacity that is no longer operationally valid.

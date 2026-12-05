@@ -5,7 +5,7 @@
 WITH bundle_campaigns AS MATERIALIZED (
     SELECT id, phase, status, spec
     FROM campaigns
-    WHERE bundle_id = 347 -- :'bundle_id'::integer
+    WHERE bundle_id = :'bundle_id'::integer
 ), sent_messages AS MATERIALIZED (
     SELECT
         campaign.id AS campaign_id,
@@ -92,8 +92,7 @@ WITH bundle_campaigns AS MATERIALIZED (
       ON duplicate.normalized_phone_number = message.normalized_phone_number
 )
 SELECT
-    347 -- :'bundle_id'::integer
-        AS bundle_id,
+    :'bundle_id'::integer AS bundle_id,
     audience.id AS audience_id,
     audience.uid AS audience_uid,
     attempt.normalized_phone_number,
@@ -138,7 +137,7 @@ SELECT
 FROM duplicate_attempts AS attempt
 LEFT JOIN audience_profiles AS audience ON audience.phone_number = attempt.phone_number
 LEFT JOIN bundle_audience_selection_members AS member
-  ON member.bundle_id = 347 -- :'bundle_id'::integer
+  ON member.bundle_id = :'bundle_id'::integer
  AND member.audience_id = audience.id
 LEFT JOIN bundle_audience_selections AS owner
   ON owner.id = member.selection_id

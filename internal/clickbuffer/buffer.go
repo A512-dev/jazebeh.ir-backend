@@ -203,8 +203,13 @@ func (b *Buffer) Flush(ctx context.Context) error {
 }
 
 func (b *Buffer) Start(ctx context.Context) func() {
+	return b.start(ctx, ShutdownTimeout, time.Second)
+}
+
+func (b *Buffer) start(ctx context.Context, shutdownTimeout, retryInterval time.Duration) func() {
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
+	var stopOnce sync.Once
 	go func() {
 		defer close(done)
 		ticker := time.NewTicker(Interval)
@@ -236,23 +241,41 @@ func (b *Buffer) Start(ctx context.Context) func() {
 		}
 	}()
 	return func() {
-		cancel()
-		<-done
-		b.mu.Lock()
-		b.closed = true
-		b.mu.Unlock()
-		flushCtx, flushCancel := context.WithTimeout(context.Background(), ShutdownTimeout)
-		defer flushCancel()
-		if err := b.Flush(flushCtx); err != nil {
-			log.Printf("local click final flush failed: %v", err)
-		}
-		b.mu.Lock()
-		remaining := len(b.items)
-		b.mu.Unlock()
-		if remaining > 0 {
-			shutdownLost.Add(float64(remaining))
-			log.Printf("local click buffer: %d unflushed events at shutdown", remaining)
-		}
-		b.logDrops()
+		stopOnce.Do(func() {
+			b.mu.Lock()
+			b.closed = true
+			b.mu.Unlock()
+			cancel()
+			<-done
+			flushCtx, flushCancel := context.WithTimeout(context.Background(), shutdownTimeout)
+			defer flushCancel()
+			for {
+				err := b.Flush(flushCtx)
+				if err == nil {
+					break
+				}
+				log.Printf("local click final flush failed: %v", err)
+				if flushCtx.Err() != nil {
+					break
+				}
+				timer := time.NewTimer(retryInterval)
+				select {
+				case <-flushCtx.Done():
+					timer.Stop()
+				case <-timer.C:
+				}
+				if flushCtx.Err() != nil {
+					break
+				}
+			}
+			b.mu.Lock()
+			remaining := len(b.items)
+			b.mu.Unlock()
+			if remaining > 0 {
+				shutdownLost.Add(float64(remaining))
+				log.Printf("local click buffer: %d unflushed events at shutdown", remaining)
+			}
+			b.logDrops()
+		})
 	}
 }

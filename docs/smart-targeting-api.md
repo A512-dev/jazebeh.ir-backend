@@ -19,6 +19,9 @@ Bundle ownership. Routes use the `/api/v1` prefix and return the common
 | `POST /campaigns/{uuid}/smart-targeting/test-sampling-preview` | Start a new immutable asynchronous Test-phase sampling generation. |
 | `GET /campaigns/{uuid}/smart-targeting/test-sampling-preview` | Read the current/latest sampling job state. |
 | `GET /campaigns/{uuid}/smart-targeting/test-sampling-preview/{calculation_id}` | Read one historical sampling job. |
+| `POST /campaigns/{uuid}/smart-targeting/execution-audience-calculations` | Start or reuse an asynchronous, non-reserving Execution audience calculation. |
+| `GET /campaigns/{uuid}/smart-targeting/execution-audience-calculations` | Read the current Execution calculation state. |
+| `GET /campaigns/{uuid}/smart-targeting/execution-audience-calculations/{calculation_id}` | Read one historical Execution calculation. |
 
 The path column above omits the shared `/api/v1` prefix for readability.
 
@@ -244,8 +247,9 @@ Bundle-allocation fingerprint. Editing sampling inputs or changing Bundle
 allocation state makes the preview stale; starting an exact-capacity generation
 by itself does not.
 
-Finalization requires a current preview with at least one satisfied tag and a
-current exact-capacity generation. Under the Bundle lock it activates a
+Finalization requires a current preview with at least one satisfied tag; Test
+pricing and finalization do not require a separate exact-capacity generation.
+Under the Bundle lock it activates a
 releasable reservation for the exact persisted snapshot. At scheduler time,
 that reservation is materialized into the normal Bundle audience allocation
 ledger and the scheduler sends those stored audiences in the saved order; it
@@ -262,14 +266,19 @@ sample before runtime, without making abandoned preview history permanent.
 ## Execution-phase ordering
 
 For `phase: "execution"`, `sample_size_per_tag` has no effect. Requested
-audience count must not exceed the current exact usable capacity. Eligible
-audiences are discovered at campaign finalization by `normalized_score DESC`,
-null scores last, with audience ID as the stable tie-breaker. The expensive
-discovery scan happens before the Bundle critical section. The short final
-transaction rechecks the allocation fingerprint, Bundle exclusions,
-phone/tag/color eligibility, active reservations, and permanent allocations,
-then persists an immutable header plus the exact ordered, attributed members
-with the waiting-for-approval/funds transition.
+audience count must not exceed the current exact usable capacity. Start an
+Execution audience calculation, then poll its collection or ID-specific
+endpoint. A process with
+`SMART_TARGETING_EXECUTION_CALCULATION_SCHEDULER_ENABLED=true` performs the
+expensive non-reserving scan. Finalization must use a `ready` calculation whose
+`is_current` is true and `recalculation_required` is false; it does not run the
+scan synchronously. The calculation selects by `normalized_score DESC`, null
+scores last, with audience ID as the stable tie-breaker.
+
+The short final transaction rechecks the calculation's allocation fingerprint,
+Bundle exclusions, phone/tag/color eligibility, active reservations, and
+permanent allocations, then persists an immutable header plus the exact
+ordered, attributed members with the waiting-for-approval/funds transition.
 
 At scheduler time that reservation is materialized into the normal Bundle
 allocation ledger and used for best-effort sending; unreachable recipients are

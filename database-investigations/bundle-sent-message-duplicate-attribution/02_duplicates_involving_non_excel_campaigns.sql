@@ -9,7 +9,7 @@ WITH sent_messages AS (
     FROM campaigns AS campaign
     JOIN processed_campaigns AS processed ON processed.campaign_id = campaign.id
     JOIN sent_sms AS sent ON sent.processed_campaign_id = processed.id
-    WHERE campaign.bundle_id = 347--:'bundle_id'::integer
+    WHERE campaign.bundle_id = :'bundle_id'::integer
 
     UNION ALL
 
@@ -17,7 +17,7 @@ WITH sent_messages AS (
     FROM campaigns AS campaign
     JOIN processed_campaigns AS processed ON processed.campaign_id = campaign.id
     JOIN sent_bale_messages AS sent ON sent.processed_campaign_id = processed.id
-    WHERE campaign.bundle_id = 347--:'bundle_id'::integer
+    WHERE campaign.bundle_id = :'bundle_id'::integer
 
     UNION ALL
 
@@ -25,7 +25,7 @@ WITH sent_messages AS (
     FROM campaigns AS campaign
     JOIN processed_campaigns AS processed ON processed.campaign_id = campaign.id
     JOIN sent_rubika_messages AS sent ON sent.processed_campaign_id = processed.id
-    WHERE campaign.bundle_id = 347--:'bundle_id'::integer
+    WHERE campaign.bundle_id = :'bundle_id'::integer
 
     UNION ALL
 
@@ -33,7 +33,7 @@ WITH sent_messages AS (
     FROM campaigns AS campaign
     JOIN processed_campaigns AS processed ON processed.campaign_id = campaign.id
     JOIN sent_splus_messages AS sent ON sent.processed_campaign_id = processed.id
-    WHERE campaign.bundle_id = 347--:'bundle_id'::integer
+    WHERE campaign.bundle_id = :'bundle_id'::integer
 ), classified_messages AS (
     SELECT
         campaign_id,

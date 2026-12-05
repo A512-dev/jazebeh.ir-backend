@@ -69,8 +69,8 @@ Both operations are read-only and enforce the customer/bundle relationship.
 | Get/List | `CampaignRepository.ByCustomerIDAndBundleIDs` | Reads all campaigns owned by the customer with `bundle_id IN (...)`. The flow aggregates persisted campaign statistics in memory: total records, total sent, total campaigns, and test/execution counts. |
 | Get/List | `BundleTagEvaluationReadRepository.ListByBundleIDs` | Reads current evaluation-status rows using `bundle_id IN (...)`; missing rows map to `not_evaluated`. |
 
-Live click totals are deliberately not queried here. The disabled historical
-short-link-click aggregate could be unbounded for a bundle and block listing.
+Click totals sum materialized campaign click counts, avoiding a live scan of
+short-link clicks. Counts can lag while click processing or backfill is pending.
 
 ### Business intent between the CRUD queries
 

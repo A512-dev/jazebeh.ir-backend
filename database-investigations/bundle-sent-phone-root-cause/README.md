@@ -9,9 +9,14 @@ checks pass. They distinguish three separate failure modes:
 - duplicate sends come from different campaigns, different processing attempts,
   or multiple send records in one processing attempt.
 
-The queries use `347 -- :'bundle_id'::integer` in every bundle filter. Replace
-`347` to investigate another bundle while leaving the commented psql variable
-as a reminder of the original parameter form.
+Set the bundle ID in psql before running a query:
+
+```sql
+\set bundle_id 347
+```
+
+Every bundle filter uses the value of `:'bundle_id'::integer`; queries no
+longer require editing to investigate another bundle.
 
 Start with `01_duplicate_phone_profile_identity.sql`, then use
 `02_duplicate_phone_send_scope.sql` for retry versus cross-campaign evidence.

@@ -48,7 +48,7 @@ WITH sent_messages AS (
         *,
         regexp_replace(btrim(phone_number), '[^0-9]', '', 'g') AS normalized_phone_number
     FROM sent_messages
-    WHERE bundle_id = 347 -- :'bundle_id'::integer
+    WHERE bundle_id = :'bundle_id'::integer
       AND NULLIF(btrim(phone_number), '') IS NOT NULL
 ), duplicate_phones AS (
     SELECT normalized_phone_number

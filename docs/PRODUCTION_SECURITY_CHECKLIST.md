@@ -184,7 +184,7 @@ Check response headers without assuming configuration fields are wired:
 ```bash
 curl --silent --dump-header - --output /dev/null https://example.com/
 curl --silent --dump-header - --output /dev/null \
-  https://api.example.com/api/v1/health
+  https://example.com/api/v1/health
 ```
 
 ## Known implementation caveats

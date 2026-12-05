@@ -14,7 +14,7 @@ This runbook backs up these PostgreSQL tables:
 - `public.src_layer_all_stats`
 
 It is verified against the current aggregate schema head
-`0170_add_bundle_action_file_staging_status.sql`, where the sensitive field is
+`0174_make_bundle_campaign_titles_unique.sql`, where the sensitive field is
 `public.audience_profiles.phone_number` and the table has these columns, in
 order:
 
