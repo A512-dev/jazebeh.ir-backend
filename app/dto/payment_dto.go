@@ -227,6 +227,7 @@ const (
 type SubmitDepositReceiptRequest struct {
 	CustomerID  uint   `json:"-"` // from auth context
 	Amount      uint64 `json:"amount"         validate:"required,min=1000,max_payment_amount" max:"2200000000"`
+	Note        string `json:"note,omitempty" validate:"omitempty,max=2000" maxLength:"2000"`
 	Lang        string `json:"lang,omitempty" validate:"omitempty,oneof=FA EN"`
 	FileName    string `json:"file_name"      validate:"required,min=3,max=255"`
 	ContentType string `json:"content_type"   validate:"required,min=3,max=120"`
@@ -245,6 +246,7 @@ type DepositReceiptItem struct {
 	CustomerID       uint      `json:"customer_id"`
 	CustomerFullName string    `json:"customer_full_name"`
 	Amount           uint64    `json:"amount"`
+	Note             string    `json:"note"`
 	Currency         string    `json:"currency"`
 	Status           string    `json:"status"`
 	StatusReason     string    `json:"status_reason,omitempty"`

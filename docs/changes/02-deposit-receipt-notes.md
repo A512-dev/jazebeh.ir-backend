@@ -1,0 +1,17 @@
+# 02 — Deposit receipt notes
+
+## Contract
+
+Deposit receipt submission accepts an optional `note` string. Missing and empty notes mean an empty string; whitespace, line breaks, and Unicode are preserved. The existing validator accepts at most 2,000 Unicode code points and rejects longer values with HTTP 400 `VALIDATION_ERROR`. Invalid JSON types return `INVALID_REQUEST`. Customer and admin receipt list items always include `note`, even when empty. Upload and status acknowledgments remain unchanged.
+
+Notes are set on creation and must survive file replacement, file deletion, and admin review. Note editing, filtering, transaction metadata, and proforma changes are outside this work.
+
+## Batch 1
+
+Added request and response DTO fields and the receipt model field. Handler tests use flow stubs to verify binding, validation, customer identity, and response serialization. Existing routes invoke the handlers directly; the submit handler binds JSON and validates the DTO before invoking the flow.
+
+At this checkpoint, flow mapping, the database migration, and persistence verification were pending.
+
+Validation: `go test -race ./app/handlers -run 'Test.*DepositReceipt|TestPaymentAmountValidation'` passed; `git diff --check` passed.
+
+The receipt handler tests now live in `app/handlers/tests` and exercise the exported handlers from a separate package. After the move, `go test -race ./app/handlers/... -run 'Test.*DepositReceipt|TestPaymentAmountValidation'` passed for both handler packages.
