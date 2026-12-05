@@ -519,8 +519,7 @@ func (h *CampaignHandler) GetCampaignActionMetrics(c fiber.Ctx) error {
 // @Produce json
 // @Security BearerAuth
 // @Param uuid path string true "Owned campaign UUID" format(uuid)
-// @Param request body dto.StartSmartTargetingCapacityCalculationRequest false "Score-class selection; omitted reuses the campaign
-// selection, with an empty campaign selection meaning A, B, and C"
+// @Param request body dto.StartSmartTargetingCapacityCalculationRequest false "Score classes; omitted uses campaign selection, or A/B/C when empty"
 // @Success 202 {object} dto.APIResponse{data=dto.SmartTargetingCapacityCalculationResponse}
 // @Router /api/v1/campaigns/{uuid}/smart-targeting/capacity-calculations [post]
 func (h *CampaignHandler) StartSmartTargetingCapacityCalculation(c fiber.Ctx) error {
@@ -653,8 +652,8 @@ func (h *CampaignHandler) GetSmartTargetingCapacityCalculationByID(c fiber.Ctx) 
 // complete selected_tag_ids set across all pages, and the complete selection capacity summary. A tag is scheduler-used only when an
 // audience attribution exists for a running, interrupted, executed, or expired campaign; both Test and Execution phases count. Execution
 // Campaigns default to Test CTR descending, then persona-fit score descending, then database order. When the bundle has current score rows,
-// tag names, display titles, personas, capacities, fit scores, and score explanations come from that completed evaluation snapshot.
-// Otherwise active live tags are returned and evaluation fields are null.
+// fit scores and score explanations come from that completed evaluation snapshot while names, display titles, personas, and capacities are
+// read from the live tag catalog. Otherwise active live tags are returned and evaluation fields are null.
 // @Tags Campaigns
 // @Produce json
 // @Security BearerAuth
@@ -718,8 +717,9 @@ func (h *CampaignHandler) ListSmartTargetingTags(c fiber.Ctx) error {
 // @Description Returns a page of tags for an owned bundle before a campaign exists, including whether each tag was scheduler-used in an
 // operational campaign of the bundle, materialized Bundle/tag Test totals and CTR, plus Bundle/tag overall CTR. A tag is scheduler-used
 // only when an audience attribution exists for a running, interrupted, executed, or expired campaign; both Test and Execution phases count.
-// When current score rows exist, their tag and score snapshots are authoritative; otherwise the endpoint falls back to active live tags
-// with null evaluation fields. selected_tag_ids and the selection summary are empty; submit chosen IDs with campaign creation.
+// When current score rows exist, fit scores and score explanations come from that completed evaluation snapshot while names, display titles,
+// personas, and capacities are read from the live tag catalog; otherwise the endpoint falls back to active live tags with null evaluation
+// fields. selected_tag_ids and the selection summary are empty; submit chosen IDs with campaign creation.
 // @Tags Bundles
 // @Produce json
 // @Security BearerAuth
@@ -1517,12 +1517,9 @@ func (h *CampaignHandler) CalculateCampaignCostV2(c fiber.Ctx) error {
 // @Produce json
 // @Param page query int true "Page number"
 // @Param limit query int true "Items per page (max 100)"
-// @Param orderby query string false "Order by
-// (newest|oldest|phase_test_first|phase_execution_first|highest_click_rate|lowest_click_rate|schedule_at_asc|schedule_at_desc)"
-// default(newest)
+// @Param orderby query string false "Campaign ordering" default(newest) Enums(newest,oldest,phase_test_first,phase_execution_first,highest_click_rate,lowest_click_rate,schedule_at_asc,schedule_at_desc)
 // @Param title query string false "Filter by title (contains)"
-// @Param status query string false "Filter by status
-// (initiated|in-progress|waiting-for-approval|approved|rejected|running|executed|expired|cancelled|cancelled-by-admin)"
+// @Param status query string false "Filter by campaign status"
 // @Success 200 {object} dto.APIResponse{data=dto.ListCampaignsResponse}
 // @Failure 400 {object} dto.APIResponse "Validation error"
 // @Failure 401 {object} dto.APIResponse "Unauthorized"

@@ -158,8 +158,7 @@ type CampaignRepository interface {
 	CountByStatus(ctx context.Context, status models.CampaignStatus) (int, error)
 	GetPendingApproval(ctx context.Context, limit, offset int) ([]*models.Campaign, error)
 	GetScheduledCampaigns(ctx context.Context, from, to time.Time) ([]*models.Campaign, error)
-	AggregateClickCountsByCampaignIDs(ctx context.Context, campaignIDs []uint) (map[uint]int64, error)
-	AggregateClickCountsByCustomerIDs(ctx context.Context, customerIDs []uint, startDate, endDate time.Time) (map[uint]int64, error)
+	ClickCountsByCustomerIDs(ctx context.Context, customerIDs []uint) (map[uint]int64, error)
 	AggregateTotalSentByCustomerIDs(ctx context.Context, customerIDs []uint) (map[uint]uint64, error)
 }
 

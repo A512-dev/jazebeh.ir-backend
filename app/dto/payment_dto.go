@@ -9,7 +9,7 @@ import (
 
 // ChargeWalletRequest represents the request to charge a wallet
 type ChargeWalletRequest struct {
-	AmountWithTax uint64 `json:"amount"         validate:"required,min=1000,max=1000000000"` // Amount in Tomans (minimum 1000, maximum 1000000000)
+	AmountWithTax uint64 `json:"amount"         validate:"required,min=1000,max_payment_amount" max:"2200000000"` // Amount including tax in tomans
 	CustomerID    uint   `json:"-"`
 	Lang          string `json:"lang,omitempty" validate:"omitempty,oneof=FA EN fa en"`
 }
@@ -24,7 +24,7 @@ type ChargeWalletResponse struct {
 // AdminChargeWalletRequest represents an admin request to directly charge a customer wallet.
 type AdminChargeWalletRequest struct {
 	CustomerID     uint   `json:"customer_id"               validate:"required,min=1"`
-	AmountWithTax  uint64 `json:"amount_with_tax"           validate:"required,min=1000,max=1000000000"`
+	AmountWithTax  uint64 `json:"amount_with_tax"           validate:"required,min=1000,max_payment_amount" max:"2200000000"`
 	AdminNote      string `json:"admin_note,omitempty"      validate:"omitempty,max=1000"`
 	IdempotencyKey string `json:"idempotency_key,omitempty" validate:"omitempty,min=8,max=128"`
 }
@@ -44,7 +44,7 @@ type AdminChargeWalletResponse struct {
 // AdminPreviewWalletChargeImpactRequest represents a read-only admin preview for a wallet charge.
 type AdminPreviewWalletChargeImpactRequest struct {
 	CustomerID    uint   `json:"customer_id"     validate:"required,min=1"`
-	AmountWithTax uint64 `json:"amount_with_tax" validate:"required,min=1000,max=1000000000"`
+	AmountWithTax uint64 `json:"amount_with_tax" validate:"required,min=1000,max_payment_amount" max:"2200000000"`
 }
 
 // AdminPreviewWalletChargeImpactResponse represents the calculated effects of an admin wallet charge.
@@ -226,7 +226,7 @@ const (
 
 type SubmitDepositReceiptRequest struct {
 	CustomerID  uint   `json:"-"` // from auth context
-	Amount      uint64 `json:"amount"         validate:"required,min=1000,max=1000000000"`
+	Amount      uint64 `json:"amount"         validate:"required,min=1000,max_payment_amount" max:"2200000000"`
 	Lang        string `json:"lang,omitempty" validate:"omitempty,oneof=FA EN"`
 	FileName    string `json:"file_name"      validate:"required,min=3,max=255"`
 	ContentType string `json:"content_type"   validate:"required,min=3,max=120"`

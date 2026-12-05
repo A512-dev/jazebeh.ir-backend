@@ -338,6 +338,7 @@ services:
     image: yamata-no-orochi
     container_name: yamata-app-beta
     restart: unless-stopped
+    stop_grace_period: 2m
     depends_on:
       postgres-beta:
         condition: service_healthy
@@ -600,6 +601,13 @@ services:
       CAMPAIGN_REFUND_RECONCILIATION_MAX_ATTEMPTS: ${CAMPAIGN_REFUND_RECONCILIATION_MAX_ATTEMPTS:-8}
       CAMPAIGN_REFUND_RECONCILIATION_RETRY_BASE: ${CAMPAIGN_REFUND_RECONCILIATION_RETRY_BASE:-1m}
       CAMPAIGN_REFUND_RECONCILIATION_RETRY_MAX: ${CAMPAIGN_REFUND_RECONCILIATION_RETRY_MAX:-1h}
+      # Click-rate materialization folds short_link_clicks into campaigns.click_count
+      # and campaigns.click_rate. Keep enabled alongside the API.
+      CLICK_RATE_SCHEDULER_ENABLED: ${CLICK_RATE_SCHEDULER_ENABLED:-true}
+      CLICK_RATE_SCHEDULER_INTERVAL: ${CLICK_RATE_SCHEDULER_INTERVAL:-1m}
+      CLICK_RATE_SCHEDULER_BATCH_SIZE: ${CLICK_RATE_SCHEDULER_BATCH_SIZE:-5000}
+      CLICK_RATE_SCHEDULER_MAX_BATCHES_PER_RUN: ${CLICK_RATE_SCHEDULER_MAX_BATCHES_PER_RUN:-100}
+      CLICK_RATE_SCHEDULER_JOB_TIMEOUT: ${CLICK_RATE_SCHEDULER_JOB_TIMEOUT:-30s}
 
       # External Short-Link Configuration
       EXTERNAL_SHORTLINK_ENABLED: ${EXTERNAL_SHORTLINK_ENABLED}

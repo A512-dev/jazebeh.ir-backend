@@ -4,6 +4,9 @@ global:
   external_labels:
     environment: staging
 
+rule_files:
+  - /etc/prometheus/rules/click-rate.yml
+
 scrape_configs:
   - job_name: yamata_app
     static_configs:

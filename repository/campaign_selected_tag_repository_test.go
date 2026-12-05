@@ -69,9 +69,12 @@ func TestAvailableSmartTagsQueryPrefersScoreSnapshotWithCatalogFallback(t *testi
 		"FROM current_bundle_tag_scores AS scores",
 		"JOIN tags AS scored_tags",
 		"scored_tags.is_active = TRUE",
-		"scores.tag_name_snapshot",
-		"scores.tag_persona_snapshot",
-		"scores.tag_audience_count_snapshot",
+		"COALESCE(scored_tags.name, '') AS tag_name",
+		"scored_tags.display_title AS tag_display_title",
+		"scored_tags.audience_persona AS tag_audience_persona",
+		"scored_tags.audience_count AS tag_audience_count",
+		"scores.bundle_fit_score AS bundle_persona_fit_score",
+		"scores.evaluation_run_id",
 		"UNION ALL",
 		"FROM tags",
 		"NOT EXISTS",
@@ -80,6 +83,16 @@ func TestAvailableSmartTagsQueryPrefersScoreSnapshotWithCatalogFallback(t *testi
 	} {
 		if !strings.Contains(sql, fragment) {
 			t.Fatalf("available-tag query does not contain %q:\n%s", fragment, sql)
+		}
+	}
+	for _, staleSnapshotColumn := range []string{
+		"tag_name_snapshot",
+		"tag_display_title_snapshot",
+		"tag_persona_snapshot",
+		"tag_audience_count_snapshot",
+	} {
+		if strings.Contains(sql, staleSnapshotColumn) {
+			t.Fatalf("available-tag query still projects snapshot metadata %q:\n%s", staleSnapshotColumn, sql)
 		}
 	}
 	if got, want := len(statement.Vars), 2; got != want {
@@ -145,6 +158,47 @@ func TestBaseAvailableSmartTagsQueryFiltersCapacityStrictly(t *testing.T) {
 	}
 	if got, want := statement.Vars[len(statement.Vars)-1], capacity; got != want {
 		t.Fatalf("capacity bind = %#v, want %d", got, want)
+	}
+}
+
+func TestCampaignSelectedTagSummaryUsesLiveTagCapacity(t *testing.T) {
+	db, err := gorm.Open(postgres.New(postgres.Config{
+		DSN: "host=localhost user=test dbname=test sslmode=disable",
+	}), &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	if err != nil {
+		t.Fatalf("open dry-run database: %v", err)
+	}
+
+	var rows []struct {
+		SelectedTagCount    int64
+		SelectedRawCapacity int64
+	}
+	statement := campaignSelectedTagSummaryQuery(db, 77).Find(&rows).Statement
+	if statement.Error != nil {
+		t.Fatalf("build selected-tag summary query: %v", statement.Error)
+	}
+	sql := statement.SQL.String()
+	for _, fragment := range []string{
+		"FROM campaign_selected_tags AS selected",
+		"LEFT JOIN tags AS live_tags ON live_tags.id = selected.tag_id",
+		"live_tags.is_active = TRUE",
+		"scores.bundle_id = selected.bundle_id AND scores.tag_id = selected.tag_id",
+		"scored_tags.is_active = TRUE",
+		"COALESCE(SUM(live_tags.audience_count), 0) AS selected_raw_capacity",
+		"selected.campaign_id = $1",
+	} {
+		if !strings.Contains(sql, fragment) {
+			t.Fatalf("selected-tag summary query does not contain %q:\n%s", fragment, sql)
+		}
+	}
+	if strings.Contains(sql, "tag_audience_count_snapshot") {
+		t.Fatalf("selected-tag summary query still sums the selection snapshot:\n%s", sql)
+	}
+	if got, want := len(statement.Vars), 1; got != want {
+		t.Fatalf("summary bind count = %d, want %d", got, want)
+	}
+	if got, want := statement.Vars[0], uint(77); got != want {
+		t.Fatalf("summary campaign bind = %#v, want %d", got, want)
 	}
 }
 

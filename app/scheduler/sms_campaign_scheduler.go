@@ -1034,7 +1034,19 @@ func (s *SMSCampaignScheduler) fetchSMSAudiencePhonesByBundle(
 	var ids []int64
 	var uids []string
 	var selectionID uint
-	allowedColors := audienceSelectionAllowedColors(c, providerName)
+	selection := models.SmartTargetingColorWhiteThenPink
+	if usesSmartAudienceTargeting(c) {
+		if s.lineRepo != nil && c.LineNumber != nil {
+			line, lookupErr := s.lineRepo.ByValue(ctx, strings.TrimSpace(*c.LineNumber))
+			if lookupErr != nil {
+				return nil, lookupErr
+			}
+			if line != nil && line.SmartTargetingColorSelection != "" {
+				selection = line.SmartTargetingColorSelection
+			}
+		}
+	}
+	allowedColors := audienceSelectionAllowedColors(c, providerName, selection)
 	if usesSmartAudienceTargeting(c) {
 		phones, ids, uids, selectionID, err = selectAndReserveExactSmartTargetingCandidates(
 			ctx,
@@ -1144,11 +1156,10 @@ func (s *SMSCampaignScheduler) fetchSMSAudiencePhonesByBundle(
 	}, nil
 }
 
-// audienceSelectionAllowedColors keeps the Candoo Smart Targeting policy from
-// leaking into standard SMS audience selection.
-func audienceSelectionAllowedColors(c dto.BotGetCampaignResponse, providerName models.SMSProvider) []string {
+// audienceSelectionAllowedColors applies line settings only to Smart Targeting.
+func audienceSelectionAllowedColors(c dto.BotGetCampaignResponse, providerName models.SMSProvider, selection models.SmartTargetingColorSelection) []string {
 	if usesSmartAudienceTargeting(c) {
-		return models.SmartTargetingAllowedColors(c.Platform, providerName)
+		return models.SmartTargetingAllowedColors(c.Platform, selection)
 	}
 	return models.SMSDeliveryAllowedColors(c.Platform, providerName)
 }

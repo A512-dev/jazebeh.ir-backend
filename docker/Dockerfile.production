@@ -33,6 +33,7 @@ COPY config/ ./config/
 COPY models/ ./models/
 COPY repository/ ./repository/
 COPY utils/ ./utils/
+COPY internal/ ./internal/
 COPY logging.go ./
 COPY main.go ./
 COPY mock_http_transport.go ./

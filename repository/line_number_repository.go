@@ -156,7 +156,7 @@ func (r *LineNumberRepositoryImpl) Exists(ctx context.Context, filter models.Lin
 }
 
 // Update updates mutable fields for a line number by ID
-func (r *LineNumberRepositoryImpl) Update(ctx context.Context, line *models.LineNumber) error {
+func (r *LineNumberRepositoryImpl) Update(ctx context.Context, line *models.LineNumber) (err error) {
 	if line == nil {
 		return errors.New("line number payload is nil")
 	}
@@ -173,7 +173,7 @@ func (r *LineNumberRepositoryImpl) Update(ctx context.Context, line *models.Line
 			if err != nil {
 				db.Rollback()
 			} else {
-				db.Commit()
+				err = db.Commit().Error
 			}
 		}()
 	}
@@ -189,6 +189,12 @@ func (r *LineNumberRepositoryImpl) Update(ctx context.Context, line *models.Line
 	}
 	if line.Provider != "" {
 		updates["provider"] = line.Provider
+	}
+	if line.UsageType != "" {
+		updates["usage_type"] = line.UsageType
+	}
+	if line.SmartTargetingColorSelection != "" {
+		updates["smart_targeting_color_selection"] = line.SmartTargetingColorSelection
 	}
 	if line.PriceFactor != 0 {
 		updates["price_factor"] = line.PriceFactor
@@ -214,7 +220,7 @@ func (r *LineNumberRepositoryImpl) Update(ctx context.Context, line *models.Line
 }
 
 // UpdateBatch updates multiple line numbers in a single transaction
-func (r *LineNumberRepositoryImpl) UpdateBatch(ctx context.Context, lines []*models.LineNumber) error {
+func (r *LineNumberRepositoryImpl) UpdateBatch(ctx context.Context, lines []*models.LineNumber) (err error) {
 	if len(lines) == 0 {
 		return nil
 	}
@@ -227,7 +233,7 @@ func (r *LineNumberRepositoryImpl) UpdateBatch(ctx context.Context, lines []*mod
 			if err != nil {
 				db.Rollback()
 			} else {
-				db.Commit()
+				err = db.Commit().Error
 			}
 		}()
 	}
@@ -247,6 +253,12 @@ func (r *LineNumberRepositoryImpl) UpdateBatch(ctx context.Context, lines []*mod
 		if line.Provider != "" {
 			updates["provider"] = line.Provider
 		}
+		if line.UsageType != "" {
+			updates["usage_type"] = line.UsageType
+		}
+		if line.SmartTargetingColorSelection != "" {
+			updates["smart_targeting_color_selection"] = line.SmartTargetingColorSelection
+		}
 		if line.PriceFactor != 0 {
 			updates["price_factor"] = line.PriceFactor
 		}
@@ -256,10 +268,14 @@ func (r *LineNumberRepositoryImpl) UpdateBatch(ctx context.Context, lines []*mod
 		if line.IsActive != nil {
 			updates["is_active"] = *line.IsActive
 		}
-		if err := db.Model(&models.LineNumber{}).
+		result := db.Model(&models.LineNumber{}).
 			Where("id = ?", line.ID).
-			Updates(updates).Error; err != nil {
-			return err
+			Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return errors.New("line number not found with ID: " + strconv.Itoa(int(line.ID)))
 		}
 	}
 	return nil

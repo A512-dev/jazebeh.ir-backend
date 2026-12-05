@@ -193,18 +193,6 @@ func (s *AdminCampaignFlowImpl) ListCampaigns(
 		}, err)
 		return nil, NewBusinessError("ADMIN_LIST_CAMPAIGNS_FAILED", "Failed to list campaigns", err)
 	}
-	// Click counts and stats
-	campaignIDs := make([]uint, 0, len(rows))
-	for _, c := range rows {
-		campaignIDs = append(campaignIDs, c.ID)
-	}
-	clickCounts, err := s.campaignRepo.AggregateClickCountsByCampaignIDs(ctx, campaignIDs)
-	if err != nil {
-		logAdminAction(ctx, s.auditRepo, models.AuditActionAdminCampaignList, "Admin listed campaigns", false, nil, map[string]any{
-			"status": filter.Status,
-		}, err)
-		return nil, NewBusinessError("ADMIN_LIST_CAMPAIGNS_FAILED", "Failed to aggregate click counts", err)
-	}
 
 	items := make([]dto.AdminGetCampaignResponse, 0, len(rows))
 	platformBasePrices := make(map[string]*uint64)
@@ -219,9 +207,9 @@ func (s *AdminCampaignFlowImpl) ListCampaigns(
 		if c.Bundle != nil {
 			bundleTitle = &c.Bundle.Title
 		}
-		clicks := clickCounts[c.ID]
-		totalClicks := clicks
-		clickRate := computeClickRate(clicks, parseAggregatedTotalSentFromMap(stats))
+		// Click counts and rates are materialized by the ClickRateScheduler.
+		totalClicks := c.ClickCount
+		clickRate := c.ClickRate
 		platformBasePrice, err := s.resolvePlatformBasePriceForAdminList(ctx, c.Spec.Platform, platformBasePrices)
 		if err != nil {
 			logAdminAction(ctx, s.auditRepo, models.AuditActionAdminCampaignList, "Admin listed campaigns", false, nil, map[string]any{
@@ -312,13 +300,9 @@ func (s *AdminCampaignFlowImpl) GetCampaign(ctx context.Context, id uint) (*dto.
 	if len(c.Statistics) > 0 {
 		_ = json.Unmarshal(c.Statistics, &stats)
 	}
-	clickCounts, err := s.campaignRepo.AggregateClickCountsByCampaignIDs(ctx, []uint{id})
-	if err != nil {
-		return nil, NewBusinessError("ADMIN_GET_CAMPAIGN_FAILED", "Failed to aggregate click counts", err)
-	}
-	clicks := clickCounts[id]
-	totalClicks := clicks
-	clickRate := computeClickRate(clicks, parseAggregatedTotalSentFromMap(stats))
+	// Click counts and rates are materialized by the ClickRateScheduler.
+	totalClicks := c.ClickCount
+	clickRate := c.ClickRate
 	metaPlatform, metaSegment, metaLine, err := s.readCampaignPriceFactorsFromMetadata(ctx, c.ID)
 	if err != nil {
 		return nil, err
@@ -698,18 +682,18 @@ func (s *AdminCampaignFlowImpl) ApproveCampaign(
 	}
 
 	// Notify customer (best-effort, outside transaction)
-	if s.notifier != nil {
-		title := campaign.UUID.String()
-		if campaign.Spec.Title != nil && *campaign.Spec.Title != "" {
-			title = *campaign.Spec.Title
-		}
-		customerMobile := normalizeIranMobile(customer.RepresentativeMobile)
-		msgCustomer := fmt.Sprintf("Your campaign '%s' has been approved.", title)
-		id64 := int64(customer.ID)
-		smsCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = s.notifier.SendSMS(smsCtx, customerMobile, msgCustomer, &id64)
-	}
+	// if s.notifier != nil {
+	// 	title := campaign.UUID.String()
+	// 	if campaign.Spec.Title != nil && *campaign.Spec.Title != "" {
+	// 		title = *campaign.Spec.Title
+	// 	}
+	// 	customerMobile := normalizeIranMobile(customer.RepresentativeMobile)
+	// 	msgCustomer := fmt.Sprintf("Your campaign '%s' has been approved.", title)
+	// 	id64 := int64(customer.ID)
+	// 	smsCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// 	defer cancel()
+	// 	_ = s.notifier.SendSMS(smsCtx, customerMobile, msgCustomer, &id64)
+	// }
 
 	logAdminAction(ctx, s.auditRepo, models.AuditActionAdminCampaignApproved, "Admin approved campaign", true, &customer.ID, map[string]any{
 		"campaign_id": campaign.ID,

@@ -1,25 +1,105 @@
 # Local development
 
-Install PostgreSQL and Redis yourself and create a dedicated empty PostgreSQL database and user. Do not use a production database. Redis may use a password; put a percent-encoded Redis URL in the configuration. On Ubuntu 24.04+ and macOS 14+, run:
+Install and start PostgreSQL and Redis yourself. Create a dedicated PostgreSQL database and user manually as described below, or let setup create them with `./scripts/setup-development.sh --bootstrap-postgres`. Do not use a production database. Redis may use a password; put a percent-encoded Redis URL in the configuration. On Arch Linux, Ubuntu 24.04+, and macOS 14+, run:
 
 ```sh
 ./scripts/configure-development-env.sh
 ./scripts/setup-development.sh
 ```
 
-The first script creates `.env.development` when needed and opens it in `$EDITOR`; supply database connection settings and `CACHE_REDIS_URL`. The setup script checks PostgreSQL and Redis, downloads Go modules, applies migrations to an empty database, and installs a VS Code launch configuration if one does not already exist. If Go is missing, setup installs it with apt on Ubuntu or Homebrew on macOS; on macOS it installs Homebrew first if needed. These installations can request administrator approval. PostgreSQL and Redis are not installed or started by these scripts. Both scripts have Bash shebangs and can be invoked directly from Bash or Fish.
+The first script creates `.env.development` when needed and opens it in `$EDITOR`; supply database connection settings and `CACHE_REDIS_URL`. The setup script checks PostgreSQL and Redis, downloads Go modules, applies migrations to an empty database, and installs a VS Code launch configuration if one does not already exist. If Go is missing, setup installs it with pacman on Arch Linux, apt on Ubuntu, or Homebrew on macOS; on macOS it installs Homebrew first if needed. On Arch, `sudo pacman -Syu --needed go` performs a full system upgrade as part of the installation and keeps pacman's confirmation prompt. These installations can request administrator approval. PostgreSQL and Redis are not installed or started by these scripts. Both scripts have Bash shebangs and can be invoked directly from Bash or Fish.
 
 Select **Yamata development** in VS Code and press Run. If an existing `.vscode/launch.json` was retained, add the configuration from `config/development.launch.json`. The API listens at `http://127.0.0.1:8080`; point the frontend there. The process owns all schedulers and creates a local bot using the configured `BOT_USERNAME` and `BOT_PASSWORD`. Use `./scripts/verify-development.sh` to check the dependencies and, when running, the health endpoint.
 
 The default browser frontend origins are `http://localhost:8081` and `http://127.0.0.1:8081`. Existing `.env.development` files are not overwritten: update `CORS_ALLOWED_ORIGINS` there if they still contain the old port. Mock payment callbacks require the owning customer's bearer token; the path and reservation invoice numbers must match. Production gateway callbacks remain unauthenticated and use real gateway verification.
 
-Setup creates the configured `MOCK_SEED_ADMIN_USERNAME` administrator once with `superadmin`; set `ADMIN_2FA_MOBILES=devadmin:989100000000` (matching the default username) to log in. Change `MOCK_SEED_ADMIN_PASSWORD` before the first seed if desired; retries intentionally do not rotate an existing password. `bootstrap-mock-admin.sh` remains available only for an empty mock database. Login still requires the captcha and a mock OTP from the private `data/mock-otp.jsonl` outbox. The test mobile must use the `989...` format. Do not use production credentials or data.
+Setup creates the configured `MOCK_SEED_ADMIN_USERNAME` administrator once with `superadmin`; the development template sets `ADMIN_2FA_MOBILES=devadmin:989120000000` for login. Match the mapping key to `MOCK_SEED_ADMIN_USERNAME` if you change the username, and add this mapping to existing `.env.development` files if it is empty. Change `MOCK_SEED_ADMIN_PASSWORD` before the first seed if desired; retries intentionally do not rotate an existing password. `bootstrap-mock-admin.sh` remains available only for an empty mock database. Login still requires the captcha and a mock OTP from the private `data/mock-otp.jsonl` outbox. The test mobile must use the `989...` format. Do not use production credentials or data.
 
 The development migration tracker refuses an existing untracked database and records an incomplete migration before applying it. Once the underlying SQL or data problem has been repaired, rerun setup: it retries that incomplete migration before proceeding to later files. Do not delete or mark the tracker complete to bypass a failed migration. Setup inserts missing mock fixtures without overwriting existing rows: the three account types, one mock admin and bot, 100 tags (10 inactive), 100,000 deterministic audience profiles, sender lines, prices, hierarchy references, segment factors, and sequence counters. An existing bot's password is not rotated; `BOT_PASSWORD` must match the stored password when campaign execution is enabled. Store runtime files under `data/`, and keep `.env.development` private. Simulated OTP messages are written to the mode-0600 `data/mock-otp.jsonl` outbox so a developer can complete sign-in; this file contains sensitive codes and must not be shared.
 
 Migration output can include PostgreSQL `NOTICE` messages for existing extensions, absent objects removed with `IF EXISTS`, and indexes already created by unique constraints; these are not migration failures.
 
+## Automatic PostgreSQL bootstrap
+
+After configuring `.env.development` (including a nonempty `DB_PASSWORD` and the Redis URL), run:
+
+```sh
+./scripts/configure-development-env.sh
+./scripts/setup-development.sh --bootstrap-postgres
+```
+
+This creates the configured login role and database, grants `CONNECT` and `USAGE, CREATE` on `public`, and installs `uuid-ossp`, `pgcrypto`, `pg_trgm`, `pg_stat_statements`, and `pgstattuple` before running migrations as the application role. It also repairs missing extensions when retrying a migration such as 0131. Ordinary setup without the flag continues to use an existing database without administrator access.
+
+On all platforms, bootstrap connects directly as the PostgreSQL administrator `postgres` using `DB_HOST` and `DB_PORT`. It prompts for that role's PostgreSQL password when required; bootstrap does not use sudo. An administrator connection is required because an application role cannot grant itself superuser-only extensions. To provide another PostgreSQL administrator username, run:
+
+```sh
+./scripts/setup-development.sh --bootstrap-postgres --postgres-admin-user my_admin
+```
+
+You can also set `DEVELOPMENT_PG_ADMIN_USER` in your environment or `.env.development`; the command-line option takes precedence. For a nonstandard socket directory, set `DEVELOPMENT_PG_ADMIN_HOST=/path/to/socket/directory`; it may also be `127.0.0.1`, `localhost`, or `::1`. The administrator connection uses `DB_PORT` and the maintenance database `postgres`. For password authentication, use the administrator's `.pgpass` file or the interactive psql password prompt. Application `DB_PASSWORD` is not used for administrator authentication.
+
+Bootstrap only accepts local hosts and database names ending in `_development`. Existing roles keep their passwords; `DB_PASSWORD` must match. It refuses an existing privileged/non-login application role or a database owned by another role. It does not install PostgreSQL extension packages, start services, or change `shared_preload_libraries`; see below if an extension is unavailable or query statistics need enabling.
+
+## Create the PostgreSQL user and database manually
+
+For a new local installation, open `psql` as a PostgreSQL administrator. On Linux with the standard `postgres` system account:
+
+```sh
+sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d postgres
+```
+
+On macOS, if your login role is the PostgreSQL administrator, use `psql -X -v ON_ERROR_STOP=1 -U "$(whoami)" -d postgres` instead. Inside `psql`, run:
+
+```sql
+CREATE ROLE yamata_development LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+\password yamata_development
+CREATE DATABASE yamata_development OWNER yamata_development;
+\connect yamata_development
+GRANT CONNECT ON DATABASE yamata_development TO yamata_development;
+GRANT USAGE, CREATE ON SCHEMA public TO yamata_development;
+\quit
+```
+
+The password command prompts securely. These creation commands are for a new role and database; if they already exist, inspect them before changing anything. The database name must end in `_development`. The application role owns the database and runs the migrations, so it owns the tables and sequences it creates; additional table grants or default privileges are unnecessary for this setup. It does not need superuser privileges.
+
+Run `./scripts/configure-development-env.sh` and set these values in `.env.development`, using the password you entered:
+
+```dotenv
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_NAME=yamata_development
+DB_USER=yamata_development
+DB_PASSWORD=your-local-development-password
+DB_SSL_MODE=disable
+```
+
+Check the connection, then run setup after configuring Redis too:
+
+```sh
+psql -h 127.0.0.1 -p 5432 -U yamata_development -d yamata_development -W \
+  -c 'SELECT current_user, current_database();'
+./scripts/setup-development.sh
+```
+
 ## PostgreSQL extensions and query statistics
+
+If migration 0131 reports `permission denied to create extension "pg_stat_statements"` / `Must be superuser to create this extension`, rerun `./scripts/setup-development.sh --bootstrap-postgres`, or use the manual administrator commands below. Do not grant superuser to the application role or change the migration tracker.
+
+The migrations use `uuid-ossp`, `pgcrypto`, `pg_trgm`, `pg_stat_statements`, and `pgstattuple`. To avoid extension permission errors during manual setup, install all five as a PostgreSQL administrator before running setup. The empty-database check permits extension-owned objects such as the `pg_stat_statements` views, while still rejecting existing untracked application tables or views.
+
+For example, on Linux, open `sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d yamata_development` and run:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+CREATE EXTENSION IF NOT EXISTS pgstattuple;
+\dx
+\quit
+```
+
+Then run `./scripts/setup-development.sh` again as your normal OS user.
 
 Migration 0131 creates `pg_stat_statements` and `pgstattuple`. If setup reports permission denied, create them in the development database using a PostgreSQL superuser. For example, if the current macOS username is a PostgreSQL superuser and the database uses the default local address:
 

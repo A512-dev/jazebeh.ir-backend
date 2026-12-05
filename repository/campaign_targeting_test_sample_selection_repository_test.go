@@ -46,7 +46,7 @@ func TestReserveTestSampleSelectionRechecksCurrentTargetingEligibility(t *testin
 		"join campaigns as campaign",
 		"left join line_numbers as line",
 		"audience.tags @> array[member.assigned_tag_id]::integer[]",
-		"line.provider = 'candoo'",
+		"line.smart_targeting_color_selection = 'black'",
 		"array['white', 'pink']::text[]",
 		"audience.normalized_score is distinct from member.audience_score",
 	} {

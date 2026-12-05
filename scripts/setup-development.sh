@@ -5,6 +5,22 @@ umask 077
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(dirname "$script_dir")"
 cd "$root"
+bootstrap_postgres=false
+postgres_admin_user=''
+while (( $# )); do
+	case "$1" in
+	--bootstrap-postgres) bootstrap_postgres=true; shift ;;
+	--postgres-admin-user)
+		[[ $# -ge 2 && -n "$2" && "$2" != --* ]] || {
+			echo '--postgres-admin-user requires a PostgreSQL username' >&2; exit 1;
+		}
+		postgres_admin_user="$2"; shift 2 ;;
+	*) echo 'Usage: setup-development.sh [--bootstrap-postgres] [--postgres-admin-user USER]' >&2; exit 1 ;;
+	esac
+done
+if [[ -n "$postgres_admin_user" ]] && ! "$bootstrap_postgres"; then
+	echo '--postgres-admin-user requires --bootstrap-postgres' >&2; exit 1
+fi
 case "$(uname -s)" in
 Darwin)
 	major="$(sw_vers -productVersion | cut -d. -f1)"
@@ -19,10 +35,19 @@ Linux)
 		exit 1
 	}
 	source /etc/os-release
-	[[ "${ID:-}" == ubuntu && "${VERSION_ID%%.*}" -ge 24 ]] || {
-		echo 'Ubuntu 24.04 or later required' >&2
+	case "${ID:-}" in
+	arch) ;;
+	ubuntu)
+		[[ "${VERSION_ID:-}" =~ ^([0-9]+)\.([0-9]+)$ ]] && ((10#${BASH_REMATCH[1]} >= 24)) || {
+			echo 'Ubuntu 24.04 or later required' >&2
+			exit 1
+		}
+		;;
+	*)
+		echo 'Supported Linux distributions: Arch Linux and Ubuntu 24.04 or later' >&2
 		exit 1
-	}
+		;;
+	esac
 	;;
 *)
 	echo 'Unsupported operating system' >&2
@@ -31,8 +56,12 @@ Linux)
 esac
 if ! command -v go >/dev/null 2>&1; then
 	if [[ "$(uname -s)" == Linux ]]; then
-		sudo apt-get update
-		sudo apt-get install -y golang-go
+		if [[ "$ID" == arch ]]; then
+			sudo pacman -Syu --needed go
+		else
+			sudo apt-get update
+			sudo apt-get install -y golang-go
+		fi
 	else
 		if ! command -v brew >/dev/null 2>&1; then
 			echo 'Installing Homebrew to provide the Go toolchain (administrator approval may be required).'
@@ -74,6 +103,10 @@ load_yamata_env_file "$root/.env.development"
 source "$script_dir/guard-environment.sh"
 reject_production_like_target "$DB_NAME" "$DB_HOST"
 export PGHOST="$DB_HOST" PGPORT="$DB_PORT" PGDATABASE="$DB_NAME" PGUSER="$DB_USER" PGPASSWORD="$DB_PASSWORD" PGSSLMODE="${DB_SSL_MODE:-disable}"
+if "$bootstrap_postgres"; then
+	if [[ -n "$postgres_admin_user" ]]; then export DEVELOPMENT_PG_ADMIN_USER="$postgres_admin_user"; fi
+	bash "$script_dir/bootstrap-development-postgres.sh"
+fi
 psql -X -v ON_ERROR_STOP=1 -c 'SELECT 1' >/dev/null
 redis-cli -u "$CACHE_REDIS_URL" ping | grep -q '^PONG$' || {
 	echo 'Redis check failed' >&2

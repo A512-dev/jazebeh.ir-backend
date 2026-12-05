@@ -146,14 +146,20 @@ type stubSMSAudienceProfileRepo struct {
 
 func TestAudienceSelectionAllowedColorsSeparatesSmartCandooFromStandardCandoo(t *testing.T) {
 	smart := dto.BotGetCampaignResponse{Platform: models.CampaignPlatformSMS, TargetingMethod: models.CampaignAudienceTargetingSmart}
-	if colors := audienceSelectionAllowedColors(smart, models.SMSProviderCandoo); len(colors) != 1 || colors[0] != "black" {
+	if colors := audienceSelectionAllowedColors(smart, models.SMSProviderCandoo, models.SmartTargetingColorBlack); len(colors) != 1 || colors[0] != "black" {
 		t.Fatalf("Smart Targeting Candoo colors = %v, want [black]", colors)
 	}
+	if colors := audienceSelectionAllowedColors(smart, models.SMSProviderPayamSMS, models.SmartTargetingColorBlack); len(colors) != 1 || colors[0] != "black" {
+		t.Fatalf("PayamSMS with black selection = %v", colors)
+	}
+	if colors := audienceSelectionAllowedColors(smart, models.SMSProviderCandoo, models.SmartTargetingColorWhiteThenPink); len(colors) != 2 || colors[0] != "white" || colors[1] != "pink" {
+		t.Fatalf("Candoo with white/pink selection = %v", colors)
+	}
 	standard := dto.BotGetCampaignResponse{Platform: models.CampaignPlatformSMS, TargetingMethod: models.CampaignAudienceTargetingStandard}
-	if colors := audienceSelectionAllowedColors(standard, models.SMSProviderCandoo); len(colors) != 0 {
+	if colors := audienceSelectionAllowedColors(standard, models.SMSProviderCandoo, models.SmartTargetingColorBlack); len(colors) != 0 {
 		t.Fatalf("standard Candoo colors = %v, want unrestricted", colors)
 	}
-	if colors := audienceSelectionAllowedColors(standard, models.SMSProviderPayamSMS); len(colors) != 2 || colors[0] != "white" ||
+	if colors := audienceSelectionAllowedColors(standard, models.SMSProviderPayamSMS, models.SmartTargetingColorBlack); len(colors) != 2 || colors[0] != "white" ||
 		colors[1] != "pink" {
 		t.Fatalf("standard PayamSMS colors = %v, want [white pink]", colors)
 	}

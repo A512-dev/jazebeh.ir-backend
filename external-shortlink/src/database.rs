@@ -335,10 +335,25 @@ impl Database {
         after_id: i64,
         limit: i64,
     ) -> Result<(Vec<ClickRecord>, bool), DatabaseError> {
-        let rows = self
-            .with_timeout(
-                sqlx::query_as::<_, ClickRecord>(
-                    "
+        self.with_database_timeout(self.fetch_clicks_inner(after_id, limit))
+            .await
+    }
+
+    async fn fetch_clicks_inner(
+        &self,
+        after_id: i64,
+        limit: i64,
+    ) -> Result<(Vec<ClickRecord>, bool), DatabaseError> {
+        let mut transaction = self.pool.begin().await?;
+        // A sequence ID is assigned before its insert commits. Wait for older
+        // writers before taking the READ COMMITTED query snapshot, so a page
+        // cannot advance past a still-uncommitted lower ID. The lock lasts
+        // only for this bounded page read; failed fetches are never acked.
+        sqlx::query("LOCK TABLE clicks IN SHARE MODE")
+            .execute(&mut *transaction)
+            .await?;
+        let rows = sqlx::query_as::<_, ClickRecord>(
+            "
                 SELECT
                     click_id, event_id, short_code, link_id, long_url, short_url, source_link_id,
                     campaign_id, client_id, scenario_id, scenario_name, phone_number, is_test,
@@ -348,13 +363,13 @@ impl Database {
                 ORDER BY click_id ASC
                 LIMIT $2
                 ",
-                )
-                .bind(after_id)
-                .bind(limit + 1)
-                .fetch_all(&self.pool),
-            )
-            .await?;
+        )
+        .bind(after_id)
+        .bind(limit + 1)
+        .fetch_all(&mut *transaction)
+        .await?;
         let has_more = rows.len() > limit as usize;
+        transaction.commit().await?;
         Ok((rows.into_iter().take(limit as usize).collect(), has_more))
     }
 

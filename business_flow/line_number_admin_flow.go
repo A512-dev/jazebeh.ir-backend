@@ -70,6 +70,21 @@ func (f *AdminLineNumberFlowImpl) Create(
 	if !models.IsValidSMSProvider(provider) {
 		return nil, NewBusinessError("LINE_NUMBER_PROVIDER_INVALID", "Line number provider is invalid", ErrLineNumberNotFound)
 	}
+	selection := models.SmartTargetingColorWhiteThenPink
+	if req.SmartTargetingColorSelection != nil {
+		selection = models.SmartTargetingColorSelection(*req.SmartTargetingColorSelection)
+		if !models.IsValidSmartTargetingColorSelection(selection) {
+			return nil, NewBusinessError("LINE_NUMBER_COLOR_SELECTION_INVALID", "Smart targeting color selection is invalid", ErrLineNumberNotFound)
+		}
+	}
+	var requestedUsageType *models.LineNumberUsageType
+	if req.UsageType != nil {
+		usageType := models.LineNumberUsageType(strings.TrimSpace(*req.UsageType))
+		if !models.IsValidLineNumberUsageType(usageType) {
+			return nil, NewBusinessError("LINE_NUMBER_USAGE_TYPE_INVALID", "Line number usage type is invalid", ErrLineNumberUsageTypeInvalid)
+		}
+		requestedUsageType = &usageType
+	}
 
 	// Uniqueness check
 	existing, err := f.lineRepo.ByValue(ctx, value)
@@ -79,6 +94,12 @@ func (f *AdminLineNumberFlowImpl) Create(
 	if existing != nil {
 		existing.Name = req.Name
 		existing.Provider = provider
+		if requestedUsageType != nil {
+			existing.UsageType = *requestedUsageType
+		}
+		if req.SmartTargetingColorSelection != nil {
+			existing.SmartTargetingColorSelection = selection
+		}
 		existing.PriceFactor = req.PriceFactor
 		existing.Priority = req.Priority
 		existing.IsActive = req.IsActive
@@ -118,17 +139,24 @@ func (f *AdminLineNumberFlowImpl) Create(
 		return &resp, nil
 	}
 
+	usageType := models.DefaultLineNumberUsageType(provider)
+	if requestedUsageType != nil {
+		usageType = *requestedUsageType
+	}
+
 	// Build entity
 	ln := models.LineNumber{
-		UUID:        uuid.New(),
-		Name:        req.Name,
-		LineNumber:  value,
-		Provider:    provider,
-		PriceFactor: req.PriceFactor,
-		Priority:    req.Priority,
-		IsActive:    req.IsActive,
-		CreatedAt:   utils.UTCNow(),
-		UpdatedAt:   utils.UTCNow(),
+		UUID:                         uuid.New(),
+		Name:                         req.Name,
+		LineNumber:                   value,
+		Provider:                     provider,
+		UsageType:                    usageType,
+		SmartTargetingColorSelection: selection,
+		PriceFactor:                  req.PriceFactor,
+		Priority:                     req.Priority,
+		IsActive:                     req.IsActive,
+		CreatedAt:                    utils.UTCNow(),
+		UpdatedAt:                    utils.UTCNow(),
 	}
 
 	// Save
@@ -185,6 +213,20 @@ func (f *AdminLineNumberFlowImpl) UpdateBatch(ctx context.Context, req *dto.Admi
 				return NewBusinessError("LINE_NUMBER_PROVIDER_INVALID", "Line number provider is invalid", ErrLineNumberNotFound)
 			}
 			line.Provider = provider
+		}
+		if item.UsageType != nil {
+			usageType := models.LineNumberUsageType(strings.TrimSpace(*item.UsageType))
+			if !models.IsValidLineNumberUsageType(usageType) {
+				return NewBusinessError("LINE_NUMBER_USAGE_TYPE_INVALID", "Line number usage type is invalid", ErrLineNumberUsageTypeInvalid)
+			}
+			line.UsageType = usageType
+		}
+		if item.SmartTargetingColorSelection != nil {
+			selection := models.SmartTargetingColorSelection(*item.SmartTargetingColorSelection)
+			if !models.IsValidSmartTargetingColorSelection(selection) {
+				return NewBusinessError("LINE_NUMBER_COLOR_SELECTION_INVALID", "Smart targeting color selection is invalid", ErrLineNumberNotFound)
+			}
+			line.SmartTargetingColorSelection = selection
 		}
 		updates = append(updates, line)
 	}

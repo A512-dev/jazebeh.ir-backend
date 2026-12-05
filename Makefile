@@ -31,6 +31,39 @@ help:
 	@echo "  migrate-create - Create database and run migrations"
 	@echo "  swagger-ui     - Open standalone Swagger UI in browser"
 	@echo "  ci-test-unit   - Run unit tests that need no database or Redis (CI-safe)"
+	@echo "  graphify-setup - Install Graphify inside graphify-out/"
+	@echo "  graphify       - Rebuild the local code graph, report, and HTML"
+	@echo "  graphify-update - Refresh the code graph and HTML after edits"
+	@echo "  graphify-html  - Re-export HTML from the existing graph"
+
+GRAPHIFY_PYTHON ?= python3
+GRAPHIFY_WORKERS ?= 4
+GRAPHIFY_NODE_LIMIT ?= 5000
+GRAPHIFY_VERSION := 0.9.103
+GRAPHIFY_BIN := graphify-out/venv/bin
+GRAPHIFY_RUN = GRAPHIFY_OUT=graphify-out GRAPHIFY_BACKEND=none GRAPHIFY_MAX_WORKERS=$(GRAPHIFY_WORKERS) $(GRAPHIFY_BIN)/graphify
+
+.PHONY: graphify-setup graphify graphify-update graphify-html graphify-check
+graphify-setup:
+	$(GRAPHIFY_PYTHON) -m venv graphify-out/venv
+	PIP_CACHE_DIR="$(CURDIR)/graphify-out/pip-cache" $(GRAPHIFY_BIN)/python -m pip install 'graphifyy[sql]==$(GRAPHIFY_VERSION)'
+
+graphify-check:
+	@test -x $(GRAPHIFY_BIN)/graphify || { echo 'Run make graphify-setup first.' >&2; exit 1; }
+
+graphify: graphify-check
+	$(GRAPHIFY_RUN) extract . --code-only --force
+	$(GRAPHIFY_RUN) cluster-only . --no-viz
+	$(MAKE) graphify-html
+
+graphify-update: graphify-check
+	@test -s graphify-out/graph.json && test -s graphify-out/.graphify_build.json || { echo 'Run make graphify for the initial build.' >&2; exit 1; }
+	GRAPHIFY_VIZ_NODE_LIMIT=0 $(GRAPHIFY_RUN) update .
+	$(MAKE) graphify-html
+
+graphify-html: graphify-check
+	$(GRAPHIFY_RUN) export html --graph graphify-out/graph.json --node-limit $(GRAPHIFY_NODE_LIMIT)
+	$(GRAPHIFY_BIN)/python scripts/localize_graphify_html.py graphify-out/graph.html
 
 # Load environment variables from .env if it exists
 LOAD_ENV := if [ -f .env ]; then \
@@ -133,7 +166,7 @@ fmt:
 
 ci-fmt-check:
 	@echo "Checking Go formatting..."
-	@unformatted=$$(find . -path ./vendor -prune -o -name '*.go' -print | xargs gofmt -l); \
+	@unformatted=$$(find . \( -path ./vendor -o -path ./.gomodcache -o -path ./.git \) -prune -o -name '*.go' -print | xargs gofmt -l); \
 	if [ -n "$$unformatted" ]; then \
 		echo "The following files are not gofmt-formatted:"; \
 		echo "$$unformatted"; \

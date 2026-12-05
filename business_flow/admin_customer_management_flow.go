@@ -175,7 +175,9 @@ func (f *AdminCustomerManagementFlowImpl) GetCustomersShares(
 	if err != nil {
 		return nil, err
 	}
-	clickCountsByCustomer, err := f.campaignRepo.AggregateClickCountsByCustomerIDs(ctx, customerIDs, *startDate, *endDate)
+	// Lifetime (first-click-to-last-click) materialized counts, maintained by
+	// the ClickRateScheduler. No period-bounded short_link_clicks scan.
+	clickCountsByCustomer, err := f.campaignRepo.ClickCountsByCustomerIDs(ctx, customerIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -185,8 +187,6 @@ func (f *AdminCustomerManagementFlowImpl) GetCustomersShares(
 	for _, r := range rows {
 		totalSent := totalSentByCustomer[r.CustomerID]
 		clicks := clickCountsByCustomer[r.CustomerID]
-		// NOTE: totalSent and clicks aggregate ALL campaigns for this customer
-		// regardless of the startDate/endDate filter applied to the shares data.
 		// ClickRate therefore represents lifetime performance, not period performance.
 		// DTO uses float64 (not *float64), so fall back to 0.0 when no messages sent.
 		cr := computeClickRate(clicks, float64(totalSent))
@@ -252,15 +252,6 @@ func (f *AdminCustomerManagementFlowImpl) GetCustomerWithCampaigns(
 		return nil, NewBusinessError("GET_ADMIN_CUSTOMER_CAMPAIGNS_FAILED", "Failed to get customer campaigns", err)
 	}
 
-	campaignIDs := make([]uint, 0, len(campaigns))
-	for _, c := range campaigns {
-		campaignIDs = append(campaignIDs, c.ID)
-	}
-	clickCounts, err := f.campaignRepo.AggregateClickCountsByCampaignIDs(ctx, campaignIDs)
-	if err != nil {
-		return nil, NewBusinessError("GET_ADMIN_CUSTOMER_CAMPAIGNS_FAILED", "Failed to get campaign clicks", err)
-	}
-
 	resp := &dto.AdminCustomerWithCampaignsResponse{
 		Message:   "Customer details retrieved successfully",
 		Customer:  toAdminCustomerDetailDTO(*customer),
@@ -295,14 +286,12 @@ func (f *AdminCustomerManagementFlowImpl) GetCustomerWithCampaigns(
 				}
 			}
 		}
-		clicks := clickCounts[c.ID]
-		totalClicks := clicks
-		// DTO uses float64 (not *float64), so fall back to 0.0 when there is no
-		// delivery data yet rather than leaving the field absent.
-		cr := computeClickRate(clicks, totalSentFloat)
+		// Lifetime click count and generated click rate, materialized by the
+		// ClickRateScheduler and read directly from the campaign row.
+		totalClicks := c.ClickCount
 		clickRate := 0.0
-		if cr != nil {
-			clickRate = *cr
+		if c.ClickRate != nil {
+			clickRate = *c.ClickRate
 		}
 
 		segmentPriceFactor, lineNumberPriceFactor, err := f.readCampaignPriceFactorsFromMetadata(ctx, c.ID)

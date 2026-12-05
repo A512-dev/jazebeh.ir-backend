@@ -133,6 +133,10 @@ log "PostgreSQL shared_buffers: $((postgres_shared_buffers / 1024 / 1024 / 1024)
 	die "Tag Test performance scheduling must be enabled in yamata-app-beta"
 [[ "$(env_value yamata-campaign-scheduler-beta TAG_TEST_PERFORMANCE_SCHEDULER_ENABLED)" == false ]] ||
 	die "Tag Test performance scheduling must be disabled in the campaign scheduler"
+[[ "$(env_value yamata-app-beta CLICK_RATE_SCHEDULER_ENABLED)" == true ]] ||
+	die "Click-rate scheduling must be enabled in yamata-app-beta"
+[[ "$(env_value yamata-campaign-scheduler-beta CLICK_RATE_SCHEDULER_ENABLED)" == false ]] ||
+	die "Click-rate scheduling must be disabled in the campaign scheduler"
 [[ "$(env_value yamata-app-beta CAMPAIGN_REFUND_RECONCILIATION_SCHEDULER_ENABLED)" == true ]] ||
 	die "Refund reconciliation must be enabled in yamata-app-beta"
 [[ "$(env_value yamata-campaign-scheduler-beta CAMPAIGN_REFUND_RECONCILIATION_SCHEDULER_ENABLED)" == false ]] ||

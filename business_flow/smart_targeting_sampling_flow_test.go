@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"reflect"
 	"testing"
 	"time"
 
@@ -14,6 +15,25 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"github.com/lib/pq"
 )
+
+func TestSmartTargetingLineColorsAreIndependentOfProvider(t *testing.T) {
+	lineNumber := "30001234"
+	campaign := &models.Campaign{Spec: models.CampaignSpec{Platform: models.CampaignPlatformSMS, LineNumber: &lineNumber}}
+	for _, tc := range []struct {
+		provider  models.SMSProvider
+		selection models.SmartTargetingColorSelection
+		want      []string
+	}{
+		{models.SMSProviderPayamSMS, models.SmartTargetingColorBlack, []string{"black"}},
+		{models.SMSProviderCandoo, models.SmartTargetingColorWhiteThenPink, []string{"white", "pink"}},
+	} {
+		repo := &smartTargetingLineNumberRepositoryStub{line: &models.LineNumber{Provider: tc.provider, SmartTargetingColorSelection: tc.selection}}
+		got, err := smartTargetingAllowedColorsForCampaign(t.Context(), repo, campaign)
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("provider %s selection %s: got %v, %v; want %v", tc.provider, tc.selection, got, err, tc.want)
+		}
+	}
+}
 
 type samplingSelectedTagRepositoryStub struct {
 	selected    []*models.CampaignSelectedTag
@@ -203,7 +223,7 @@ func TestSmartTargetingTestSamplingAudienceQueryRestrictsSMSColors(t *testing.T)
 	lineNumber := "30001234"
 	campaign.Spec.LineNumber = &lineNumber
 	input, err = currentSmartTargetingTestSamplingInput(t.Context(), repo, &smartTargetingLineNumberRepositoryStub{
-		line: &models.LineNumber{LineNumber: lineNumber, Provider: models.SMSProviderCandoo},
+		line: &models.LineNumber{LineNumber: lineNumber, Provider: models.SMSProviderCandoo, SmartTargetingColorSelection: models.SmartTargetingColorBlack},
 	}, campaign)
 	if err != nil {
 		t.Fatal(err)
@@ -479,7 +499,7 @@ func TestSmartTargetingTestSamplingConfigurationInvalidatesOnlyEffectiveChanges(
 	campaign.Spec.Platform = models.CampaignPlatformSMS
 	campaign.Spec.LineNumber = &candooLine
 	lineRepo := &smartTargetingLineNumberRepositoryStub{lines: map[string]*models.LineNumber{
-		candooLine: {LineNumber: candooLine, Provider: models.SMSProviderCandoo},
+		candooLine: {LineNumber: candooLine, Provider: models.SMSProviderCandoo, SmartTargetingColorSelection: models.SmartTargetingColorBlack},
 		payamLine:  {LineNumber: payamLine, Provider: models.SMSProviderPayamSMS},
 	}}
 	changed, err = smartTargetingTestSamplingConfigurationChanged(

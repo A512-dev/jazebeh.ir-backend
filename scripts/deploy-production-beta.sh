@@ -69,6 +69,10 @@ done
 	printf '[deploy-production] ERROR: TAG_TEST_PERFORMANCE_SCHEDULER_ENABLED must be true in .env.beta\n' >&2
 	exit 1
 }
+[[ "${CLICK_RATE_SCHEDULER_ENABLED:-true}" == true ]] || {
+	printf '[deploy-production] ERROR: CLICK_RATE_SCHEDULER_ENABLED must be true; yamata-app-beta owns click-rate materialization\n' >&2
+	exit 1
+}
 [[ "${CAMPAIGN_REFUND_RECONCILIATION_SCHEDULER_ENABLED:-false}" == true ]] || {
 	printf '[deploy-production] ERROR: CAMPAIGN_REFUND_RECONCILIATION_SCHEDULER_ENABLED must be true in .env.beta; yamata-app-beta owns it with the other API schedulers\n' >&2
 	exit 1

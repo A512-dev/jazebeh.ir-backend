@@ -323,24 +323,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "access_token": {
-                                                    "type": "string"
-                                                },
-                                                "admin": {
-                                                    "$ref": "#/definitions/dto.AdminDTO"
-                                                },
-                                                "expires_in": {
-                                                    "type": "integer"
-                                                },
-                                                "refresh_token": {
-                                                    "type": "string"
-                                                },
-                                                "token_type": {
-                                                    "type": "string"
-                                                }
-                                            }
+                                            "$ref": "#/definitions/dto.AdminTokenResponse"
                                         }
                                     }
                                 }
@@ -543,7 +526,7 @@ const docTemplate = `{
         },
         "/api/v1/admin/campaigns/cancel": {
             "post": {
-                "description": "Cancel an approved campaign by admin and refund consumed budget to customer. Approved campaigns still require at least 2 minutes before schedule_at; a waiting-for-approval campaign that already missed schedule_at may also be cancelled.",
+                "description": "Cancel an approved campaign by admin and refund consumed budget to customer. Approved campaigns still require at least 2",
                 "consumes": [
                     "application/json"
                 ],
@@ -777,7 +760,7 @@ const docTemplate = `{
         },
         "/api/v1/admin/campaigns/reschedule": {
             "post": {
-                "description": "Admin reschedules an eligible campaign; schedule_at must be UTC and its Tehran-local time must be between 08:00 and 21:00. A waiting-for-approval campaign whose deadline was missed may still be rescheduled.",
+                "description": "Admin reschedules an eligible campaign; schedule_at must be UTC and its Tehran-local time must be between 08:00 and 21:00. A",
                 "consumes": [
                     "application/json"
                 ],
@@ -1015,14 +998,28 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Filter created_at \u003e= start_date (RFC3339)",
+                        "description": "Report period start (RFC3339; maximum period is 31 days)",
                         "name": "start_date",
-                        "in": "query"
+                        "in": "query",
+                        "required": true
                     },
                     {
                         "type": "string",
-                        "description": "Filter created_at \u003c= end_date (RFC3339)",
+                        "description": "Report period end (RFC3339)",
                         "name": "end_date",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number (default 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Rows per page (default 50, maximum 100)",
+                        "name": "page_size",
                         "in": "query"
                     }
                 ],
@@ -1284,7 +1281,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Create a line number with name (optional), unique value, price factor, priority (optional), and is_active (optional). If the line number already exists, its mutable fields are updated.",
+                "description": "Create a line number or update an existing line's mutable fields.\nusage_type is advertising or own_users; new lines default to own_users for candoo and advertising for other providers, and existing lines preserve it when omitted.\nsmart_targeting_color_selection is black or white-then-pink; it defaults to white-then-pink for new lines and is preserved on existing lines when omitted. It applies only to Smart Targeting.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1452,7 +1449,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Upload an image, video, excel, or pdf file for a customer (jpg/jpeg/png/gif/webp/mp4/mov/webm/mkv/xlsx/xls/xlsm/pdf, \u003c=100MB)",
+                "description": "Upload an image, video, excel, or pdf file for a customer (jpg/jpeg/png/gif/webp/mp4/mov/webm/mkv/xlsx/xls/xlsm/pdf,",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -2012,7 +2009,7 @@ const docTemplate = `{
         },
         "/api/v1/admin/payments/transactions": {
             "get": {
-                "description": "Lists filtered transactions where source=payment_callback_increase_customer_free_plus_credit and operation=increase_customer_free_plus_credit, including full customer details per transaction.",
+                "description": "Lists filtered transactions where source=payment_callback_increase_customer_free_plus_credit and",
                 "produces": [
                     "application/json"
                 ],
@@ -2976,7 +2973,7 @@ const docTemplate = `{
         },
         "/api/v1/admin/tickets/reply": {
             "post": {
-                "description": "Admin creates a response to an existing ticket; new ticket shares correlation ID with the original. Supports multipart or JSON.",
+                "description": "Admin creates a response to an existing ticket; new ticket shares correlation ID with the original. Supports multipart or",
                 "consumes": [
                     "multipart/form-data",
                     "application/json"
@@ -3172,24 +3169,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "access_token": {
-                                                    "type": "string"
-                                                },
-                                                "customer": {
-                                                    "$ref": "#/definitions/dto.AuthCustomerDTO"
-                                                },
-                                                "expires_in": {
-                                                    "type": "integer"
-                                                },
-                                                "refresh_token": {
-                                                    "type": "string"
-                                                },
-                                                "token_type": {
-                                                    "type": "string"
-                                                }
-                                            }
+                                            "$ref": "#/definitions/dto.CustomerTokenResponse"
                                         }
                                     }
                                 }
@@ -3395,27 +3375,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "access_token": {
-                                                    "type": "string"
-                                                },
-                                                "customer": {
-                                                    "$ref": "#/definitions/dto.AuthCustomerDTO"
-                                                },
-                                                "expires_in": {
-                                                    "type": "integer"
-                                                },
-                                                "password_changed_at": {
-                                                    "type": "string"
-                                                },
-                                                "refresh_token": {
-                                                    "type": "string"
-                                                },
-                                                "token_type": {
-                                                    "type": "string"
-                                                }
-                                            }
+                                            "$ref": "#/definitions/dto.PasswordResetTokenResponse"
                                         }
                                     }
                                 }
@@ -3445,7 +3405,7 @@ const docTemplate = `{
         },
         "/api/v1/auth/signup": {
             "post": {
-                "description": "Register a new user account with mobile verification. National ID is required for individual, independent_company, and marketing_agency account types.",
+                "description": "Register a new user account with mobile verification. National ID is required for individual, independent_company, and",
                 "consumes": [
                     "application/json"
                 ],
@@ -3543,24 +3503,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "access_token": {
-                                                    "type": "string"
-                                                },
-                                                "customer": {
-                                                    "$ref": "#/definitions/dto.AuthCustomerDTO"
-                                                },
-                                                "expires_in": {
-                                                    "type": "integer"
-                                                },
-                                                "refresh_token": {
-                                                    "type": "string"
-                                                },
-                                                "token_type": {
-                                                    "type": "string"
-                                                }
-                                            }
+                                            "$ref": "#/definitions/dto.CustomerTokenResponse"
                                         }
                                     }
                                 }
@@ -4315,7 +4258,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns a page of tags for an owned bundle before a campaign exists, including whether each tag was scheduler-used in an operational campaign of the bundle, materialized Bundle/tag Test totals and CTR, plus Bundle/tag overall CTR. A tag is scheduler-used only when an audience attribution exists for a running, interrupted, executed, or expired campaign; both Test and Execution phases count. When current score rows exist, their tag and score snapshots are authoritative; otherwise the endpoint falls back to active live tags with null evaluation fields. selected_tag_ids and the selection summary are empty; submit chosen IDs with campaign creation.",
+                "description": "Returns a page of tags for an owned bundle before a campaign exists, including whether each tag was scheduler-used in an",
                 "produces": [
                     "application/json"
                 ],
@@ -4346,12 +4289,6 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
-                        "enum": [
-                            "tag_capacity",
-                            "bundle_persona_fit_score",
-                            "test_phase_avg_ctr",
-                            "overall_avg_ctr"
-                        ],
                         "type": "string",
                         "description": "Sort field. bundle_persona_fit_score requires a completed bundle evaluation.",
                         "name": "sort_by",
@@ -4713,9 +4650,19 @@ const docTemplate = `{
                         "required": true
                     },
                     {
+                        "enum": [
+                            "newest",
+                            "oldest",
+                            "phase_test_first",
+                            "phase_execution_first",
+                            "highest_click_rate",
+                            "lowest_click_rate",
+                            "schedule_at_asc",
+                            "schedule_at_desc"
+                        ],
                         "type": "string",
                         "default": "newest",
-                        "description": "Order by (newest|oldest|phase_test_first|phase_execution_first|highest_click_rate|lowest_click_rate|schedule_at_asc|schedule_at_desc)",
+                        "description": "Campaign ordering",
                         "name": "orderby",
                         "in": "query"
                     },
@@ -4727,7 +4674,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter by status (initiated|in-progress|waiting-for-approval|approved|rejected|running|executed|expired|cancelled|cancelled-by-admin)",
+                        "description": "Filter by campaign status",
                         "name": "status",
                         "in": "query"
                     }
@@ -4836,7 +4783,7 @@ const docTemplate = `{
         },
         "/api/v1/campaigns/audience-click-report": {
             "post": {
-                "description": "Export one Excel worksheet containing every unique audience UID, click result, and current Bundle action membership for selected campaigns owned by the authenticated customer. This synchronous compatibility endpoint supports at most 250,000 rows. For larger reports, create an asynchronous job at POST /api/v1/campaigns/audience-click-report/jobs, poll its status, then download the completed XLSX. Delivery status is unavailable in the stored audience mapping and is reported as unknown.",
+                "description": "Export one Excel worksheet containing every unique audience UID, click result, and current Bundle action membership for",
                 "consumes": [
                     "application/json"
                 ],
@@ -4900,7 +4847,7 @@ const docTemplate = `{
         },
         "/api/v1/campaigns/audience-click-report/jobs": {
             "post": {
-                "description": "Queues a large audience report. Poll the returned job and download it after completion; completed files expire after 24 hours.",
+                "description": "Queues a large audience report. Poll the returned job and download it after completion; completed files expire after 24",
                 "consumes": [
                     "application/json"
                 ],
@@ -6007,7 +5954,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Score-class selection; omitted reuses the campaign selection, with an empty campaign selection meaning A, B, and C",
+                        "description": "Score classes; omitted uses campaign selection, or A/B/C when empty",
                         "name": "request",
                         "in": "body",
                         "schema": {
@@ -6098,7 +6045,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieves the current execution-audience calculation for an owned Smart Targeting Execution campaign. A ready calculation is finalizable only when is_current is true and recalculation_required is false.",
+                "description": "Retrieves the current execution-audience calculation for an owned Smart Targeting Execution campaign. A ready calculation is",
                 "produces": [
                     "application/json"
                 ],
@@ -6118,7 +6065,7 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "Current execution audience calculation retrieved successfully",
+                        "description": "Current execution audience calculation",
                         "schema": {
                             "allOf": [
                                 {
@@ -6173,7 +6120,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Queues an asynchronous, non-reserving audience selection for an editable Smart Targeting Execution campaign. Finalization must provide the returned calculation ID after its status becomes ready and current.",
+                "description": "Queues an asynchronous, non-reserving audience selection for an editable Smart Targeting Execution campaign. Finalization",
                 "produces": [
                     "application/json"
                 ],
@@ -6193,7 +6140,7 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "202": {
-                        "description": "Execution audience calculation requested successfully",
+                        "description": "Execution audience calculation requested",
                         "schema": {
                             "allOf": [
                                 {
@@ -6250,7 +6197,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieves an owned execution-audience calculation by ID. A calculation can be finalized only when status is ready, is_current is true, and recalculation_required is false.",
+                "description": "Retrieves an owned execution-audience calculation by ID. A calculation can be finalized only when status is ready,",
                 "produces": [
                     "application/json"
                 ],
@@ -6278,7 +6225,7 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "Execution audience calculation retrieved successfully",
+                        "description": "Execution audience calculation retrieved",
                         "schema": {
                             "allOf": [
                                 {
@@ -6335,7 +6282,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns every selected tag ID and the raw-capacity summary for an owned campaign. The result is independent of tag-table pagination.",
+                "description": "Returns every selected tag ID and the raw-capacity summary for an owned campaign. The result is independent of tag-table",
                 "produces": [
                     "application/json"
                 ],
@@ -6410,7 +6357,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Atomically replaces the complete selected-tag set for an editable Smart Targeting campaign. All IDs must be unique and available in the bundle's current score snapshot, or in active live tags when no score rows exist; at least one ID is required.",
+                "description": "Atomically replaces the complete selected-tag set for an editable Smart Targeting campaign. All IDs must be unique and",
                 "consumes": [
                     "application/json"
                 ],
@@ -6499,7 +6446,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Selects up to count available tags from the complete normalized snapshot-first search and sort order—not only the visible page—and atomically replaces the campaign's complete selection.",
+                "description": "Selects up to count available tags from the complete normalized snapshot-first search and sort order—not only the visible",
                 "consumes": [
                     "application/json"
                 ],
@@ -6588,7 +6535,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns a page of tags for an owned campaign, each row's selected state, whether the tag was scheduler-used in an operational campaign of the bundle, materialized Bundle/tag Test CTR and overall CTR, nullable per-Campaign Test totals and CTR, the complete selected_tag_ids set across all pages, and the complete selection capacity summary. A tag is scheduler-used only when an audience attribution exists for a running, interrupted, executed, or expired campaign; both Test and Execution phases count. Execution Campaigns default to Test CTR descending, then persona-fit score descending, then database order. When the bundle has current score rows, tag names, display titles, personas, capacities, fit scores, and score explanations come from that completed evaluation snapshot. Otherwise active live tags are returned and evaluation fields are null.",
+                "description": "Returns a page of tags for an owned campaign, each row's selected state, whether the tag was scheduler-used in an",
                 "produces": [
                     "application/json"
                 ],
@@ -6619,12 +6566,6 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
-                        "enum": [
-                            "tag_capacity",
-                            "bundle_persona_fit_score",
-                            "test_phase_avg_ctr",
-                            "overall_avg_ctr"
-                        ],
                         "type": "string",
                         "description": "Sort field. bundle_persona_fit_score requires a completed bundle evaluation.",
                         "name": "sort_by",
@@ -7210,6 +7151,7 @@ const docTemplate = `{
         },
         "/api/v1/line-numbers/active": {
             "get": {
+                "description": "Returns each active line's usage_type (advertising or own_users) and price factor.",
                 "produces": [
                     "application/json"
                 ],
@@ -9108,6 +9050,9 @@ const docTemplate = `{
                 },
                 "price_factor": {
                     "type": "number"
+                },
+                "usage_type": {
+                    "type": "string"
                 }
             }
         },
@@ -9348,7 +9293,7 @@ const docTemplate = `{
                 },
                 "amount_with_tax": {
                     "type": "integer",
-                    "maximum": 1000000000,
+                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "customer_id": {
@@ -9421,6 +9366,20 @@ const docTemplate = `{
                     "enum": [
                         "payamsms",
                         "candoo"
+                    ]
+                },
+                "smart_targeting_color_selection": {
+                    "type": "string",
+                    "enum": [
+                        "black",
+                        "white-then-pink"
+                    ]
+                },
+                "usage_type": {
+                    "type": "string",
+                    "enum": [
+                        "advertising",
+                        "own_users"
                     ]
                 }
             }
@@ -9828,6 +9787,9 @@ const docTemplate = `{
         "dto.AdminCustomersSharesResponse": {
             "type": "object",
             "properties": {
+                "has_more": {
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -9836,6 +9798,12 @@ const docTemplate = `{
                 },
                 "message": {
                     "type": "string"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "page_size": {
+                    "type": "integer"
                 },
                 "sum_agency_share_with_tax": {
                     "type": "integer"
@@ -10098,7 +10066,13 @@ const docTemplate = `{
                 "provider": {
                     "type": "string"
                 },
+                "smart_targeting_color_selection": {
+                    "type": "string"
+                },
                 "updated_at": {
+                    "type": "string"
+                },
+                "usage_type": {
                     "type": "string"
                 },
                 "uuid": {
@@ -10376,7 +10350,7 @@ const docTemplate = `{
             "properties": {
                 "amount_with_tax": {
                     "type": "integer",
-                    "maximum": 1000000000,
+                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "customer_id": {
@@ -10579,6 +10553,26 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.AdminTokenResponse": {
+            "type": "object",
+            "properties": {
+                "access_token": {
+                    "type": "string"
+                },
+                "admin": {
+                    "$ref": "#/definitions/dto.AdminDTO"
+                },
+                "expires_in": {
+                    "type": "integer"
+                },
+                "refresh_token": {
+                    "type": "string"
+                },
+                "token_type": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.AdminTransactionCustomerInfo": {
             "type": "object",
             "properties": {
@@ -10730,6 +10724,20 @@ const docTemplate = `{
                     "enum": [
                         "payamsms",
                         "candoo"
+                    ]
+                },
+                "smart_targeting_color_selection": {
+                    "type": "string",
+                    "enum": [
+                        "black",
+                        "white-then-pink"
+                    ]
+                },
+                "usage_type": {
+                    "type": "string",
+                    "enum": [
+                        "advertising",
+                        "own_users"
                     ]
                 }
             }
@@ -11814,9 +11822,9 @@ const docTemplate = `{
             ],
             "properties": {
                 "amount": {
-                    "description": "Amount in Tomans (minimum 1000, maximum 1000000000)",
+                    "description": "Amount including tax in tomans",
                     "type": "integer",
-                    "maximum": 1000000000,
+                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "lang": {
@@ -12327,6 +12335,26 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "uuid": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.CustomerTokenResponse": {
+            "type": "object",
+            "properties": {
+                "access_token": {
+                    "type": "string"
+                },
+                "customer": {
+                    "$ref": "#/definitions/dto.AuthCustomerDTO"
+                },
+                "expires_in": {
+                    "type": "integer"
+                },
+                "refresh_token": {
+                    "type": "string"
+                },
+                "token_type": {
                     "type": "string"
                 }
             }
@@ -13149,6 +13177,29 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.PasswordResetTokenResponse": {
+            "type": "object",
+            "properties": {
+                "access_token": {
+                    "type": "string"
+                },
+                "customer": {
+                    "$ref": "#/definitions/dto.AuthCustomerDTO"
+                },
+                "expires_in": {
+                    "type": "integer"
+                },
+                "password_changed_at": {
+                    "type": "string"
+                },
+                "refresh_token": {
+                    "type": "string"
+                },
+                "token_type": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.PhoneWithAdLink": {
             "type": "object",
             "required": [
@@ -13851,7 +13902,7 @@ const docTemplate = `{
             "properties": {
                 "amount": {
                     "type": "integer",
-                    "maximum": 1000000000,
+                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "content_type": {

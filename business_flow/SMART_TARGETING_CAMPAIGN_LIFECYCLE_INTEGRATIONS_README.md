@@ -40,15 +40,15 @@ Source: [smart_targeting_delivery_eligibility.go](smart_targeting_delivery_eligi
 `smartTargetingAllowedColorsForCampaign` derives Smart Targeting audience
 colours from the effective sender rather than trusting a caller-supplied value:
 
-1. It starts with PayamSMS-compatible behavior.
+1. It starts with white/pink behavior.
 2. If the campaign specifies a line number, it loads that line through
    `LineNumberRepository.ByValue`.
-3. A configured Candoo SMS line changes the provider rule to black-only;
-   missing, retired, or non-Candoo lines retain the historical behavior.
+3. The line's `smart_targeting_color_selection` selects black or white/pink;
+   missing lines retain the white/pink fallback, regardless of provider.
 4. `models.SmartTargetingAllowedColors` also considers the campaign platform.
 
 Capacity, Test sampling, and Execution calculations persist allowed colours in
-their input snapshots/hashes. Updating a line number or changing its provider
+their input snapshots/hashes. Updating a line number or changing its color selection
 can therefore make an earlier capacity or preview stale; it is not merely a
 delivery-time preference.
 

@@ -36,9 +36,11 @@ type PaymentAdminHandler struct {
 
 // NewPaymentAdminHandler creates a new admin payment handler.
 func NewPaymentAdminHandler(paymentAdminFlow businessflow.PaymentAdminFlow) PaymentAdminHandlerInterface {
+	paymentValidator := validator.New()
+	paymentValidator.RegisterAlias("max_payment_amount", "max="+strconv.FormatUint(utils.MaxPaymentAmountWithTax, 10))
 	return &PaymentAdminHandler{
 		paymentAdminFlow: paymentAdminFlow,
-		validator:        validator.New(),
+		validator:        paymentValidator,
 	}
 }
 
