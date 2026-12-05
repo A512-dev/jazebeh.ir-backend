@@ -21,3 +21,7 @@ The receipt handler tests now live in `app/handlers/tests` and exercise the expo
 Submission copies the note into the receipt model, and both customer and admin list flows copy it into response items without normalization. Focused flow tests cover empty and Unicode notes, repository filters and pagination, and list failures. Inspection confirms the repository creates, loads, and updates full models; file replacement, deletion, and admin review update loaded receipts without changing the note. Real persistence and update preservation remain unverified.
 
 Validation passed: `go test -race ./business_flow -run 'Test.*DepositReceipt'` and `go test -race ./app/handlers/... -run 'Test.*DepositReceipt|TestPaymentAmountValidation'`. The latter includes the relocated handler tests.
+
+## Batch 3
+
+Migration `0175` adds `deposit_receipts.note` as non-null text with an empty default for existing rows and inserts that omit the column. The up and down manifests include their respective files exactly once. Apply the migration before deploying the updated application. Rollback requires restoring the old application before dropping the column and permanently discards stored notes.

@@ -3,6 +3,9 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0175_add_note_to_deposit_receipts_down.sql...'
+\i migrations/0175_add_note_to_deposit_receipts_down.sql
+
 \echo 'Running 0173_create_campaign_click_rate_materialization_down.sql...'
 \i migrations/0173_create_campaign_click_rate_materialization_down.sql
 
