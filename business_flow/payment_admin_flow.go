@@ -504,6 +504,7 @@ func (p *PaymentFlowImpl) AdminListDepositReceipts(
 			CustomerID:       r.CustomerID,
 			CustomerFullName: customerNamesByID[r.CustomerID],
 			Amount:           r.Amount,
+			Note:             r.Note,
 			Currency:         r.Currency,
 			Status:           string(r.Status),
 			StatusReason:     r.StatusReason,

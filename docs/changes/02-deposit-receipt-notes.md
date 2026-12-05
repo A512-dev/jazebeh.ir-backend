@@ -15,3 +15,9 @@ At this checkpoint, flow mapping, the database migration, and persistence verifi
 Validation: `go test -race ./app/handlers -run 'Test.*DepositReceipt|TestPaymentAmountValidation'` passed; `git diff --check` passed.
 
 The receipt handler tests now live in `app/handlers/tests` and exercise the exported handlers from a separate package. After the move, `go test -race ./app/handlers/... -run 'Test.*DepositReceipt|TestPaymentAmountValidation'` passed for both handler packages.
+
+## Batch 2
+
+Submission copies the note into the receipt model, and both customer and admin list flows copy it into response items without normalization. Focused flow tests cover empty and Unicode notes, repository filters and pagination, and list failures. Inspection confirms the repository creates, loads, and updates full models; file replacement, deletion, and admin review update loaded receipts without changing the note. Real persistence and update preservation remain unverified.
+
+Validation passed: `go test -race ./business_flow -run 'Test.*DepositReceipt'` and `go test -race ./app/handlers/... -run 'Test.*DepositReceipt|TestPaymentAmountValidation'`. The latter includes the relocated handler tests.
