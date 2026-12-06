@@ -369,6 +369,40 @@ func TestUpdateTransactionInvoiceExplicitClearRecalculatesDependents(t *testing.
 	}
 }
 
+func TestUpdateTransactionInvoiceItemReplacementAndClear(t *testing.T) {
+	first, second := "first", "second"
+	firstTotal, secondTotal, subtotal, tax, charges, payable := int64(10), int64(20), int64(30), int64(3), int64(2), int64(35)
+	existing := &models.TransactionInvoice{
+		Items: []models.TransactionInvoiceItem{
+			{ID: 1, Position: 1, Description: &first, LineTotal: &firstTotal},
+			{ID: 2, Position: 2, Description: &second, LineTotal: &secondTotal},
+		},
+		ServiceSubtotal: &subtotal, Tax: &tax, Charges: &charges, PayableTotal: &payable,
+	}
+	items := []dto.TransactionInvoiceItemRequest{{Description: optionalString(second), LineTotal: optionalInt64(secondTotal)}}
+	updated, err := applyTransactionInvoiceUpdate(existing, &dto.UpdateTransactionInvoiceRequest{TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{
+		Items: dto.Optional[[]dto.TransactionInvoiceItemRequest]{Set: true, Value: &items},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Items) != 1 || updated.Items[0].Position != 1 || *updated.Items[0].Description != second || *updated.ServiceSubtotal != 20 || *updated.PayableTotal != 24 {
+		t.Fatalf("item replacement failed: %#v", updated)
+	}
+	cleared, err := applyTransactionInvoiceUpdate(updated, &dto.UpdateTransactionInvoiceRequest{TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{
+		Items: dto.Optional[[]dto.TransactionInvoiceItemRequest]{Set: true},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cleared.Items) != 0 || cleared.ServiceSubtotal != nil || cleared.Tax != nil || cleared.PayableTotal != nil {
+		t.Fatalf("cleared items did not clear dependent values: %#v", cleared)
+	}
+	if len(existing.Items) != 2 || existing.Items[0].ID != 1 || *existing.ServiceSubtotal != 30 {
+		t.Fatal("update mutated the original invoice")
+	}
+}
+
 func TestInvoiceRequestJSONUsesExplicitItemArray(t *testing.T) {
 	var request dto.UpdateTransactionInvoiceRequest
 	if err := json.Unmarshal([]byte(`{"items":[]}`), &request); err != nil {
@@ -526,8 +560,15 @@ func (r *transactionInvoiceTestRepository) UpdateWithItems(
 	_ context.Context,
 	invoice *models.TransactionInvoice,
 	items []*models.TransactionInvoiceItem,
+	replaceItems bool,
 ) error {
-	r.invoice = cloneTransactionInvoiceTestValue(invoice, items)
+	if replaceItems {
+		r.invoice = cloneTransactionInvoiceTestValue(invoice, items)
+	} else {
+		previousItems := r.invoice.Items
+		r.invoice = cloneInvoice(invoice)
+		r.invoice.Items = previousItems
+	}
 	r.updated = true
 	return nil
 }

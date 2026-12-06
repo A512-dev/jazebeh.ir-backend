@@ -233,7 +233,7 @@ type TransactionRepository interface {
 type TransactionInvoiceRepository interface {
 	Create(ctx context.Context, invoice *models.TransactionInvoice, items []*models.TransactionInvoiceItem) error
 	ByTransactionID(ctx context.Context, transactionID uint) (*models.TransactionInvoice, error)
-	UpdateWithItems(ctx context.Context, invoice *models.TransactionInvoice, items []*models.TransactionInvoiceItem) error
+	UpdateWithItems(ctx context.Context, invoice *models.TransactionInvoice, items []*models.TransactionInvoiceItem, replaceItems bool) error
 	SoftDelete(ctx context.Context, invoiceID uint, deletedAt time.Time) error
 }
 

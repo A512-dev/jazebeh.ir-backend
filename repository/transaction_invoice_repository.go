@@ -61,13 +61,13 @@ func (r *TransactionInvoiceRepositoryImpl) ByTransactionID(
 	return &invoice, nil
 }
 
-// UpdateWithItems updates invoice content and replaces the ordered line-item
-// collection atomically. InvoiceNumber and TransactionID are intentionally not
-// included in the update map.
+// UpdateWithItems updates invoice content and optionally replaces the ordered
+// line items atomically. InvoiceNumber and TransactionID are immutable.
 func (r *TransactionInvoiceRepositoryImpl) UpdateWithItems(
 	ctx context.Context,
 	invoice *models.TransactionInvoice,
 	items []*models.TransactionInvoiceItem,
+	replaceItems bool,
 ) error {
 	if invoice == nil {
 		return errors.New("transaction invoice is required")
@@ -115,6 +115,9 @@ func (r *TransactionInvoiceRepositoryImpl) UpdateWithItems(
 			Error
 		if result != nil {
 			return result
+		}
+		if !replaceItems {
+			return nil
 		}
 
 		if err := db.Where("invoice_id = ?", invoice.ID).

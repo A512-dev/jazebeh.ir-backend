@@ -155,7 +155,7 @@ func (f *TransactionInvoiceFlowImpl) Update(
 		if err != nil {
 			return err
 		}
-		return f.invoiceRepo.UpdateWithItems(txCtx, updated, transactionInvoiceItemsForRepository(updated))
+		return f.invoiceRepo.UpdateWithItems(txCtx, updated, transactionInvoiceItemsForRepository(updated), req.Items.Set)
 	})
 	if err != nil {
 		return nil, NewBusinessError("TRANSACTION_INVOICE_UPDATE_FAILED", "Failed to update transaction invoice", err)
