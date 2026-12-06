@@ -174,7 +174,6 @@ definitions:
         maxLength: 1000
         type: string
       amount_with_tax:
-        maximum: 2200000000
         minimum: 1000
         type: integer
       customer_id:
@@ -876,7 +875,6 @@ definitions:
   dto.AdminPreviewWalletChargeImpactRequest:
     properties:
       amount_with_tax:
-        maximum: 2200000000
         minimum: 1000
         type: integer
       customer_id:
@@ -1870,7 +1868,6 @@ definitions:
     properties:
       amount:
         description: Amount including tax in tomans
-        maximum: 2200000000
         minimum: 1000
         type: integer
       lang:
@@ -2229,6 +2226,60 @@ definitions:
         type: string
       uuid:
         type: string
+    type: object
+  dto.CreateTransactionInvoiceRequest:
+    properties:
+      account_holder:
+        type: string
+      account_number:
+        type: string
+      bank_name:
+        type: string
+      buyer_address:
+        type: string
+      buyer_name:
+        type: string
+      buyer_national_id:
+        type: string
+      buyer_phone:
+        type: string
+      buyer_postal_code:
+        type: string
+      charges:
+        type: integer
+      iban:
+        type: string
+      invoice_date:
+        type: string
+      items:
+        description: Items contain service_code, description, unit, quantity (decimal
+          string), unit_price, discount_amount, and line_total. Amounts are whole
+          tomans.
+        items:
+          type: object
+        type: array
+      payable_total:
+        type: integer
+      seller_address:
+        type: string
+      seller_name:
+        type: string
+      seller_national_id:
+        type: string
+      seller_postal_code:
+        type: string
+      seller_registration_number:
+        type: string
+      seller_website:
+        type: string
+      service_subtotal:
+        type: integer
+      tax:
+        type: integer
+      transaction_uuid:
+        type: string
+    required:
+    - transaction_uuid
     type: object
   dto.CustomerTokenResponse:
     properties:
@@ -3162,6 +3213,8 @@ definitions:
         type: integer
       fit_level:
         type: string
+      overall_action_count:
+        type: integer
       overall_avg_atr:
         type: number
       overall_avg_ctr:
@@ -3169,6 +3222,8 @@ definitions:
           OverallAvgCTR is Bundle-scoped across attributable Test and Execution
           Campaigns and remains null when no attributed audience has been delivered.
         type: number
+      overall_eligible_delivered_count:
+        type: integer
       relation_type:
         type: string
       selected:
@@ -3188,8 +3243,12 @@ definitions:
         type: string
       tag_id:
         type: integer
+      test_action_count:
+        type: integer
       test_campaign_ctr:
         type: number
+      test_eligible_delivered_count:
+        type: integer
       test_phase_avg_atr:
         description: ATR values use the same Bundle scope as CTR.
         type: number
@@ -3198,6 +3257,13 @@ definitions:
           TestPhaseAvgCTR is the weighted Bundle/tag Test CTR. It is null when the
           materialized denominator is zero or no Test report exists.
         type: number
+      total_overall_click_count:
+        type: integer
+      total_overall_delivered_count:
+        type: integer
+      total_overall_selected_count:
+        description: raw counts
+        type: integer
       total_test_click_count:
         type: integer
       total_test_delivered_count:
@@ -3286,7 +3352,6 @@ definitions:
   dto.SubmitDepositReceiptRequest:
     properties:
       amount:
-        maximum: 2200000000
         minimum: 1000
         type: integer
       content_type:
@@ -3464,6 +3529,84 @@ definitions:
         allOf:
         - $ref: '#/definitions/dto.TransactionHistoryPaginationInfo'
         description: Pagination information
+    type: object
+  dto.TransactionInvoiceItemResponse:
+    properties:
+      description:
+        type: string
+      discount_amount:
+        type: integer
+      id:
+        type: integer
+      line_total:
+        type: integer
+      position:
+        type: integer
+      quantity:
+        type: string
+      service_code:
+        type: string
+      unit:
+        type: string
+      unit_price:
+        type: integer
+    type: object
+  dto.TransactionInvoiceResponse:
+    properties:
+      account_holder:
+        type: string
+      account_number:
+        type: string
+      bank_name:
+        type: string
+      buyer_address:
+        type: string
+      buyer_name:
+        type: string
+      buyer_national_id:
+        type: string
+      buyer_phone:
+        type: string
+      buyer_postal_code:
+        type: string
+      charges:
+        type: integer
+      created_at:
+        type: string
+      iban:
+        type: string
+      id:
+        type: integer
+      invoice_date:
+        type: string
+      invoice_number:
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/dto.TransactionInvoiceItemResponse'
+        type: array
+      payable_total:
+        type: integer
+      seller_address:
+        type: string
+      seller_name:
+        type: string
+      seller_national_id:
+        type: string
+      seller_postal_code:
+        type: string
+      seller_registration_number:
+        type: string
+      seller_website:
+        type: string
+      service_subtotal:
+        type: integer
+      tax:
+        type: integer
+      transaction_uuid:
+        type: string
+      updated_at:
+        type: string
     type: object
   dto.UnhideCampaignsRequest:
     properties:
@@ -3651,6 +3794,56 @@ definitions:
     - file_base64
     - file_name
     - file_size
+    type: object
+  dto.UpdateTransactionInvoiceRequest:
+    properties:
+      account_holder:
+        type: string
+      account_number:
+        type: string
+      bank_name:
+        type: string
+      buyer_address:
+        type: string
+      buyer_name:
+        type: string
+      buyer_national_id:
+        type: string
+      buyer_phone:
+        type: string
+      buyer_postal_code:
+        type: string
+      charges:
+        type: integer
+      iban:
+        type: string
+      invoice_date:
+        type: string
+      items:
+        description: Items contain service_code, description, unit, quantity (decimal
+          string), unit_price, discount_amount, and line_total. Amounts are whole
+          tomans.
+        items:
+          type: object
+        type: array
+      payable_total:
+        type: integer
+      seller_address:
+        type: string
+      seller_name:
+        type: string
+      seller_national_id:
+        type: string
+      seller_postal_code:
+        type: string
+      seller_registration_number:
+        type: string
+      seller_website:
+        type: string
+      service_subtotal:
+        type: integer
+      tax:
+        type: integer
     type: object
   dto.UploadMultimediaResponse:
     properties:
@@ -4912,6 +5105,142 @@ paths:
           schema:
             $ref: '#/definitions/dto.APIResponse'
       summary: Admin update deposit receipt status
+      tags:
+      - Payments Admin
+  /api/v1/admin/payments/transaction-invoices:
+    post:
+      consumes:
+      - application/json
+      description: Creates an editable invoice for a transaction UUID. Dates use Jalali
+        YYYY-MM-DD; amounts are whole tomans. Line totals are entered manually; omitted
+        tax defaults to 10 percent of subtotal. Explicit totals override calculations.
+        An active or external invoice causes a conflict.
+      parameters:
+      - description: Invoice content
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateTransactionInvoiceRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.TransactionInvoiceResponse'
+              type: object
+        "400":
+          description: Invalid input
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "404":
+          description: Transaction not found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "409":
+          description: Invoice conflict
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: Create transaction invoice
+      tags:
+      - Payments Admin
+  /api/v1/admin/payments/transaction-invoices/{transaction_uuid}:
+    delete:
+      description: Soft-deletes the active invoice, permitting a replacement invoice
+        or external link.
+      parameters:
+      - description: Transaction UUID
+        in: path
+        name: transaction_uuid
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "404":
+          description: Transaction or invoice not found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: Delete transaction invoice
+      tags:
+      - Payments Admin
+    get:
+      description: Returns the active invoice; deleted invoices are hidden. Amounts
+        are in tomans and dates use Jalali YYYY-MM-DD.
+      parameters:
+      - description: Transaction UUID
+        in: path
+        name: transaction_uuid
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.TransactionInvoiceResponse'
+              type: object
+        "404":
+          description: Transaction or invoice not found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: Get transaction invoice
+      tags:
+      - Payments Admin
+    put:
+      consumes:
+      - application/json
+      description: Omitted fields are preserved; null clears a field. An items array
+        replaces existing items in order. Line totals are manually entered; subtotal,
+        default tax and payable recalculate when dependencies change unless explicitly
+        supplied. Invoice number and transaction association are immutable.
+      parameters:
+      - description: Transaction UUID
+        in: path
+        name: transaction_uuid
+        required: true
+        type: string
+      - description: Invoice content
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpdateTransactionInvoiceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.TransactionInvoiceResponse'
+              type: object
+        "400":
+          description: Invalid input or immutable field
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "404":
+          description: Transaction or invoice not found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: Update transaction invoice
       tags:
       - Payments Admin
   /api/v1/admin/payments/transactions:

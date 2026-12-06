@@ -2007,6 +2007,213 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/admin/payments/transaction-invoices": {
+            "post": {
+                "description": "Creates an editable invoice for a transaction UUID. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. Line totals are entered manually; omitted tax defaults to 10 percent of subtotal. Explicit totals override calculations. An active or external invoice causes a conflict.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Payments Admin"
+                ],
+                "summary": "Create transaction invoice",
+                "parameters": [
+                    {
+                        "description": "Invoice content",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.CreateTransactionInvoiceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.TransactionInvoiceResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid input",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Transaction not found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Invoice conflict",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/payments/transaction-invoices/{transaction_uuid}": {
+            "get": {
+                "description": "Returns the active invoice; deleted invoices are hidden. Amounts are in tomans and dates use Jalali YYYY-MM-DD.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Payments Admin"
+                ],
+                "summary": "Get transaction invoice",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Transaction UUID",
+                        "name": "transaction_uuid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.TransactionInvoiceResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "404": {
+                        "description": "Transaction or invoice not found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Omitted fields are preserved; null clears a field. An items array replaces existing items in order. Line totals are manually entered; subtotal, default tax and payable recalculate when dependencies change unless explicitly supplied. Invoice number and transaction association are immutable.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Payments Admin"
+                ],
+                "summary": "Update transaction invoice",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Transaction UUID",
+                        "name": "transaction_uuid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Invoice content",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.UpdateTransactionInvoiceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.TransactionInvoiceResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid input or immutable field",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Transaction or invoice not found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Soft-deletes the active invoice, permitting a replacement invoice or external link.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Payments Admin"
+                ],
+                "summary": "Delete transaction invoice",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Transaction UUID",
+                        "name": "transaction_uuid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Transaction or invoice not found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/payments/transactions": {
             "get": {
                 "description": "Lists filtered transactions where source=payment_callback_increase_customer_free_plus_credit and",
@@ -9293,7 +9500,6 @@ const docTemplate = `{
                 },
                 "amount_with_tax": {
                     "type": "integer",
-                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "customer_id": {
@@ -10350,7 +10556,6 @@ const docTemplate = `{
             "properties": {
                 "amount_with_tax": {
                     "type": "integer",
-                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "customer_id": {
@@ -11824,7 +12029,6 @@ const docTemplate = `{
                 "amount": {
                     "description": "Amount including tax in tomans",
                     "type": "integer",
-                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "lang": {
@@ -12335,6 +12539,84 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "uuid": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.CreateTransactionInvoiceRequest": {
+            "type": "object",
+            "required": [
+                "transaction_uuid"
+            ],
+            "properties": {
+                "account_holder": {
+                    "type": "string"
+                },
+                "account_number": {
+                    "type": "string"
+                },
+                "bank_name": {
+                    "type": "string"
+                },
+                "buyer_address": {
+                    "type": "string"
+                },
+                "buyer_name": {
+                    "type": "string"
+                },
+                "buyer_national_id": {
+                    "type": "string"
+                },
+                "buyer_phone": {
+                    "type": "string"
+                },
+                "buyer_postal_code": {
+                    "type": "string"
+                },
+                "charges": {
+                    "type": "integer"
+                },
+                "iban": {
+                    "type": "string"
+                },
+                "invoice_date": {
+                    "type": "string"
+                },
+                "items": {
+                    "description": "Items contain service_code, description, unit, quantity (decimal string), unit_price, discount_amount, and line_total. Amounts are whole tomans.",
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "payable_total": {
+                    "type": "integer"
+                },
+                "seller_address": {
+                    "type": "string"
+                },
+                "seller_name": {
+                    "type": "string"
+                },
+                "seller_national_id": {
+                    "type": "string"
+                },
+                "seller_postal_code": {
+                    "type": "string"
+                },
+                "seller_registration_number": {
+                    "type": "string"
+                },
+                "seller_website": {
+                    "type": "string"
+                },
+                "service_subtotal": {
+                    "type": "integer"
+                },
+                "tax": {
+                    "type": "integer"
+                },
+                "transaction_uuid": {
                     "type": "string"
                 }
             }
@@ -13727,12 +14009,18 @@ const docTemplate = `{
                 "fit_level": {
                     "type": "string"
                 },
+                "overall_action_count": {
+                    "type": "integer"
+                },
                 "overall_avg_atr": {
                     "type": "number"
                 },
                 "overall_avg_ctr": {
                     "description": "OverallAvgCTR is Bundle-scoped across attributable Test and Execution\nCampaigns and remains null when no attributed audience has been delivered.",
                     "type": "number"
+                },
+                "overall_eligible_delivered_count": {
+                    "type": "integer"
                 },
                 "relation_type": {
                     "type": "string"
@@ -13758,8 +14046,14 @@ const docTemplate = `{
                 "tag_id": {
                     "type": "integer"
                 },
+                "test_action_count": {
+                    "type": "integer"
+                },
                 "test_campaign_ctr": {
                     "type": "number"
+                },
+                "test_eligible_delivered_count": {
+                    "type": "integer"
                 },
                 "test_phase_avg_atr": {
                     "description": "ATR values use the same Bundle scope as CTR.",
@@ -13768,6 +14062,16 @@ const docTemplate = `{
                 "test_phase_avg_ctr": {
                     "description": "TestPhaseAvgCTR is the weighted Bundle/tag Test CTR. It is null when the\nmaterialized denominator is zero or no Test report exists.",
                     "type": "number"
+                },
+                "total_overall_click_count": {
+                    "type": "integer"
+                },
+                "total_overall_delivered_count": {
+                    "type": "integer"
+                },
+                "total_overall_selected_count": {
+                    "description": "raw counts",
+                    "type": "integer"
                 },
                 "total_test_click_count": {
                     "type": "integer"
@@ -13905,7 +14209,6 @@ const docTemplate = `{
             "properties": {
                 "amount": {
                     "type": "integer",
-                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "content_type": {
@@ -14148,6 +14451,124 @@ const docTemplate = `{
                             "$ref": "#/definitions/dto.TransactionHistoryPaginationInfo"
                         }
                     ]
+                }
+            }
+        },
+        "dto.TransactionInvoiceItemResponse": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "discount_amount": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "line_total": {
+                    "type": "integer"
+                },
+                "position": {
+                    "type": "integer"
+                },
+                "quantity": {
+                    "type": "string"
+                },
+                "service_code": {
+                    "type": "string"
+                },
+                "unit": {
+                    "type": "string"
+                },
+                "unit_price": {
+                    "type": "integer"
+                }
+            }
+        },
+        "dto.TransactionInvoiceResponse": {
+            "type": "object",
+            "properties": {
+                "account_holder": {
+                    "type": "string"
+                },
+                "account_number": {
+                    "type": "string"
+                },
+                "bank_name": {
+                    "type": "string"
+                },
+                "buyer_address": {
+                    "type": "string"
+                },
+                "buyer_name": {
+                    "type": "string"
+                },
+                "buyer_national_id": {
+                    "type": "string"
+                },
+                "buyer_phone": {
+                    "type": "string"
+                },
+                "buyer_postal_code": {
+                    "type": "string"
+                },
+                "charges": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "iban": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "invoice_date": {
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.TransactionInvoiceItemResponse"
+                    }
+                },
+                "payable_total": {
+                    "type": "integer"
+                },
+                "seller_address": {
+                    "type": "string"
+                },
+                "seller_name": {
+                    "type": "string"
+                },
+                "seller_national_id": {
+                    "type": "string"
+                },
+                "seller_postal_code": {
+                    "type": "string"
+                },
+                "seller_registration_number": {
+                    "type": "string"
+                },
+                "seller_website": {
+                    "type": "string"
+                },
+                "service_subtotal": {
+                    "type": "integer"
+                },
+                "tax": {
+                    "type": "integer"
+                },
+                "transaction_uuid": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
                 }
             }
         },
@@ -14406,6 +14827,78 @@ const docTemplate = `{
                     "type": "integer",
                     "maximum": 5242880,
                     "minimum": 1
+                }
+            }
+        },
+        "dto.UpdateTransactionInvoiceRequest": {
+            "type": "object",
+            "properties": {
+                "account_holder": {
+                    "type": "string"
+                },
+                "account_number": {
+                    "type": "string"
+                },
+                "bank_name": {
+                    "type": "string"
+                },
+                "buyer_address": {
+                    "type": "string"
+                },
+                "buyer_name": {
+                    "type": "string"
+                },
+                "buyer_national_id": {
+                    "type": "string"
+                },
+                "buyer_phone": {
+                    "type": "string"
+                },
+                "buyer_postal_code": {
+                    "type": "string"
+                },
+                "charges": {
+                    "type": "integer"
+                },
+                "iban": {
+                    "type": "string"
+                },
+                "invoice_date": {
+                    "type": "string"
+                },
+                "items": {
+                    "description": "Items contain service_code, description, unit, quantity (decimal string), unit_price, discount_amount, and line_total. Amounts are whole tomans.",
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "payable_total": {
+                    "type": "integer"
+                },
+                "seller_address": {
+                    "type": "string"
+                },
+                "seller_name": {
+                    "type": "string"
+                },
+                "seller_national_id": {
+                    "type": "string"
+                },
+                "seller_postal_code": {
+                    "type": "string"
+                },
+                "seller_registration_number": {
+                    "type": "string"
+                },
+                "seller_website": {
+                    "type": "string"
+                },
+                "service_subtotal": {
+                    "type": "integer"
+                },
+                "tax": {
+                    "type": "integer"
                 }
             }
         },

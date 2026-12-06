@@ -16,3 +16,15 @@ Goal: expose invoice creation, lookup, update, and soft deletion through the exi
 
 - Update requests now reject `invoice_number`, `transaction_id`, and `transaction_uuid`, including explicit nulls and case variants, before invoking the flow.
 - Added handler tests for all three fields. Mutable requests remain accepted.
+
+## Step 3: Input and error responses
+
+- Reject malformed decimal quantity strings and invoice dates that do not use `YYYY-MM-DD` format. Calendar validity is not yet checked.
+- Return HTTP 400 for amount overflow, HTTP 404 for missing transactions or invoices, and HTTP 409 for invoice conflicts. Active invoice reads use the repository's soft-delete scope.
+- Added focused tests for invalid inputs, amount overflow, and missing transactions. PostgreSQL-backed deleted-invoice lookup remains covered by the part 4 lifecycle tests only indirectly.
+
+## Step 4: API documentation
+
+- Documented the four routes, invoice conflicts, Jalali date format, tomans, manual line totals, 10% default tax, overrides, item replacement, and soft deletion in Swagger annotations.
+- Added schema annotations so optional request fields are described as JSON values instead of internal presence-wrapper objects. Swagger 2 represents item entries as generic objects; their field names and units are documented in the items description.
+- Regenerated `docs/docs.go`, `docs/swagger.json`, and `docs/swagger.yaml` with the repository's pinned swag version. Authentication and full API verification remain in the part 5 checks.

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -682,11 +683,15 @@ func (h *PaymentAdminHandler) createRequestContextWithTimeout(
 
 // CreateTransactionInvoice creates an editable invoice for a transaction.
 // @Summary Create transaction invoice
+// @Description Creates an editable invoice for a transaction UUID. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. Line totals are entered manually; omitted tax defaults to 10 percent of subtotal. Explicit totals override calculations. An active or external invoice causes a conflict.
 // @Tags Payments Admin
 // @Accept json
 // @Produce json
 // @Param request body dto.CreateTransactionInvoiceRequest true "Invoice content"
-// @Success 201 {object} dto.APIResponse
+// @Success 201 {object} dto.APIResponse{data=dto.TransactionInvoiceResponse}
+// @Failure 400 {object} dto.APIResponse "Invalid input"
+// @Failure 404 {object} dto.APIResponse "Transaction not found"
+// @Failure 409 {object} dto.APIResponse "Invoice conflict"
 // @Router /api/v1/admin/payments/transaction-invoices [post]
 func (h *PaymentAdminHandler) CreateTransactionInvoice(c fiber.Ctx) error {
 	var req dto.CreateTransactionInvoiceRequest
@@ -696,6 +701,9 @@ func (h *PaymentAdminHandler) CreateTransactionInvoice(c fiber.Ctx) error {
 	req.TransactionUUID = strings.TrimSpace(req.TransactionUUID)
 	if _, err := uuid.Parse(req.TransactionUUID); err != nil {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "transaction_uuid is invalid", "TRANSACTION_UUID_INVALID", nil)
+	}
+	if err := validateTransactionInvoiceContent(&req.TransactionInvoiceContentRequest); err != nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, err.Error(), "TRANSACTION_INVOICE_INVALID", nil)
 	}
 	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/admin/payments/transaction-invoices", 30*time.Second)
 	defer cancel()
@@ -708,10 +716,12 @@ func (h *PaymentAdminHandler) CreateTransactionInvoice(c fiber.Ctx) error {
 
 // GetTransactionInvoice returns the active invoice for a transaction.
 // @Summary Get transaction invoice
+// @Description Returns the active invoice; deleted invoices are hidden. Amounts are in tomans and dates use Jalali YYYY-MM-DD.
 // @Tags Payments Admin
 // @Produce json
 // @Param transaction_uuid path string true "Transaction UUID"
-// @Success 200 {object} dto.APIResponse
+// @Success 200 {object} dto.APIResponse{data=dto.TransactionInvoiceResponse}
+// @Failure 404 {object} dto.APIResponse "Transaction or invoice not found"
 // @Router /api/v1/admin/payments/transaction-invoices/{transaction_uuid} [get]
 func (h *PaymentAdminHandler) GetTransactionInvoice(c fiber.Ctx) error {
 	transactionUUID := strings.TrimSpace(c.Params("transaction_uuid"))
@@ -729,12 +739,15 @@ func (h *PaymentAdminHandler) GetTransactionInvoice(c fiber.Ctx) error {
 
 // UpdateTransactionInvoice updates the active invoice content.
 // @Summary Update transaction invoice
+// @Description Omitted fields are preserved; null clears a field. An items array replaces existing items in order. Line totals are manually entered; subtotal, default tax and payable recalculate when dependencies change unless explicitly supplied. Invoice number and transaction association are immutable.
 // @Tags Payments Admin
 // @Accept json
 // @Produce json
 // @Param transaction_uuid path string true "Transaction UUID"
 // @Param request body dto.UpdateTransactionInvoiceRequest true "Invoice content"
-// @Success 200 {object} dto.APIResponse
+// @Success 200 {object} dto.APIResponse{data=dto.TransactionInvoiceResponse}
+// @Failure 400 {object} dto.APIResponse "Invalid input or immutable field"
+// @Failure 404 {object} dto.APIResponse "Transaction or invoice not found"
 // @Router /api/v1/admin/payments/transaction-invoices/{transaction_uuid} [put]
 func (h *PaymentAdminHandler) UpdateTransactionInvoice(c fiber.Ctx) error {
 	transactionUUID := strings.TrimSpace(c.Params("transaction_uuid"))
@@ -754,6 +767,9 @@ func (h *PaymentAdminHandler) UpdateTransactionInvoice(c fiber.Ctx) error {
 	if err := c.Bind().JSON(&req); err != nil {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid request body", "INVALID_REQUEST", err.Error())
 	}
+	if err := validateTransactionInvoiceContent(&req.TransactionInvoiceContentRequest); err != nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, err.Error(), "TRANSACTION_INVOICE_INVALID", nil)
+	}
 	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/admin/payments/transaction-invoices/:transaction_uuid", 30*time.Second)
 	defer cancel()
 	invoice, err := h.transactionInvoiceFlow.Update(ctx, transactionUUID, &req)
@@ -765,10 +781,12 @@ func (h *PaymentAdminHandler) UpdateTransactionInvoice(c fiber.Ctx) error {
 
 // DeleteTransactionInvoice soft-deletes the active invoice.
 // @Summary Delete transaction invoice
+// @Description Soft-deletes the active invoice, permitting a replacement invoice or external link.
 // @Tags Payments Admin
 // @Produce json
 // @Param transaction_uuid path string true "Transaction UUID"
 // @Success 200 {object} dto.APIResponse
+// @Failure 404 {object} dto.APIResponse "Transaction or invoice not found"
 // @Router /api/v1/admin/payments/transaction-invoices/{transaction_uuid} [delete]
 func (h *PaymentAdminHandler) DeleteTransactionInvoice(c fiber.Ctx) error {
 	transactionUUID := strings.TrimSpace(c.Params("transaction_uuid"))
@@ -791,8 +809,27 @@ func (h *PaymentAdminHandler) transactionInvoiceError(c fiber.Ctx, err error) er
 		return h.ErrorResponse(c, fiber.StatusNotFound, "Transaction invoice not found", "TRANSACTION_INVOICE_NOT_FOUND", nil)
 	case errors.Is(err, businessflow.ErrTransactionInvoiceAlreadyExists), errors.Is(err, businessflow.ErrTransactionExternalInvoiceExists):
 		return h.ErrorResponse(c, fiber.StatusConflict, "Transaction already has an invoice", "TRANSACTION_INVOICE_CONFLICT", nil)
+	case errors.Is(err, businessflow.ErrTransactionInvoiceAmountOverflow):
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invoice amount is out of range", "TRANSACTION_INVOICE_INVALID", nil)
 	default:
 		log.Println("Transaction invoice operation failed", err)
 		return h.ErrorResponse(c, fiber.StatusInternalServerError, "Transaction invoice operation failed", "TRANSACTION_INVOICE_FAILED", nil)
 	}
+}
+
+var transactionInvoiceDecimal = regexp.MustCompile(`^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$`)
+var transactionInvoiceDate = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+
+func validateTransactionInvoiceContent(content *dto.TransactionInvoiceContentRequest) error {
+	if content.InvoiceDate.Value != nil && !transactionInvoiceDate.MatchString(*content.InvoiceDate.Value) {
+		return errors.New("invoice_date must use YYYY-MM-DD format")
+	}
+	if content.Items.Value != nil {
+		for _, item := range *content.Items.Value {
+			if item.Quantity.Value != nil && !transactionInvoiceDecimal.MatchString(*item.Quantity.Value) {
+				return errors.New("item quantity must be a decimal string")
+			}
+		}
+	}
+	return nil
 }

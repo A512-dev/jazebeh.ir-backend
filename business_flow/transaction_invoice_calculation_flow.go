@@ -26,7 +26,7 @@ func buildTransactionInvoice(
 		return nil, ErrCustomerNotFound
 	}
 	if transaction.Amount > math.MaxInt64 {
-		return nil, errors.New("transaction amount overflows int64")
+		return nil, ErrTransactionInvoiceAmountOverflow
 	}
 
 	invoice := &models.TransactionInvoice{TransactionID: transaction.ID}
@@ -211,7 +211,7 @@ func addAmounts(values ...int64) (int64, error) {
 	var result int64
 	for _, value := range values {
 		if (value > 0 && result > math.MaxInt64-value) || (value < 0 && result < math.MinInt64-value) {
-			return 0, errors.New("invoice amount overflows int64")
+			return 0, ErrTransactionInvoiceAmountOverflow
 		}
 		result += value
 	}

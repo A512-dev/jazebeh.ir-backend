@@ -33,32 +33,33 @@ func (o *Optional[T]) UnmarshalJSON(data []byte) error {
 // Optional fields preserve omitted versus explicit values for both create and
 // update requests.
 type TransactionInvoiceContentRequest struct {
-	InvoiceDate Optional[string] `json:"invoice_date,omitempty"`
+	InvoiceDate Optional[string] `json:"invoice_date,omitempty" swaggertype:"string"`
 
-	SellerName               Optional[string] `json:"seller_name,omitempty"`
-	SellerNationalID         Optional[string] `json:"seller_national_id,omitempty"`
-	SellerRegistrationNumber Optional[string] `json:"seller_registration_number,omitempty"`
-	SellerPostalCode         Optional[string] `json:"seller_postal_code,omitempty"`
-	SellerWebsite            Optional[string] `json:"seller_website,omitempty"`
-	SellerAddress            Optional[string] `json:"seller_address,omitempty"`
+	SellerName               Optional[string] `json:"seller_name,omitempty" swaggertype:"string"`
+	SellerNationalID         Optional[string] `json:"seller_national_id,omitempty" swaggertype:"string"`
+	SellerRegistrationNumber Optional[string] `json:"seller_registration_number,omitempty" swaggertype:"string"`
+	SellerPostalCode         Optional[string] `json:"seller_postal_code,omitempty" swaggertype:"string"`
+	SellerWebsite            Optional[string] `json:"seller_website,omitempty" swaggertype:"string"`
+	SellerAddress            Optional[string] `json:"seller_address,omitempty" swaggertype:"string"`
 
-	BuyerName       Optional[string] `json:"buyer_name,omitempty"`
-	BuyerNationalID Optional[string] `json:"buyer_national_id,omitempty"`
-	BuyerPhone      Optional[string] `json:"buyer_phone,omitempty"`
-	BuyerPostalCode Optional[string] `json:"buyer_postal_code,omitempty"`
-	BuyerAddress    Optional[string] `json:"buyer_address,omitempty"`
+	BuyerName       Optional[string] `json:"buyer_name,omitempty" swaggertype:"string"`
+	BuyerNationalID Optional[string] `json:"buyer_national_id,omitempty" swaggertype:"string"`
+	BuyerPhone      Optional[string] `json:"buyer_phone,omitempty" swaggertype:"string"`
+	BuyerPostalCode Optional[string] `json:"buyer_postal_code,omitempty" swaggertype:"string"`
+	BuyerAddress    Optional[string] `json:"buyer_address,omitempty" swaggertype:"string"`
 
-	BankName      Optional[string] `json:"bank_name,omitempty"`
-	IBAN          Optional[string] `json:"iban,omitempty"`
-	AccountNumber Optional[string] `json:"account_number,omitempty"`
-	AccountHolder Optional[string] `json:"account_holder,omitempty"`
+	BankName      Optional[string] `json:"bank_name,omitempty" swaggertype:"string"`
+	IBAN          Optional[string] `json:"iban,omitempty" swaggertype:"string"`
+	AccountNumber Optional[string] `json:"account_number,omitempty" swaggertype:"string"`
+	AccountHolder Optional[string] `json:"account_holder,omitempty" swaggertype:"string"`
 
-	ServiceSubtotal Optional[int64] `json:"service_subtotal,omitempty"`
-	Tax             Optional[int64] `json:"tax,omitempty"`
-	Charges         Optional[int64] `json:"charges,omitempty"`
-	PayableTotal    Optional[int64] `json:"payable_total,omitempty"`
+	ServiceSubtotal Optional[int64] `json:"service_subtotal,omitempty" swaggertype:"integer"`
+	Tax             Optional[int64] `json:"tax,omitempty" swaggertype:"integer"`
+	Charges         Optional[int64] `json:"charges,omitempty" swaggertype:"integer"`
+	PayableTotal    Optional[int64] `json:"payable_total,omitempty" swaggertype:"integer"`
 
-	Items Optional[[]TransactionInvoiceItemRequest] `json:"items,omitempty"`
+	// Items contain service_code, description, unit, quantity (decimal string), unit_price, discount_amount, and line_total. Amounts are whole tomans.
+	Items Optional[[]TransactionInvoiceItemRequest] `json:"items,omitempty" swaggertype:"array,object"`
 }
 
 // CreateTransactionInvoiceRequest creates an invoice for a transaction UUID.
@@ -76,13 +77,13 @@ type UpdateTransactionInvoiceRequest struct {
 // TransactionInvoiceItemRequest is a mutable line-item payload. Position and
 // ID are intentionally absent; the server derives position from array order.
 type TransactionInvoiceItemRequest struct {
-	ServiceCode    Optional[string] `json:"service_code,omitempty"`
-	Description    Optional[string] `json:"description,omitempty"`
-	Unit           Optional[string] `json:"unit,omitempty"`
-	Quantity       Optional[string] `json:"quantity,omitempty"`
-	UnitPrice      Optional[int64]  `json:"unit_price,omitempty"`
-	DiscountAmount Optional[int64]  `json:"discount_amount,omitempty"`
-	LineTotal      Optional[int64]  `json:"line_total,omitempty"`
+	ServiceCode    Optional[string] `json:"service_code,omitempty" swaggertype:"string"`
+	Description    Optional[string] `json:"description,omitempty" swaggertype:"string"`
+	Unit           Optional[string] `json:"unit,omitempty" swaggertype:"string"`
+	Quantity       Optional[string] `json:"quantity,omitempty" swaggertype:"string"`
+	UnitPrice      Optional[int64]  `json:"unit_price,omitempty" swaggertype:"integer"`
+	DiscountAmount Optional[int64]  `json:"discount_amount,omitempty" swaggertype:"integer"`
+	LineTotal      Optional[int64]  `json:"line_total,omitempty" swaggertype:"integer"`
 }
 
 // TransactionInvoiceResponse is the API-facing invoice representation. It

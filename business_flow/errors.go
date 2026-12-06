@@ -146,6 +146,7 @@ var (
 	ErrTransactionInvoiceNotFound       = errors.New("transaction invoice not found")
 	ErrTransactionInvoiceAlreadyExists  = errors.New("active transaction invoice already exists")
 	ErrTransactionExternalInvoiceExists = errors.New("transaction already has an external invoice")
+	ErrTransactionInvoiceAmountOverflow = errors.New("invoice amount overflows int64")
 
 	// Balance snapshot errors
 	ErrBalanceSnapshotNotFound = errors.New("balance snapshot not found")
