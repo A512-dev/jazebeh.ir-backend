@@ -32,5 +32,6 @@ Goal: expose invoice creation, lookup, update, and soft deletion through the exi
 ## Part 5 checks
 
 - Added authorization middleware coverage for unauthenticated, finance, and support requests to the invoice route; added handler coverage for CRUD, validation, immutable fields, missing records, and conflicts.
-- These tests exercise the middleware and handlers in isolated Fiber apps with test doubles. They do not prove complete router authentication or database-backed HTTP CRUD; those checks remain outstanding.
+- Authentication coverage now exercises the admin authentication, admin identity, and authorization middleware chain in an isolated Fiber app with token and admin test doubles. It does not instantiate the full application router.
+- A PostgreSQL-backed handler lifecycle test was removed at the user's request. Handler tests use a mocked flow; database-backed conflict and lifecycle checks remain in the business-flow integration tests.
 - Seller and buyer economic-number fields remain absent by the existing schema decision recorded in part 3. Date validation checks format rather than Jalali calendar validity.

@@ -74,6 +74,19 @@ type UpdateTransactionInvoiceRequest struct {
 	TransactionInvoiceContentRequest
 }
 
+// TransactionInvoiceCreateSwagger documents the JSON request shape for Swagger.
+type TransactionInvoiceCreateSwagger struct {
+	TransactionUUID string `json:"transaction_uuid" validate:"required,uuid"`
+	TransactionInvoiceContentRequest
+	Items []TransactionInvoiceItemRequest `json:"items,omitempty"`
+}
+
+// TransactionInvoiceUpdateSwagger documents the JSON update shape for Swagger.
+type TransactionInvoiceUpdateSwagger struct {
+	TransactionInvoiceContentRequest
+	Items []TransactionInvoiceItemRequest `json:"items,omitempty"`
+}
+
 // TransactionInvoiceItemRequest is a mutable line-item payload. Position and
 // ID are intentionally absent; the server derives position from array order.
 type TransactionInvoiceItemRequest struct {

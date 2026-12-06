@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/middleware"
+	"github.com/amirphl/Yamata-no-Orochi/app/services"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	"github.com/gofiber/fiber/v3"
@@ -33,14 +34,15 @@ func TestTransactionInvoiceAuthorization(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			app := fiber.New()
 			auth := middleware.NewAuthorizationMiddleware(invoiceAuthorizationAdminRepo{admin: &models.Admin{Roles: []string{tc.role}}})
-			app.Use(func(c fiber.Ctx) error {
-				if tc.authenticated {
-					c.Locals("admin_id", uint(1))
-				}
-				return c.Next()
-			})
-			app.Get("/api/v1/admin/payments/transaction-invoices/:transaction_uuid", auth.AdminAuthorize(), func(c fiber.Ctx) error { return c.SendStatus(200) })
-			response, err := app.Test(httptest.NewRequest("GET", "/api/v1/admin/payments/transaction-invoices/00000000-0000-0000-0000-000000000001", nil))
+			tokens := &stubTokenService{validateAdminFn: func(string) (*services.AdminTokenClaims, error) {
+				return &services.AdminTokenClaims{AdminID: 1, TokenType: "access"}, nil
+			}}
+			app.Get("/api/v1/admin/payments/transaction-invoices/:transaction_uuid", middleware.NewAuthMiddleware(tokens).AdminAuthenticate(), middleware.RequireAdminAuth, auth.AdminAuthorize(), func(c fiber.Ctx) error { return c.SendStatus(200) })
+			request := httptest.NewRequest("GET", "/api/v1/admin/payments/transaction-invoices/00000000-0000-0000-0000-000000000001", nil)
+			if tc.authenticated {
+				request.Header.Set("Authorization", "Bearer test-token")
+			}
+			response, err := app.Test(request)
 			if err != nil {
 				t.Fatal(err)
 			}

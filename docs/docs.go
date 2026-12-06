@@ -2027,7 +2027,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.CreateTransactionInvoiceRequest"
+                            "$ref": "#/definitions/dto.TransactionInvoiceCreateSwagger"
                         }
                     }
                 ],
@@ -2143,7 +2143,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/dto.UpdateTransactionInvoiceRequest"
+                            "$ref": "#/definitions/dto.TransactionInvoiceUpdateSwagger"
                         }
                     }
                 ],
@@ -12543,84 +12543,6 @@ const docTemplate = `{
                 }
             }
         },
-        "dto.CreateTransactionInvoiceRequest": {
-            "type": "object",
-            "required": [
-                "transaction_uuid"
-            ],
-            "properties": {
-                "account_holder": {
-                    "type": "string"
-                },
-                "account_number": {
-                    "type": "string"
-                },
-                "bank_name": {
-                    "type": "string"
-                },
-                "buyer_address": {
-                    "type": "string"
-                },
-                "buyer_name": {
-                    "type": "string"
-                },
-                "buyer_national_id": {
-                    "type": "string"
-                },
-                "buyer_phone": {
-                    "type": "string"
-                },
-                "buyer_postal_code": {
-                    "type": "string"
-                },
-                "charges": {
-                    "type": "integer"
-                },
-                "iban": {
-                    "type": "string"
-                },
-                "invoice_date": {
-                    "type": "string"
-                },
-                "items": {
-                    "description": "Items contain service_code, description, unit, quantity (decimal string), unit_price, discount_amount, and line_total. Amounts are whole tomans.",
-                    "type": "array",
-                    "items": {
-                        "type": "object"
-                    }
-                },
-                "payable_total": {
-                    "type": "integer"
-                },
-                "seller_address": {
-                    "type": "string"
-                },
-                "seller_name": {
-                    "type": "string"
-                },
-                "seller_national_id": {
-                    "type": "string"
-                },
-                "seller_postal_code": {
-                    "type": "string"
-                },
-                "seller_registration_number": {
-                    "type": "string"
-                },
-                "seller_website": {
-                    "type": "string"
-                },
-                "service_subtotal": {
-                    "type": "integer"
-                },
-                "tax": {
-                    "type": "integer"
-                },
-                "transaction_uuid": {
-                    "type": "string"
-                }
-            }
-        },
         "dto.CustomerTokenResponse": {
             "type": "object",
             "properties": {
@@ -14454,6 +14376,109 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.TransactionInvoiceCreateSwagger": {
+            "type": "object",
+            "required": [
+                "transaction_uuid"
+            ],
+            "properties": {
+                "account_holder": {
+                    "type": "string"
+                },
+                "account_number": {
+                    "type": "string"
+                },
+                "bank_name": {
+                    "type": "string"
+                },
+                "buyer_address": {
+                    "type": "string"
+                },
+                "buyer_name": {
+                    "type": "string"
+                },
+                "buyer_national_id": {
+                    "type": "string"
+                },
+                "buyer_phone": {
+                    "type": "string"
+                },
+                "buyer_postal_code": {
+                    "type": "string"
+                },
+                "charges": {
+                    "type": "integer"
+                },
+                "iban": {
+                    "type": "string"
+                },
+                "invoice_date": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.TransactionInvoiceItemRequest"
+                    }
+                },
+                "payable_total": {
+                    "type": "integer"
+                },
+                "seller_address": {
+                    "type": "string"
+                },
+                "seller_name": {
+                    "type": "string"
+                },
+                "seller_national_id": {
+                    "type": "string"
+                },
+                "seller_postal_code": {
+                    "type": "string"
+                },
+                "seller_registration_number": {
+                    "type": "string"
+                },
+                "seller_website": {
+                    "type": "string"
+                },
+                "service_subtotal": {
+                    "type": "integer"
+                },
+                "tax": {
+                    "type": "integer"
+                },
+                "transaction_uuid": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.TransactionInvoiceItemRequest": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "discount_amount": {
+                    "type": "integer"
+                },
+                "line_total": {
+                    "type": "integer"
+                },
+                "quantity": {
+                    "type": "string"
+                },
+                "service_code": {
+                    "type": "string"
+                },
+                "unit": {
+                    "type": "string"
+                },
+                "unit_price": {
+                    "type": "integer"
+                }
+            }
+        },
         "dto.TransactionInvoiceItemResponse": {
             "type": "object",
             "properties": {
@@ -14569,6 +14594,77 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "dto.TransactionInvoiceUpdateSwagger": {
+            "type": "object",
+            "properties": {
+                "account_holder": {
+                    "type": "string"
+                },
+                "account_number": {
+                    "type": "string"
+                },
+                "bank_name": {
+                    "type": "string"
+                },
+                "buyer_address": {
+                    "type": "string"
+                },
+                "buyer_name": {
+                    "type": "string"
+                },
+                "buyer_national_id": {
+                    "type": "string"
+                },
+                "buyer_phone": {
+                    "type": "string"
+                },
+                "buyer_postal_code": {
+                    "type": "string"
+                },
+                "charges": {
+                    "type": "integer"
+                },
+                "iban": {
+                    "type": "string"
+                },
+                "invoice_date": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.TransactionInvoiceItemRequest"
+                    }
+                },
+                "payable_total": {
+                    "type": "integer"
+                },
+                "seller_address": {
+                    "type": "string"
+                },
+                "seller_name": {
+                    "type": "string"
+                },
+                "seller_national_id": {
+                    "type": "string"
+                },
+                "seller_postal_code": {
+                    "type": "string"
+                },
+                "seller_registration_number": {
+                    "type": "string"
+                },
+                "seller_website": {
+                    "type": "string"
+                },
+                "service_subtotal": {
+                    "type": "integer"
+                },
+                "tax": {
+                    "type": "integer"
                 }
             }
         },
@@ -14827,78 +14923,6 @@ const docTemplate = `{
                     "type": "integer",
                     "maximum": 5242880,
                     "minimum": 1
-                }
-            }
-        },
-        "dto.UpdateTransactionInvoiceRequest": {
-            "type": "object",
-            "properties": {
-                "account_holder": {
-                    "type": "string"
-                },
-                "account_number": {
-                    "type": "string"
-                },
-                "bank_name": {
-                    "type": "string"
-                },
-                "buyer_address": {
-                    "type": "string"
-                },
-                "buyer_name": {
-                    "type": "string"
-                },
-                "buyer_national_id": {
-                    "type": "string"
-                },
-                "buyer_phone": {
-                    "type": "string"
-                },
-                "buyer_postal_code": {
-                    "type": "string"
-                },
-                "charges": {
-                    "type": "integer"
-                },
-                "iban": {
-                    "type": "string"
-                },
-                "invoice_date": {
-                    "type": "string"
-                },
-                "items": {
-                    "description": "Items contain service_code, description, unit, quantity (decimal string), unit_price, discount_amount, and line_total. Amounts are whole tomans.",
-                    "type": "array",
-                    "items": {
-                        "type": "object"
-                    }
-                },
-                "payable_total": {
-                    "type": "integer"
-                },
-                "seller_address": {
-                    "type": "string"
-                },
-                "seller_name": {
-                    "type": "string"
-                },
-                "seller_national_id": {
-                    "type": "string"
-                },
-                "seller_postal_code": {
-                    "type": "string"
-                },
-                "seller_registration_number": {
-                    "type": "string"
-                },
-                "seller_website": {
-                    "type": "string"
-                },
-                "service_subtotal": {
-                    "type": "integer"
-                },
-                "tax": {
-                    "type": "integer"
                 }
             }
         },

@@ -687,7 +687,7 @@ func (h *PaymentAdminHandler) createRequestContextWithTimeout(
 // @Tags Payments Admin
 // @Accept json
 // @Produce json
-// @Param request body dto.CreateTransactionInvoiceRequest true "Invoice content"
+// @Param request body dto.TransactionInvoiceCreateSwagger true "Invoice content"
 // @Success 201 {object} dto.APIResponse{data=dto.TransactionInvoiceResponse}
 // @Failure 400 {object} dto.APIResponse "Invalid input"
 // @Failure 404 {object} dto.APIResponse "Transaction not found"
@@ -744,7 +744,7 @@ func (h *PaymentAdminHandler) GetTransactionInvoice(c fiber.Ctx) error {
 // @Accept json
 // @Produce json
 // @Param transaction_uuid path string true "Transaction UUID"
-// @Param request body dto.UpdateTransactionInvoiceRequest true "Invoice content"
+// @Param request body dto.TransactionInvoiceUpdateSwagger true "Invoice content"
 // @Success 200 {object} dto.APIResponse{data=dto.TransactionInvoiceResponse}
 // @Failure 400 {object} dto.APIResponse "Invalid input or immutable field"
 // @Failure 404 {object} dto.APIResponse "Transaction or invoice not found"
