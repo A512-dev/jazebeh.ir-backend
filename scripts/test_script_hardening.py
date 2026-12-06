@@ -259,6 +259,157 @@ class UtilityConsistencyTests(unittest.TestCase):
         self.assertNotIn("989121234567", key)
 
 
+class DeploymentLogCaptureTests(unittest.TestCase):
+    @staticmethod
+    def _fake_commands(directory: Path):
+        docker = directory / "docker"
+        docker.write_text(
+            """#!/usr/bin/env bash
+set -eu
+case "${1:-}" in
+  info) exit 0 ;;
+  logs)
+    if [ "${FAKE_DOCKER_FAIL_LOGS:-}" = "${2:-}" ]; then exit 1; fi
+    case "${2:-}" in
+      yamata-campaign-scheduler-beta)
+        printf '%s\\n' \\
+          'scheduler ERROR keep' \\
+          'scheduler CoNtExT keep' \\
+          'scheduler WARN 003cunavailable' \\
+          'scheduler WARN context deadline exceeded; persist failed status-job retry state: context deadline exceeded' \\
+          'scheduler INFO ignore'
+        ;;
+      yamata-app-beta)
+        printf '%s\\n' \\
+          'app ERROR keep' \\
+          'app WARNING keep' \\
+          'app WARN 003cunavailable' \\
+          'app ERROR no src_layer_all_stats row matches active tag' \\
+          'app WARN at least one tag must be selected for Smart Targeting' \\
+          'app ERROR PayamSMS response for campaign test send' \\
+          'app ERROR Candoo response for campaign test send' \\
+          'app WARN click rate scheduler: scanned 5000 id positions through' \\
+          'app INFO ignore'
+        ;;
+      *) exit 1 ;;
+    esac
+    ;;
+  inspect)
+    case "${4:-}" in
+      yamata-campaign-scheduler-beta)
+        printf 'scheduler-id|yamata-no-orochi|2026-12-07T08:00:00Z|running|healthy\\n'
+        ;;
+      yamata-app-beta)
+        printf 'app-id|yamata-no-orochi|2026-12-07T07:59:00Z|running|healthy\\n'
+        ;;
+      *) exit 1 ;;
+    esac
+    ;;
+  *) exit 1 ;;
+esac
+""",
+            encoding="utf-8",
+        )
+        docker.chmod(0o755)
+
+        date = directory / "date"
+        date.write_text(
+            """#!/usr/bin/env bash
+set -eu
+case "${1:-}" in
+  '+%Y-%m-%d_%H-%M-%S%z') printf '2026-12-07_12-34-56+0330\\n' ;;
+  '+%Y-%m-%dT%H:%M:%S%z') printf '2026-12-07T12:34:56+0330\\n' ;;
+  *) exit 1 ;;
+esac
+""",
+            encoding="utf-8",
+        )
+        date.chmod(0o755)
+
+    def test_capture_filters_logs_and_keeps_every_run(self):
+        helper = Path(__file__).with_name("capture-production-beta-container-logs.sh")
+        timestamp = "2026-12-07_12-34-56+0330"
+        with tempfile.TemporaryDirectory() as directory:
+            directory_path = Path(directory)
+            self._fake_commands(directory_path)
+            log_root = directory_path / "logs"
+            env = {
+                **os.environ,
+                "PATH": f"{directory_path}:{os.environ['PATH']}",
+                "YAMATA_DEPLOYMENT_LOG_ROOT": str(log_root),
+            }
+            first = subprocess.run(
+                [str(helper)], check=True, capture_output=True, text=True, env=env
+            )
+            second = subprocess.run(
+                [str(helper)], check=True, capture_output=True, text=True, env=env
+            )
+            deployment_dirs = sorted(log_root.iterdir())
+
+            self.assertEqual(len(deployment_dirs), 2)
+            self.assertNotEqual(first.stdout, second.stdout)
+            for deployment_dir in deployment_dirs:
+                self.assertTrue(deployment_dir.name.startswith(f"{timestamp}_"))
+                scheduler_log = deployment_dir / (
+                    f"{timestamp}_yamata-campaign-scheduler-beta.log"
+                )
+                app_log = deployment_dir / f"{timestamp}_yamata-app-beta.log"
+                metadata = deployment_dir / f"{timestamp}_deployment.txt"
+                self.assertEqual(
+                    scheduler_log.read_text(encoding="utf-8"),
+                    "scheduler ERROR keep\nscheduler CoNtExT keep\n",
+                )
+                self.assertEqual(
+                    app_log.read_text(encoding="utf-8"),
+                    "app ERROR keep\napp WARNING keep\n",
+                )
+                self.assertEqual(app_log.stat().st_mode & 0o777, 0o600)
+                metadata_text = metadata.read_text(encoding="utf-8")
+                self.assertIn("captured_at=2026-12-07T12:34:56+0330", metadata_text)
+                self.assertIn("id=scheduler-id", metadata_text)
+                self.assertIn("id=app-id", metadata_text)
+                self.assertIn("image=yamata-no-orochi", metadata_text)
+                self.assertIn("health=healthy", metadata_text)
+
+        self.assertIn("scheduler ERROR keep", first.stdout)
+        self.assertIn("app ERROR keep", first.stdout)
+        self.assertNotIn("003cunavailable", first.stdout)
+        self.assertNotIn("PayamSMS response", first.stdout)
+
+    def test_capture_failure_is_reported(self):
+        helper = Path(__file__).with_name("capture-production-beta-container-logs.sh")
+        with tempfile.TemporaryDirectory() as directory:
+            directory_path = Path(directory)
+            self._fake_commands(directory_path)
+            result = subprocess.run(
+                [str(helper)],
+                check=False,
+                capture_output=True,
+                text=True,
+                env={
+                    **os.environ,
+                    "PATH": f"{directory_path}:{os.environ['PATH']}",
+                    "YAMATA_DEPLOYMENT_LOG_ROOT": str(directory_path / "logs"),
+                    "FAKE_DOCKER_FAIL_LOGS": "yamata-app-beta",
+                },
+            )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("Saved deployment logs and metadata", result.stdout)
+
+    def test_production_deploy_captures_logs_after_validation(self):
+        deploy = Path(__file__).with_name("deploy-production-beta.sh").read_text(
+            encoding="utf-8"
+        )
+        check = deploy.index('"$SCRIPT_DIR/check-yamata-production.sh"')
+        capture = deploy.index(
+            '"$SCRIPT_DIR/capture-production-beta-container-logs.sh"'
+        )
+        success = deploy.index("deployed successfully")
+        self.assertLess(check, capture)
+        self.assertLess(capture, success)
+
+
 class DeploymentMigrationSafetyTests(unittest.TestCase):
     @staticmethod
     def _paths():
