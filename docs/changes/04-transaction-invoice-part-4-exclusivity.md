@@ -18,4 +18,13 @@ Goal: reject invoice creation when the transaction already has an active invoice
 - Added focused tests for both conflicts, no conflict, a soft-deleted invoice, and invalid metadata.
 - The reverse external-link path is not yet protected; step 3 will address existing writers, and concurrency verification remains outstanding.
 
-Steps 3–5 and the concurrency checks remain for later confirmation.
+## Step 3: External invoice writes
+
+Goal: reject external invoice linking when an active editable invoice exists.
+
+- The admin attachment flow now locks and re-reads the transaction, then checks the invoice repository before writing metadata. Its handler returns HTTP 409 for an active-invoice conflict.
+- The transaction invoice repository is initialized alongside the other repositories and injected into the admin payment flow constructor.
+- The payment callback propagates an external UUID as part of inserting a new transaction, so there is no pre-existing transaction invoice to conflict with at that point. Deposit-receipt approval's UUID-writing code is currently disabled and remains unchanged.
+- Added focused checks for active, missing, and soft-deleted invoices. Database-backed end-to-end and concurrency tests remain outstanding.
+
+Steps 4–5 and the concurrency checks remain for later confirmation.

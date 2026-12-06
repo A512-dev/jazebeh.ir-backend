@@ -483,6 +483,25 @@ func TestValidateInvoiceCreationRejectsInvalidMetadata(t *testing.T) {
 	}
 }
 
+func TestEnsureNoTransactionInvoice(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		invoice *models.TransactionInvoice
+		want    error
+	}{
+		{name: "no invoice"},
+		{name: "active invoice", invoice: &models.TransactionInvoice{ID: 1}, want: ErrTransactionInvoiceAlreadyExists},
+		{name: "deleted invoice", invoice: &models.TransactionInvoice{DeletedAt: gorm.DeletedAt{Valid: true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ensureNoTransactionInvoice(context.Background(), &transactionInvoiceTestRepository{invoice: tc.invoice}, 1)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
 func optionalString(value string) dto.Optional[string] {
 	return dto.Optional[string]{Set: true, Value: &value}
 }

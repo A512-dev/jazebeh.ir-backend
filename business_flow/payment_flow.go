@@ -65,22 +65,23 @@ type PaymentFlow interface {
 
 // PaymentFlowImpl implements the payment business flow
 type PaymentFlowImpl struct {
-	paymentRequestRepo  repository.PaymentRequestRepository
-	walletRepo          repository.WalletRepository
-	customerRepo        repository.CustomerRepository
-	campaignRepo        repository.CampaignRepository
-	auditRepo           repository.AuditLogRepository
-	balanceSnapshotRepo repository.BalanceSnapshotRepository
-	transactionRepo     repository.TransactionRepository
-	agencyDiscountRepo  repository.AgencyDiscountRepository
-	depositReceiptRepo  repository.DepositReceiptRepository
-	multimediaRepo      repository.MultimediaAssetRepository
-	notifier            services.SMSService
-	adminCfg            config.AdminConfig
-	messageCfg          config.MessageConfig
-	cacheCfg            config.CacheConfig
-	rc                  *redis.Client
-	db                  *gorm.DB
+	paymentRequestRepo     repository.PaymentRequestRepository
+	walletRepo             repository.WalletRepository
+	customerRepo           repository.CustomerRepository
+	campaignRepo           repository.CampaignRepository
+	auditRepo              repository.AuditLogRepository
+	balanceSnapshotRepo    repository.BalanceSnapshotRepository
+	transactionRepo        repository.TransactionRepository
+	transactionInvoiceRepo repository.TransactionInvoiceRepository
+	agencyDiscountRepo     repository.AgencyDiscountRepository
+	depositReceiptRepo     repository.DepositReceiptRepository
+	multimediaRepo         repository.MultimediaAssetRepository
+	notifier               services.SMSService
+	adminCfg               config.AdminConfig
+	messageCfg             config.MessageConfig
+	cacheCfg               config.CacheConfig
+	rc                     *redis.Client
+	db                     *gorm.DB
 
 	// Atipay configuration
 	atipayCfg     config.AtipayConfig
