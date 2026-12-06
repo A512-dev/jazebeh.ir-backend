@@ -146,7 +146,7 @@ def aggregate(rows: Sequence[Mapping[str, int]]) -> dict[str, int]:
     return {
         "aggregatedTotalRecords": len(rows),
         "aggregatedTotalSent": sum(
-            row["total_parts"] == row["delivered_parts"] for row in rows
+            row["total_parts"] > 0 and row["total_parts"] == row["delivered_parts"] for row in rows
         ),
         "aggregatedTotalParts": sum(row["total_parts"] for row in rows),
         "aggregatedTotalDeliveredParts": sum(row["delivered_parts"] for row in rows),

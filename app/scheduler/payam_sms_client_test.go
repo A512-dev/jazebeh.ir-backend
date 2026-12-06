@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync"
@@ -351,6 +352,83 @@ func TestPayamFetchStatusStopsAfterThreeUnauthorizedAttempts(t *testing.T) {
 	}
 	if result.RawResponse == nil || *result.RawResponse != "unauthorized-3" {
 		t.Fatalf("final raw response mismatch: got=%v", result.RawResponse)
+	}
+}
+
+func TestPayamFetchStatusBatchesLargeTrackingIDSets(t *testing.T) {
+	t.Parallel()
+
+	var requestPaths []string
+	var requestQueries []url.Values
+	client := newHTTPPayamSMSClientWithClient(config.PayamSMSConfig{}, &http.Client{
+		Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			requestPaths = append(requestPaths, req.URL.Path)
+			requestQueries = append(requestQueries, req.URL.Query())
+			ids := req.URL.Query()["ids"]
+			items := make([]string, 0, len(ids))
+			for _, id := range ids {
+				items = append(items, fmt.Sprintf(`{"customerId":"%s","status":"Delivered"}`, id))
+			}
+			return payamTestResponse(req, http.StatusOK, "["+strings.Join(items, ",")+"]"), nil
+		}),
+	})
+
+	trackingIDs := make([]string, 0, payamStatusFetchBatchSize+10)
+	for i := 0; i < payamStatusFetchBatchSize+10; i++ {
+		trackingIDs = append(trackingIDs, fmt.Sprintf("tracking-%d", i))
+	}
+
+	result, err := client.FetchStatus(context.Background(), "token", trackingIDs)
+	if err != nil {
+		t.Fatalf("FetchStatus returned an error: %v", err)
+	}
+	if len(requestPaths) != 2 {
+		t.Fatalf("expected 2 status requests, got=%d", len(requestPaths))
+	}
+	if len(requestQueries) != 2 || len(requestQueries[0]["ids"]) != payamStatusFetchBatchSize || len(requestQueries[1]["ids"]) != 10 {
+		t.Fatalf("unexpected batch sizes: first=%d second=%d", len(requestQueries[0]["ids"]), len(requestQueries[1]["ids"]))
+	}
+	if len(result.Items) != len(trackingIDs) {
+		t.Fatalf("expected %d aggregated items, got=%d", len(trackingIDs), len(result.Items))
+	}
+	if result.RawResponse == nil || !strings.Contains(*result.RawResponse, "\n") {
+		t.Fatalf("expected combined raw responses, got=%v", result.RawResponse)
+	}
+}
+
+func TestPayamFetchStatusStopsOnFirstBatchFailure(t *testing.T) {
+	t.Parallel()
+
+	call := 0
+	client := newHTTPPayamSMSClientWithClient(config.PayamSMSConfig{}, &http.Client{
+		Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			call++
+			if call == 1 {
+				ids := req.URL.Query()["ids"]
+				items := make([]string, 0, len(ids))
+				for _, id := range ids {
+					items = append(items, fmt.Sprintf(`{"customerId":"%s","status":"Delivered"}`, id))
+				}
+				return payamTestResponse(req, http.StatusOK, "["+strings.Join(items, ",")+"]"), nil
+			}
+			return nil, errors.New("provider unavailable")
+		}),
+	})
+
+	trackingIDs := make([]string, 0, payamStatusFetchBatchSize+1)
+	for i := 0; i < payamStatusFetchBatchSize+1; i++ {
+		trackingIDs = append(trackingIDs, fmt.Sprintf("tracking-%d", i))
+	}
+
+	result, err := client.FetchStatus(context.Background(), "token", trackingIDs)
+	if err == nil {
+		t.Fatal("FetchStatus unexpectedly succeeded")
+	}
+	if call != 2 {
+		t.Fatalf("expected 2 status requests before failure, got=%d", call)
+	}
+	if len(result.Items) != payamStatusFetchBatchSize {
+		t.Fatalf("expected partial aggregated items from first batch, got=%d", len(result.Items))
 	}
 }
 

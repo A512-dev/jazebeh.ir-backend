@@ -55,7 +55,7 @@ class RecoverSMSCampaignStatisticsTests(unittest.TestCase):
         ]
         stats = recovery.aggregate_statuses(statuses)
         self.assertEqual(stats["aggregatedTotalRecords"], 4)
-        self.assertEqual(stats["aggregatedTotalSent"], 2)
+        self.assertEqual(stats["aggregatedTotalSent"], 1)
         self.assertEqual(stats["aggregatedTotalParts"], 4)
         self.assertEqual(stats["aggregatedTotalDeliveredParts"], 3)
         self.assertEqual(stats["aggregatedTotalUnDeliveredParts"], 1)
