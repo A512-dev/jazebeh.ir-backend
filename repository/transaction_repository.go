@@ -57,6 +57,16 @@ func NewTransactionRepository(db *gorm.DB) TransactionRepository {
 	}
 }
 
+// LockTransactionForUpdate serializes invoice and external-invoice changes for
+// one transaction. The caller must provide an active transaction context.
+func LockTransactionForUpdate(ctx context.Context, transactionID uint) error {
+	tx, err := transactionForLock(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.WithContext(ctx).Exec("SELECT id FROM transactions WHERE id = ? FOR UPDATE", transactionID).Error
+}
+
 // ByID finds a transaction by ID
 func (r *TransactionRepositoryImpl) ByID(ctx context.Context, id uint) (*models.Transaction, error) {
 	db := r.getDB(ctx)

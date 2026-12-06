@@ -143,6 +143,7 @@ var (
 	ErrInvoiceUUIDRequired            = errors.New("invoice uuid is required")
 	ErrInvoiceUUIDInvalid             = errors.New("invoice uuid is invalid")
 	ErrInvoiceUUIDMismatch            = errors.New("invoice uuid does not match existing value")
+	ErrTransactionInvoiceNotFound     = errors.New("transaction invoice not found")
 
 	// Balance snapshot errors
 	ErrBalanceSnapshotNotFound = errors.New("balance snapshot not found")

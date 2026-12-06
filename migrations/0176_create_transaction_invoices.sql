@@ -73,7 +73,7 @@ CREATE TABLE transaction_invoice_items (
     quantity NUMERIC,
     unit_price BIGINT DEFAULT 1000000, -- 1 mil toman
     discount_amount BIGINT,
-    line_total BIGINT, -- calculated quantity x unit_price, rounded, minus discount
+    line_total BIGINT, -- entered by the admin; quantity and unit price are informational
 
     CONSTRAINT fk_transaction_invoice_items_invoice_id
         FOREIGN KEY (invoice_id) REFERENCES transaction_invoices(id) ON DELETE CASCADE,

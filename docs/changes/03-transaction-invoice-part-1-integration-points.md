@@ -69,6 +69,7 @@ The active direct write found by source search is `meta["customer_invoice_uuid"]
 - Direct source inspection confirmed the existing transaction UUID-to-numeric-ID boundary and current transaction/lock behavior.
 - No application code was changed in Part 1.
 - PostgreSQL migration/application checks were intentionally not run because Part 1 is inspection-only and must not implement the migration yet.
+- The Part 1 acceptance checks are satisfied: the external UUID read/write locations are recorded above, the UUID-to-numeric-ID boundary is confirmed, and the Part 1 implementation itself made no application-code changes.
 
 ## Handoff to Part 2
 

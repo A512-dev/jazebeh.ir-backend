@@ -1,0 +1,211 @@
+package businessflow
+
+import (
+	"context"
+	"strings"
+
+	"github.com/amirphl/Yamata-no-Orochi/app/dto"
+	"github.com/amirphl/Yamata-no-Orochi/models"
+	"github.com/amirphl/Yamata-no-Orochi/repository"
+	"gorm.io/gorm"
+)
+
+const (
+	DefaultTransactionInvoiceUnit      = "unit"
+	DefaultTransactionInvoiceUnitPrice = int64(1000000)
+)
+
+// TransactionInvoiceFlow exposes repository-backed invoice operations.
+type TransactionInvoiceFlow interface {
+	Create(ctx context.Context, req *dto.CreateTransactionInvoiceRequest) (*dto.TransactionInvoiceResponse, error)
+	GetByTransactionUUID(ctx context.Context, transactionUUID string) (*dto.TransactionInvoiceResponse, error)
+	Update(ctx context.Context, transactionUUID string, req *dto.UpdateTransactionInvoiceRequest) (*dto.TransactionInvoiceResponse, error)
+	SoftDelete(ctx context.Context, transactionUUID string) error
+}
+
+// TransactionInvoiceFlowImpl coordinates transaction/customer reads with the
+// transaction-invoice repository. It never writes transaction or customer
+// records.
+type TransactionInvoiceFlowImpl struct {
+	invoiceRepo     repository.TransactionInvoiceRepository
+	transactionRepo repository.TransactionRepository
+	customerRepo    repository.CustomerRepository
+	db              *gorm.DB
+}
+
+// NewTransactionInvoiceFlow creates a transaction-invoice persistence flow.
+func NewTransactionInvoiceFlow(
+	invoiceRepo repository.TransactionInvoiceRepository,
+	transactionRepo repository.TransactionRepository,
+	customerRepo repository.CustomerRepository,
+	db *gorm.DB,
+) TransactionInvoiceFlow {
+	return &TransactionInvoiceFlowImpl{
+		invoiceRepo:     invoiceRepo,
+		transactionRepo: transactionRepo,
+		customerRepo:    customerRepo,
+		db:              db,
+	}
+}
+
+// Create builds an invoice from the transaction/customer snapshot and persists
+// the invoice and its line items through the repository in one transaction.
+func (f *TransactionInvoiceFlowImpl) Create(
+	ctx context.Context,
+	req *dto.CreateTransactionInvoiceRequest,
+) (*dto.TransactionInvoiceResponse, error) {
+	if req == nil {
+		return nil, NewBusinessError("TRANSACTION_INVOICE_INVALID", "Transaction invoice request is required", ErrInvalidState)
+	}
+	transactionUUID := strings.TrimSpace(req.TransactionUUID)
+	if transactionUUID == "" {
+		return nil, ErrTransactionUUIDInvalid
+	}
+
+	transaction, err := f.transactionRepo.ByUUID(ctx, transactionUUID)
+	if err != nil {
+		return nil, NewBusinessError("TRANSACTION_INVOICE_TRANSACTION_LOOKUP_FAILED", "Failed to find transaction", err)
+	}
+	if transaction == nil {
+		return nil, ErrTransactionNotFound
+	}
+
+	var created *models.TransactionInvoice
+	err = repository.WithTransaction(ctx, f.db, func(txCtx context.Context) error {
+		if err := repository.LockTransactionForUpdate(txCtx, transaction.ID); err != nil {
+			return err
+		}
+		lockedTransaction, err := f.transactionRepo.ByID(txCtx, transaction.ID)
+		if err != nil {
+			return err
+		}
+		if lockedTransaction == nil {
+			return ErrTransactionNotFound
+		}
+		invoice, err := f.invoiceForTransaction(txCtx, req, lockedTransaction)
+		if err != nil {
+			return err
+		}
+		if err := f.invoiceRepo.Create(txCtx, invoice, transactionInvoiceItemsForRepository(invoice)); err != nil {
+			return err
+		}
+		created = invoice
+		return nil
+	})
+	if err != nil {
+		return nil, NewBusinessError("TRANSACTION_INVOICE_CREATE_FAILED", "Failed to create transaction invoice", err)
+	}
+	return transactionInvoiceResponse(created, transaction.UUID.String()), nil
+}
+
+// GetByTransactionUUID returns only the active invoice. The repository/model
+// soft-delete scope hides deleted invoices.
+func (f *TransactionInvoiceFlowImpl) GetByTransactionUUID(
+	ctx context.Context,
+	transactionUUID string,
+) (*dto.TransactionInvoiceResponse, error) {
+	transaction, err := f.transactionRepo.ByUUID(ctx, strings.TrimSpace(transactionUUID))
+	if err != nil {
+		return nil, NewBusinessError("TRANSACTION_INVOICE_TRANSACTION_LOOKUP_FAILED", "Failed to find transaction", err)
+	}
+	if transaction == nil {
+		return nil, ErrTransactionNotFound
+	}
+	invoice, err := f.invoiceRepo.ByTransactionID(ctx, transaction.ID)
+	if err != nil {
+		return nil, NewBusinessError("TRANSACTION_INVOICE_LOOKUP_FAILED", "Failed to find transaction invoice", err)
+	}
+	if invoice == nil {
+		return nil, ErrTransactionInvoiceNotFound
+	}
+	return transactionInvoiceResponse(invoice, transaction.UUID.String()), nil
+}
+
+// Update preserves omitted fields, replaces explicitly supplied items, and
+// persists the resulting invoice and line items atomically through the repo.
+func (f *TransactionInvoiceFlowImpl) Update(
+	ctx context.Context,
+	transactionUUID string,
+	req *dto.UpdateTransactionInvoiceRequest,
+) (*dto.TransactionInvoiceResponse, error) {
+	if req == nil {
+		return nil, NewBusinessError("TRANSACTION_INVOICE_INVALID", "Transaction invoice request is required", ErrInvalidState)
+	}
+	transaction, err := f.transactionRepo.ByUUID(ctx, strings.TrimSpace(transactionUUID))
+	if err != nil {
+		return nil, NewBusinessError("TRANSACTION_INVOICE_TRANSACTION_LOOKUP_FAILED", "Failed to find transaction", err)
+	}
+	if transaction == nil {
+		return nil, ErrTransactionNotFound
+	}
+
+	var updated *models.TransactionInvoice
+	err = repository.WithTransaction(ctx, f.db, func(txCtx context.Context) error {
+		if err := repository.LockTransactionForUpdate(txCtx, transaction.ID); err != nil {
+			return err
+		}
+		existing, err := f.invoiceRepo.ByTransactionID(txCtx, transaction.ID)
+		if err != nil {
+			return err
+		}
+		if existing == nil {
+			return ErrTransactionInvoiceNotFound
+		}
+		updated, err = applyTransactionInvoiceUpdate(existing, req)
+		if err != nil {
+			return err
+		}
+		return f.invoiceRepo.UpdateWithItems(txCtx, updated, transactionInvoiceItemsForRepository(updated))
+	})
+	if err != nil {
+		return nil, NewBusinessError("TRANSACTION_INVOICE_UPDATE_FAILED", "Failed to update transaction invoice", err)
+	}
+	return transactionInvoiceResponse(updated, transaction.UUID.String()), nil
+}
+
+// SoftDelete hides the active invoice without changing the transaction or
+// customer. The transaction lock keeps deletion serialized with future
+// invoice writes and external-invoice linking.
+func (f *TransactionInvoiceFlowImpl) SoftDelete(ctx context.Context, transactionUUID string) error {
+	transaction, err := f.transactionRepo.ByUUID(ctx, strings.TrimSpace(transactionUUID))
+	if err != nil {
+		return NewBusinessError("TRANSACTION_INVOICE_TRANSACTION_LOOKUP_FAILED", "Failed to find transaction", err)
+	}
+	if transaction == nil {
+		return ErrTransactionNotFound
+	}
+
+	err = repository.WithTransaction(ctx, f.db, func(txCtx context.Context) error {
+		if err := repository.LockTransactionForUpdate(txCtx, transaction.ID); err != nil {
+			return err
+		}
+		invoice, err := f.invoiceRepo.ByTransactionID(txCtx, transaction.ID)
+		if err != nil {
+			return err
+		}
+		if invoice == nil {
+			return ErrTransactionInvoiceNotFound
+		}
+		return f.invoiceRepo.SoftDelete(txCtx, invoice.ID, invoice.DeletedAt.Time)
+	})
+	if err != nil {
+		return NewBusinessError("TRANSACTION_INVOICE_DELETE_FAILED", "Failed to delete transaction invoice", err)
+	}
+	return nil
+}
+
+// invoiceForTransaction loads the customer snapshot used for invoice defaults.
+func (f *TransactionInvoiceFlowImpl) invoiceForTransaction(
+	ctx context.Context,
+	req *dto.CreateTransactionInvoiceRequest,
+	transaction *models.Transaction,
+) (*models.TransactionInvoice, error) {
+	customer, err := f.customerRepo.ByID(ctx, transaction.CustomerID)
+	if err != nil {
+		return nil, err
+	}
+	if customer == nil {
+		return nil, ErrCustomerNotFound
+	}
+	return buildTransactionInvoice(req, transaction, customer)
+}
