@@ -403,6 +403,34 @@ func TestUpdateTransactionInvoiceItemReplacementAndClear(t *testing.T) {
 	}
 }
 
+func TestUpdateTransactionInvoiceReordersItems(t *testing.T) {
+	first, second := "first", "second"
+	firstTotal, secondTotal, charges := int64(-10), int64(20), int64(0)
+	existing := &models.TransactionInvoice{
+		Items: []models.TransactionInvoiceItem{
+			{Position: 1, Description: &first, LineTotal: &firstTotal},
+			{Position: 2, Description: &second, LineTotal: &secondTotal},
+		},
+		Charges: &charges,
+	}
+	items := []dto.TransactionInvoiceItemRequest{
+		{Description: optionalString(second), LineTotal: optionalInt64(secondTotal)},
+		{Description: optionalString(first), LineTotal: optionalInt64(firstTotal)},
+	}
+	updated, err := applyTransactionInvoiceUpdate(existing, &dto.UpdateTransactionInvoiceRequest{TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{
+		Items: dto.Optional[[]dto.TransactionInvoiceItemRequest]{Set: true, Value: &items},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Items) != 2 || updated.Items[0].Position != 1 || *updated.Items[0].Description != second || updated.Items[1].Position != 2 || *updated.Items[1].Description != first {
+		t.Fatalf("item order = %#v", updated.Items)
+	}
+	if updated.ServiceSubtotal == nil || *updated.ServiceSubtotal != 10 || updated.PayableTotal == nil || *updated.PayableTotal != 11 {
+		t.Fatalf("totals after reorder: subtotal=%v payable=%v", updated.ServiceSubtotal, updated.PayableTotal)
+	}
+}
+
 func TestInvoiceRequestJSONUsesExplicitItemArray(t *testing.T) {
 	var request dto.UpdateTransactionInvoiceRequest
 	if err := json.Unmarshal([]byte(`{"items":[]}`), &request); err != nil {
