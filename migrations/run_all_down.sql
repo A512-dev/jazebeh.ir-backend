@@ -3,6 +3,9 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0176_create_transaction_invoices_down.sql...'
+\i migrations/0176_create_transaction_invoices_down.sql
+
 \echo 'Running 0175_add_note_to_deposit_receipts_down.sql...'
 \i migrations/0175_add_note_to_deposit_receipts_down.sql
 
