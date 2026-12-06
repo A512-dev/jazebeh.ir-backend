@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Populate MIGRATION_FILES in the order in migrations/run_all_up.sql.
+# Populate MIGRATION_FILES with every numbered up migration in canonical order.
 load_migration_manifest() {
-	local root="$1" line name seen=$'\n'
+	local root="$1" line name path seen=$'\n'
+	[[ -f "$root/migrations/run_all_up.sql" ]] || {
+		printf 'Missing migration manifest: %s\n' "$root/migrations/run_all_up.sql" >&2
+		return 1
+	}
 	MIGRATION_FILES=()
 	while IFS= read -r line || [[ -n "$line" ]]; do
 		[[ "$line" =~ ^[[:space:]]*\\(i|ir)([[:space:]]|$) ]] || continue
@@ -20,9 +24,19 @@ load_migration_manifest() {
 		}
 		seen+="$name"$'\n'
 		MIGRATION_FILES+=("$name")
-	done < "$root/migrations/run_all_up.sql"
+	done <"$root/migrations/run_all_up.sql"
 	[[ ${#MIGRATION_FILES[@]} -gt 0 ]] || {
 		echo 'Migration manifest contains no includes' >&2
 		return 1
 	}
+
+	for path in "$root"/migrations/[0-9][0-9][0-9][0-9]_*.sql; do
+		[[ -f "$path" ]] || continue
+		name="${path##*/}"
+		[[ "$name" == *_down.sql ]] && continue
+		[[ "$seen" == *$'\n'"$name"$'\n'* ]] || {
+			printf 'Migration missing from run_all_up.sql: %s\n' "$name" >&2
+			return 1
+		}
+	done
 }

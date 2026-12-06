@@ -33,6 +33,8 @@ Data and repair utilities:
 | `check_campaign_audience_uid_counts.py` | Compares campaign JSONL UID counts with PostgreSQL |
 | `push_campaign_stats.py` | Recalculates and pushes persisted campaign delivery statistics |
 | `recover_sms_campaign_statistics.py` | Read-only-DB recovery for PayamSMS statuses and statistics for the fixed campaigns 935, 944, 945, 943, 937, 933, and 942; preview by default |
+| `export_sms_campaign_provider_statuses.py` | Read-only provider-status export; keep the default inclusion of sent SMS rows because Payam job IDs are reduced as batches complete |
+| `report_sms_campaign_statistics.py` | Read-only provider-status statistics using the same message selection as the export |
 | `push_campaign_fake_stats.py` | Pushes explicit all-failed statistics with a required message-part count |
 | `push_campaign_audience_uids.py` | Resolves and pushes aligned UID/short-code pairs |
 | `export_uid_campaign_participation.py` | Creates private, spreadsheet-safe TorobPay participation CSVs |
