@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"log"
 	"time"
 
 	businessflow "github.com/amirphl/Yamata-no-Orochi/business_flow"
@@ -36,27 +35,40 @@ func NewShortLinkHandler(flow businessflow.ShortLinkVisitFlow) ShortLinkHandlerI
 func (h *ShortLinkHandler) Visit(c fiber.Ctx) error {
 	c.Set("Cache-Control", "no-store")
 	uid := c.Params("uid")
+	logFields := map[string]any{
+		"request_id": c.Get("X-Request-ID"),
+		"host":       c.Host(),
+		"uid":        uid,
+	}
 	if uid == "" {
+		utils.LogShortLinkEvent("warning", "short_link_invalid_uid", logFields)
 		return c.Status(fiber.StatusBadRequest).SendString("invalid short link")
 	}
 	ua := c.Get("User-Agent")
 	ip := c.IP()
 
-	ctx, cancel := h.createRequestContextWithTimeout(c, "/s/"+uid, 10*time.Second)
+	ctx, cancel := h.createRequestContextWithTimeout(c, c.Path(), 10*time.Second)
 	defer cancel()
 	link, err := h.flow.Visit(ctx, uid, &ua, &ip)
 	if err != nil {
 		if businessflow.IsShortLinkNotFound(err) {
+			utils.LogShortLinkEvent("warning", "short_link_not_found", logFields)
 			return c.Status(fiber.StatusNotFound).SendString("not found")
 		}
-		log.Println("Visit short link failed", err)
+		logFields["error"] = err.Error()
+		utils.LogShortLinkEvent("error", "short_link_lookup_failed", logFields)
 		return c.Status(fiber.StatusInternalServerError).SendString("internal error")
 	}
 	// Track automated visits normally, but do not expose the destination to preview clients.
 	if utils.IsAutomatedShortLinkRequest(ua, ip) {
 		return c.Status(fiber.StatusOK).Send(nil)
 	}
-	return c.Redirect().Status(fiber.StatusFound).To(link)
+	if err := c.Redirect().Status(fiber.StatusFound).To(link); err != nil {
+		logFields["error"] = err.Error()
+		utils.LogShortLinkEvent("error", "short_link_redirect_response_failed", logFields)
+		return err
+	}
+	return nil
 }
 
 func (h *ShortLinkHandler) createRequestContextWithTimeout(

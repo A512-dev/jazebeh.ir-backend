@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -157,5 +160,65 @@ func TestShortLinkFollowingClientDoesNotReachDestinationForBots(t *testing.T) {
 	}
 	if flow.calls != 4 {
 		t.Fatalf("flow calls %d", flow.calls)
+	}
+}
+
+func TestShortLinkFailuresUseStructuredLogLevels(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+		level  string
+		event  string
+	}{
+		{name: "unknown", err: businessflow.ErrShortLinkNotFound, status: 404, level: "warning", event: "short_link_not_found"},
+		{name: "lookup", err: errors.New("database unavailable"), status: 500, level: "error", event: "short_link_lookup_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var output bytes.Buffer
+			previousWriter := log.Writer()
+			previousFlags := log.Flags()
+			previousPrefix := log.Prefix()
+			log.SetOutput(&output)
+			log.SetFlags(0)
+			log.SetPrefix("")
+			t.Cleanup(func() {
+				log.SetOutput(previousWriter)
+				log.SetFlags(previousFlags)
+				log.SetPrefix(previousPrefix)
+			})
+
+			flow := &trackedShortLinkFlow{err: tc.err}
+			app := fiber.New()
+			app.Get("/:uid", NewShortLinkHandler(flow).Visit)
+			req := httptest.NewRequest(http.MethodGet, "/abc1", nil)
+			req.Host = "jo1n.ir"
+			req.Header.Set("X-Request-ID", "request-123")
+			res, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			if res.StatusCode != tc.status {
+				t.Fatalf("status = %d, want %d", res.StatusCode, tc.status)
+			}
+
+			var fields map[string]any
+			if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &fields); err != nil {
+				t.Fatalf("decode log %q: %v", output.Bytes(), err)
+			}
+			for key, want := range map[string]any{
+				"level":      tc.level,
+				"component":  "short_link_redirect",
+				"event":      tc.event,
+				"request_id": "request-123",
+				"host":       "jo1n.ir",
+				"uid":        "abc1",
+			} {
+				if fields[key] != want {
+					t.Fatalf("%s = %v, want %v", key, fields[key], want)
+				}
+			}
+		})
 	}
 }
