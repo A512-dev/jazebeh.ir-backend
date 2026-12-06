@@ -3,6 +3,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"strconv"
@@ -739,6 +740,15 @@ func (h *PaymentAdminHandler) UpdateTransactionInvoice(c fiber.Ctx) error {
 	transactionUUID := strings.TrimSpace(c.Params("transaction_uuid"))
 	if _, err := uuid.Parse(transactionUUID); err != nil {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "transaction_uuid is invalid", "TRANSACTION_UUID_INVALID", nil)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(c.Body(), &fields); err != nil || fields == nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid request body", "INVALID_REQUEST", nil)
+	}
+	for field := range fields {
+		if strings.EqualFold(field, "invoice_number") || strings.EqualFold(field, "transaction_id") || strings.EqualFold(field, "transaction_uuid") {
+			return h.ErrorResponse(c, fiber.StatusBadRequest, "Invoice number and transaction association cannot be changed", "TRANSACTION_INVOICE_IMMUTABLE_FIELD", nil)
+		}
 	}
 	var req dto.UpdateTransactionInvoiceRequest
 	if err := c.Bind().JSON(&req); err != nil {
