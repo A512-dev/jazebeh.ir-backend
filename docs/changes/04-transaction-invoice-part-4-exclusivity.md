@@ -9,4 +9,13 @@ Goal: allow invoice creation for an existing non-deleted transaction, regardless
 - Added a focused test verifying that creation returns `ErrTransactionNotFound` without creating an invoice when the transaction lookup returns no record.
 - Database-backed checks of soft-deleted records and type/status combinations remain outstanding; no isolated PostgreSQL database was used in this step.
 
-Steps 2–5 and the concurrency checks remain for later confirmation.
+## Step 2: Creation conflicts
+
+Goal: reject invoice creation when the transaction already has an active invoice or an external customer invoice UUID.
+
+- Added conflict checks after the transaction row is locked and re-read, before the invoice is created. Active invoice lookup uses the invoice repository; external UUID lookup reads transaction metadata using the existing payment-flow convention.
+- Added distinct business errors for active-invoice and external-invoice conflicts. Invalid metadata returns an error rather than bypassing the check.
+- Added focused tests for both conflicts, no conflict, a soft-deleted invoice, and invalid metadata.
+- The reverse external-link path is not yet protected; step 3 will address existing writers, and concurrency verification remains outstanding.
+
+Steps 3–5 and the concurrency checks remain for later confirmation.

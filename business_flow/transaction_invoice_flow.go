@@ -2,6 +2,7 @@ package businessflow
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
@@ -82,6 +83,9 @@ func (f *TransactionInvoiceFlowImpl) Create(
 		if lockedTransaction == nil {
 			return ErrTransactionNotFound
 		}
+		if err := f.validateInvoiceCreation(txCtx, lockedTransaction); err != nil {
+			return err
+		}
 		invoice, err := f.invoiceForTransaction(txCtx, req, lockedTransaction)
 		if err != nil {
 			return err
@@ -96,6 +100,27 @@ func (f *TransactionInvoiceFlowImpl) Create(
 		return nil, NewBusinessError("TRANSACTION_INVOICE_CREATE_FAILED", "Failed to create transaction invoice", err)
 	}
 	return transactionInvoiceResponse(created, transaction.UUID.String()), nil
+}
+
+// validateInvoiceCreation checks the locked transaction before inserting an invoice.
+func (f *TransactionInvoiceFlowImpl) validateInvoiceCreation(ctx context.Context, transaction *models.Transaction) error {
+	var metadata map[string]any
+	if len(transaction.Metadata) > 0 {
+		if err := json.Unmarshal(transaction.Metadata, &metadata); err != nil {
+			return err
+		}
+	}
+	if customerInvoiceUUIDFromMetadata(metadata) != nil {
+		return ErrTransactionExternalInvoiceExists
+	}
+	invoice, err := f.invoiceRepo.ByTransactionID(ctx, transaction.ID)
+	if err != nil {
+		return err
+	}
+	if invoice != nil {
+		return ErrTransactionInvoiceAlreadyExists
+	}
+	return nil
 }
 
 // GetByTransactionUUID returns only the active invoice. The repository/model

@@ -453,6 +453,36 @@ func TestCreateTransactionInvoiceRequiresExistingTransaction(t *testing.T) {
 	}
 }
 
+func TestValidateInvoiceCreationConflicts(t *testing.T) {
+	tests := []struct {
+		name     string
+		metadata string
+		invoice  *models.TransactionInvoice
+		want     error
+	}{
+		{name: "no invoice", metadata: `{}`},
+		{name: "external invoice", metadata: `{"customer_invoice_uuid":"123"}`, want: ErrTransactionExternalInvoiceExists},
+		{name: "active invoice", metadata: `{}`, invoice: &models.TransactionInvoice{ID: 1}, want: ErrTransactionInvoiceAlreadyExists},
+		{name: "deleted invoice", metadata: `{}`, invoice: &models.TransactionInvoice{DeletedAt: gorm.DeletedAt{Valid: true}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			flow := &TransactionInvoiceFlowImpl{invoiceRepo: &transactionInvoiceTestRepository{invoice: tc.invoice}}
+			err := flow.validateInvoiceCreation(context.Background(), &models.Transaction{ID: 1, Metadata: json.RawMessage(tc.metadata)})
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidateInvoiceCreationRejectsInvalidMetadata(t *testing.T) {
+	flow := &TransactionInvoiceFlowImpl{invoiceRepo: &transactionInvoiceTestRepository{}}
+	if err := flow.validateInvoiceCreation(context.Background(), &models.Transaction{Metadata: json.RawMessage(`{`)}); err == nil {
+		t.Fatal("invalid metadata must not bypass the external invoice check")
+	}
+}
+
 func optionalString(value string) dto.Optional[string] {
 	return dto.Optional[string]{Set: true, Value: &value}
 }
