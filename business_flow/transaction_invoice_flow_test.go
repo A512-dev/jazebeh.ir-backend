@@ -441,6 +441,18 @@ func TestInvoiceRequestJSONUsesExplicitItemArray(t *testing.T) {
 	}
 }
 
+func TestCreateTransactionInvoiceRequiresExistingTransaction(t *testing.T) {
+	invoiceRepo := &transactionInvoiceTestRepository{}
+	flow := NewTransactionInvoiceFlow(invoiceRepo, &transactionInvoiceTestTransactionRepository{}, nil, nil)
+	_, err := flow.Create(context.Background(), &dto.CreateTransactionInvoiceRequest{TransactionUUID: "00000000-0000-0000-0000-000000000001"})
+	if !errors.Is(err, ErrTransactionNotFound) {
+		t.Fatalf("create with missing transaction: %v", err)
+	}
+	if invoiceRepo.created {
+		t.Fatal("invoice was created without a transaction")
+	}
+}
+
 func optionalString(value string) dto.Optional[string] {
 	return dto.Optional[string]{Set: true, Value: &value}
 }
