@@ -23,3 +23,16 @@ func TestUploadCSVStatusRouteHasShortLinkPermission(t *testing.T) {
 		t.Fatalf("status route permission = %q, mapped=%t", permission, ok)
 	}
 }
+
+func TestTransactionInvoiceRoutePermissions(t *testing.T) {
+	for _, method := range []string{"POST", "GET", "PUT", "DELETE"} {
+		path := "/api/v1/admin/payments/transaction-invoices"
+		if method != "POST" {
+			path += "/00000000-0000-0000-0000-000000000001"
+		}
+		permission, ok := PermissionForRoute(method, path)
+		if !ok || permission != PermissionPaymentInvoiceAttach {
+			t.Errorf("%s %s: permission=%q mapped=%t", method, path, permission, ok)
+		}
+	}
+}

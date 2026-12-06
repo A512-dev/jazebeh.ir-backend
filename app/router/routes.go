@@ -504,6 +504,10 @@ func (r *FiberRouter) SetupRoutes() {
 	adminPayments.Get("/deposit-receipts/:uuid/file", r.paymentAdminHandler.GetDepositReceiptFile)
 	adminPayments.Post("/deposit-receipts/status", r.paymentAdminHandler.UpdateDepositReceiptStatus)
 	adminPayments.Post("/transactions/invoice", r.paymentAdminHandler.AddInvoiceToTransaction)
+	adminPayments.Post("/transaction-invoices", r.paymentAdminHandler.CreateTransactionInvoice)
+	adminPayments.Get("/transaction-invoices/:transaction_uuid", r.paymentAdminHandler.GetTransactionInvoice)
+	adminPayments.Put("/transaction-invoices/:transaction_uuid", r.paymentAdminHandler.UpdateTransactionInvoice)
+	adminPayments.Delete("/transaction-invoices/:transaction_uuid", r.paymentAdminHandler.DeleteTransactionInvoice)
 
 	// Crypto payment routes
 	crypto := api.Group("/crypto")

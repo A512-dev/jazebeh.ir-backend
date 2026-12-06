@@ -35,4 +35,18 @@ Goal: perform competing exclusivity checks and writes under the same database tr
 - Added a test confirming that the row-lock helper refuses to run without a transaction context.
 - The PostgreSQL concurrency check is still outstanding: no isolated test database was configured for this step. The unit test does not establish concurrent behavior.
 
-Step 5 and the database-backed checks remain for later confirmation.
+## Step 5: Soft deletion
+
+Goal: allow a replacement invoice or external link after an invoice is soft-deleted.
+
+- Reviewed the soft-delete flow, repository's active-only read, and partial unique index. Deletion takes the same transaction-row lock; active lookups and uniqueness exclude deleted invoices.
+- Added a lifecycle test using the repository test double: both choices are blocked before deletion and allowed by the conflict checks after deletion.
+- The lifecycle test does not exercise PostgreSQL or perform actual concurrent writes. Database-backed conflict, deletion, and concurrency checks remain outstanding.
+
+## PostgreSQL verification
+
+- Started an isolated local PostgreSQL instance with a temporary data directory and no network listener. The integration test creates its own temporary schema, applies migration 0176, and removes the schema afterward.
+- Tested ten concurrent invoice-creation and external-link attempts using the real transaction and invoice repositories and both business flows. Exactly one operation succeeded per attempt; the other returned an exclusivity conflict.
+- Verified duplicate invoice rejection, replacement after soft deletion with an increasing invoice number, external linking after deletion, and rejection of a new invoice after external linking.
+- Fixed the flow test double to return the generated invoice ID and number to the caller, then passed the PostgreSQL-backed flow test.
+- Customer and audit/media dependencies in these tests are test doubles. Deposit-receipt UUID writing remains disabled, so there is no active approval link to exercise.

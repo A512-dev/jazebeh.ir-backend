@@ -16,6 +16,7 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 )
 
 // PaymentAdminHandlerInterface defines the contract for admin payment handlers.
@@ -27,21 +28,27 @@ type PaymentAdminHandlerInterface interface {
 	GetDepositReceiptFile(c fiber.Ctx) error
 	UpdateDepositReceiptStatus(c fiber.Ctx) error
 	AddInvoiceToTransaction(c fiber.Ctx) error
+	CreateTransactionInvoice(c fiber.Ctx) error
+	GetTransactionInvoice(c fiber.Ctx) error
+	UpdateTransactionInvoice(c fiber.Ctx) error
+	DeleteTransactionInvoice(c fiber.Ctx) error
 }
 
 // PaymentAdminHandler handles admin payment HTTP requests.
 type PaymentAdminHandler struct {
-	paymentAdminFlow businessflow.PaymentAdminFlow
-	validator        *validator.Validate
+	paymentAdminFlow       businessflow.PaymentAdminFlow
+	transactionInvoiceFlow businessflow.TransactionInvoiceFlow
+	validator              *validator.Validate
 }
 
 // NewPaymentAdminHandler creates a new admin payment handler.
-func NewPaymentAdminHandler(paymentAdminFlow businessflow.PaymentAdminFlow) PaymentAdminHandlerInterface {
+func NewPaymentAdminHandler(paymentAdminFlow businessflow.PaymentAdminFlow, transactionInvoiceFlow businessflow.TransactionInvoiceFlow) PaymentAdminHandlerInterface {
 	paymentValidator := validator.New()
 	paymentValidator.RegisterAlias("max_payment_amount", "max="+strconv.FormatUint(utils.MaxPaymentAmountWithTax, 10))
 	return &PaymentAdminHandler{
-		paymentAdminFlow: paymentAdminFlow,
-		validator:        paymentValidator,
+		paymentAdminFlow:       paymentAdminFlow,
+		transactionInvoiceFlow: transactionInvoiceFlow,
+		validator:              paymentValidator,
 	}
 }
 
@@ -670,4 +677,112 @@ func (h *PaymentAdminHandler) createRequestContextWithTimeout(
 		ctx = context.WithValue(ctx, utils.AdminIDKey, adminID)
 	}
 	return ctx, cancel
+}
+
+// CreateTransactionInvoice creates an editable invoice for a transaction.
+// @Summary Create transaction invoice
+// @Tags Payments Admin
+// @Accept json
+// @Produce json
+// @Param request body dto.CreateTransactionInvoiceRequest true "Invoice content"
+// @Success 201 {object} dto.APIResponse
+// @Router /api/v1/admin/payments/transaction-invoices [post]
+func (h *PaymentAdminHandler) CreateTransactionInvoice(c fiber.Ctx) error {
+	var req dto.CreateTransactionInvoiceRequest
+	if err := c.Bind().JSON(&req); err != nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid request body", "INVALID_REQUEST", err.Error())
+	}
+	req.TransactionUUID = strings.TrimSpace(req.TransactionUUID)
+	if _, err := uuid.Parse(req.TransactionUUID); err != nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "transaction_uuid is invalid", "TRANSACTION_UUID_INVALID", nil)
+	}
+	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/admin/payments/transaction-invoices", 30*time.Second)
+	defer cancel()
+	invoice, err := h.transactionInvoiceFlow.Create(ctx, &req)
+	if err != nil {
+		return h.transactionInvoiceError(c, err)
+	}
+	return h.SuccessResponse(c, fiber.StatusCreated, "Transaction invoice created", invoice)
+}
+
+// GetTransactionInvoice returns the active invoice for a transaction.
+// @Summary Get transaction invoice
+// @Tags Payments Admin
+// @Produce json
+// @Param transaction_uuid path string true "Transaction UUID"
+// @Success 200 {object} dto.APIResponse
+// @Router /api/v1/admin/payments/transaction-invoices/{transaction_uuid} [get]
+func (h *PaymentAdminHandler) GetTransactionInvoice(c fiber.Ctx) error {
+	transactionUUID := strings.TrimSpace(c.Params("transaction_uuid"))
+	if _, err := uuid.Parse(transactionUUID); err != nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "transaction_uuid is invalid", "TRANSACTION_UUID_INVALID", nil)
+	}
+	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/admin/payments/transaction-invoices/:transaction_uuid", 30*time.Second)
+	defer cancel()
+	invoice, err := h.transactionInvoiceFlow.GetByTransactionUUID(ctx, transactionUUID)
+	if err != nil {
+		return h.transactionInvoiceError(c, err)
+	}
+	return h.SuccessResponse(c, fiber.StatusOK, "Transaction invoice retrieved", invoice)
+}
+
+// UpdateTransactionInvoice updates the active invoice content.
+// @Summary Update transaction invoice
+// @Tags Payments Admin
+// @Accept json
+// @Produce json
+// @Param transaction_uuid path string true "Transaction UUID"
+// @Param request body dto.UpdateTransactionInvoiceRequest true "Invoice content"
+// @Success 200 {object} dto.APIResponse
+// @Router /api/v1/admin/payments/transaction-invoices/{transaction_uuid} [put]
+func (h *PaymentAdminHandler) UpdateTransactionInvoice(c fiber.Ctx) error {
+	transactionUUID := strings.TrimSpace(c.Params("transaction_uuid"))
+	if _, err := uuid.Parse(transactionUUID); err != nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "transaction_uuid is invalid", "TRANSACTION_UUID_INVALID", nil)
+	}
+	var req dto.UpdateTransactionInvoiceRequest
+	if err := c.Bind().JSON(&req); err != nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid request body", "INVALID_REQUEST", err.Error())
+	}
+	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/admin/payments/transaction-invoices/:transaction_uuid", 30*time.Second)
+	defer cancel()
+	invoice, err := h.transactionInvoiceFlow.Update(ctx, transactionUUID, &req)
+	if err != nil {
+		return h.transactionInvoiceError(c, err)
+	}
+	return h.SuccessResponse(c, fiber.StatusOK, "Transaction invoice updated", invoice)
+}
+
+// DeleteTransactionInvoice soft-deletes the active invoice.
+// @Summary Delete transaction invoice
+// @Tags Payments Admin
+// @Produce json
+// @Param transaction_uuid path string true "Transaction UUID"
+// @Success 200 {object} dto.APIResponse
+// @Router /api/v1/admin/payments/transaction-invoices/{transaction_uuid} [delete]
+func (h *PaymentAdminHandler) DeleteTransactionInvoice(c fiber.Ctx) error {
+	transactionUUID := strings.TrimSpace(c.Params("transaction_uuid"))
+	if _, err := uuid.Parse(transactionUUID); err != nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "transaction_uuid is invalid", "TRANSACTION_UUID_INVALID", nil)
+	}
+	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/admin/payments/transaction-invoices/:transaction_uuid", 30*time.Second)
+	defer cancel()
+	if err := h.transactionInvoiceFlow.SoftDelete(ctx, transactionUUID); err != nil {
+		return h.transactionInvoiceError(c, err)
+	}
+	return h.SuccessResponse(c, fiber.StatusOK, "Transaction invoice deleted", nil)
+}
+
+func (h *PaymentAdminHandler) transactionInvoiceError(c fiber.Ctx, err error) error {
+	switch {
+	case errors.Is(err, businessflow.ErrTransactionNotFound):
+		return h.ErrorResponse(c, fiber.StatusNotFound, "Transaction not found", "TRANSACTION_NOT_FOUND", nil)
+	case errors.Is(err, businessflow.ErrTransactionInvoiceNotFound):
+		return h.ErrorResponse(c, fiber.StatusNotFound, "Transaction invoice not found", "TRANSACTION_INVOICE_NOT_FOUND", nil)
+	case errors.Is(err, businessflow.ErrTransactionInvoiceAlreadyExists), errors.Is(err, businessflow.ErrTransactionExternalInvoiceExists):
+		return h.ErrorResponse(c, fiber.StatusConflict, "Transaction already has an invoice", "TRANSACTION_INVOICE_CONFLICT", nil)
+	default:
+		log.Println("Transaction invoice operation failed", err)
+		return h.ErrorResponse(c, fiber.StatusInternalServerError, "Transaction invoice operation failed", "TRANSACTION_INVOICE_FAILED", nil)
+	}
 }

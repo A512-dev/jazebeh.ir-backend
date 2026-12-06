@@ -675,6 +675,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		cfg.System,
 		cfg.Deployment,
 	)
+	transactionInvoiceFlow := businessflow.NewTransactionInvoiceFlow(transactionInvoiceRepo, transactionRepo, customerRepo, db)
 
 	// Initialize CryptoPaymentFlow (providers registry)
 	providers := map[string]services.CryptoPaymentProvider{}
@@ -860,7 +861,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		campaignAudienceReportJobFlow,
 	)
 	paymentHandler := handlers.NewPaymentHandler(paymentFlow, cfg.MockExternal)
-	paymentAdminHandler := handlers.NewPaymentAdminHandler(paymentAdminFlow)
+	paymentAdminHandler := handlers.NewPaymentAdminHandler(paymentAdminFlow, transactionInvoiceFlow)
 	cryptoPaymentHandler := handlers.NewCryptoPaymentHandler(cryptoPaymentFlow, cfg)
 	agencyHandler := handlers.NewAgencyHandler(agencyFlow)
 	authAdminHandler := handlers.NewAuthAdminHandler(adminAuthFlow)

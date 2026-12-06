@@ -502,6 +502,28 @@ func TestEnsureNoTransactionInvoice(t *testing.T) {
 	}
 }
 
+func TestSoftDeletedInvoiceNoLongerBlocksInvoiceChoices(t *testing.T) {
+	ctx := context.Background()
+	invoiceRepo := &transactionInvoiceTestRepository{invoice: &models.TransactionInvoice{ID: 1}}
+	flow := &TransactionInvoiceFlowImpl{invoiceRepo: invoiceRepo}
+	transaction := &models.Transaction{ID: 42}
+	if err := flow.validateInvoiceCreation(ctx, transaction); !errors.Is(err, ErrTransactionInvoiceAlreadyExists) {
+		t.Fatalf("replacement before deletion: %v", err)
+	}
+	if err := ensureNoTransactionInvoice(ctx, invoiceRepo, transaction.ID); !errors.Is(err, ErrTransactionInvoiceAlreadyExists) {
+		t.Fatalf("external link before deletion: %v", err)
+	}
+	if err := invoiceRepo.SoftDelete(ctx, 1, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := flow.validateInvoiceCreation(ctx, transaction); err != nil {
+		t.Fatalf("replacement after deletion: %v", err)
+	}
+	if err := ensureNoTransactionInvoice(ctx, invoiceRepo, transaction.ID); err != nil {
+		t.Fatalf("external link after deletion: %v", err)
+	}
+}
+
 func optionalString(value string) dto.Optional[string] {
 	return dto.Optional[string]{Set: true, Value: &value}
 }
@@ -628,9 +650,9 @@ func (r *transactionInvoiceTestRepository) Create(
 	invoice *models.TransactionInvoice,
 	items []*models.TransactionInvoiceItem,
 ) error {
+	invoice.ID = 501
+	invoice.InvoiceNumber = 9001
 	r.invoice = cloneTransactionInvoiceTestValue(invoice, items)
-	r.invoice.ID = 501
-	r.invoice.InvoiceNumber = 9001
 	r.created = true
 	return nil
 }
