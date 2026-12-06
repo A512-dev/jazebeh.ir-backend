@@ -270,6 +270,10 @@ case "${1:-}" in
   info) exit 0 ;;
   logs)
     if [ "${FAKE_DOCKER_FAIL_LOGS:-}" = "${2:-}" ]; then exit 1; fi
+    if [ "${FAKE_DOCKER_FILTERED_ONLY:-}" = "${2:-}" ]; then
+      printf '%s\\n' 'filtered INFO message'
+      exit 0
+    fi
     case "${2:-}" in
       yamata-campaign-scheduler-beta)
         printf '%s\\n' \\
@@ -375,6 +379,35 @@ esac
         self.assertIn("app ERROR keep", first.stdout)
         self.assertNotIn("003cunavailable", first.stdout)
         self.assertNotIn("PayamSMS response", first.stdout)
+
+    def test_capture_records_when_no_log_entries_match_filter(self):
+        helper = Path(__file__).with_name("capture-production-beta-container-logs.sh")
+        timestamp = "2026-12-07_12-34-56+0330"
+        marker = (
+            "[deployment-logs] No container log entries matched the capture filter.\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            directory_path = Path(directory)
+            self._fake_commands(directory_path)
+            result = subprocess.run(
+                [str(helper)],
+                check=True,
+                capture_output=True,
+                text=True,
+                env={
+                    **os.environ,
+                    "PATH": f"{directory_path}:{os.environ['PATH']}",
+                    "YAMATA_DEPLOYMENT_LOG_ROOT": str(directory_path / "logs"),
+                    "FAKE_DOCKER_FILTERED_ONLY": "yamata-app-beta",
+                },
+            )
+
+            app_log = next((directory_path / "logs").iterdir()) / (
+                f"{timestamp}_yamata-app-beta.log"
+            )
+            self.assertEqual(app_log.read_text(encoding="utf-8"), marker)
+
+        self.assertIn(marker, result.stdout)
 
     def test_capture_failure_is_reported(self):
         helper = Path(__file__).with_name("capture-production-beta-container-logs.sh")

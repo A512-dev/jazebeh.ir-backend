@@ -88,6 +88,14 @@ capture_container_logs() {
 		die "Unsupported container: $container"
 		;;
 	esac
+
+	# A healthy deployment can have no messages that pass the intentionally
+	# narrow safety filter above. Record that fact instead of leaving a
+	# misleading zero-byte capture file behind.
+	if [[ ! -s "$log_file" ]]; then
+		printf '[deployment-logs] No container log entries matched the capture filter.\n' |
+			tee -a "$log_file"
+	fi
 }
 
 capture_container_logs yamata-campaign-scheduler-beta
