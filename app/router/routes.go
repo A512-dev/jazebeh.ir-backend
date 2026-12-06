@@ -566,19 +566,19 @@ func (r *FiberRouter) SetupRoutes() {
 	acl.Post("/requests", r.accessControlHandler.CreateRequest)
 	acl.Post("/requests/:uuid/decision", r.accessControlHandler.ApproveRequest)
 
-	// Public short-link redirect (no auth)
-	r.app.Get("/s/:uid", r.shortLinkHandler.Visit)
-	r.app.Get("/:uid", r.shortLinkHandler.Visit)
-
-	// Public tst short-link redirect (no auth)
-	// Handles /s/tst7df343 and /tst7df343
-	r.app.Get("/s/tst:uid", r.shortLinkHandler.Visit)
-	r.app.Get("/tst:uid", r.shortLinkHandler.Visit)
+	registerShortLinkRoutes(r.app, r.shortLinkHandler)
 
 	// Not found handler
 	r.app.Use(r.notFoundHandler)
 
 	log.Println("Routes configured successfully")
+}
+
+func registerShortLinkRoutes(app fiber.Router, handler handlers.ShortLinkHandlerInterface) {
+	app.Get("/s/tst:uid", handler.Visit)
+	app.Get("/tst:uid", handler.Visit)
+	app.Get("/s/:uid", handler.Visit)
+	app.Get("/:uid", handler.Visit)
 }
 
 func (r *FiberRouter) registerPaymentCallback(payments fiber.Router) {

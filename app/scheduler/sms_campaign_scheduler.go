@@ -33,6 +33,7 @@ const (
 	smsStatusJobMaxRetry               = 3
 	smsStatusJobTokenTTL               = 5 * time.Minute
 	smsStatusJobMaxConcurrentCampaigns = 10
+	smsStatusJobTimeout                = time.Minute
 	// A provider call is allowed to consume the full status-job deadline. Keep
 	// a small separate budget for recording a failed attempt afterwards, or an
 	// expired provider context would leave the job due forever.
@@ -1454,19 +1455,19 @@ func (s *SMSCampaignScheduler) processSMSStatusJobGroup(parent context.Context, 
 		providerName, providerErr := statusJobProvider(job)
 		if providerErr != nil {
 			err = providerErr
-		} else if providerName == models.SMSProviderPayamSMS {
+		} else if providerName == models.SMSProviderPayamSMS && len(job.TrackingIDs) > 0 {
 			tokenCtx, tokenCancel := context.WithTimeout(parent, 30*time.Second)
 			payamToken, tokenErr := s.getPayamStatusToken(tokenCtx)
 			tokenCancel()
 			if tokenErr != nil {
 				err = fmt.Errorf("get PayamSMS status token: %w", tokenErr)
 			} else {
-				jobCtx, jobCancel := context.WithTimeout(parent, 2*time.Minute)
+				jobCtx, jobCancel := context.WithTimeout(parent, smsStatusJobTimeout)
 				err = s.handleStatusJob(jobCtx, job, payamToken)
 				jobCancel()
 			}
 		} else {
-			jobCtx, jobCancel := context.WithTimeout(parent, 2*time.Minute)
+			jobCtx, jobCancel := context.WithTimeout(parent, smsStatusJobTimeout)
 			err = s.handleStatusJob(jobCtx, job, "")
 			jobCancel()
 		}
@@ -1491,6 +1492,9 @@ func (s *SMSCampaignScheduler) processSMSStatusJobGroup(parent context.Context, 
 					fmt.Sprintf("SMS scheduler: status job id=%d has failed %d times with error: %v", job.ID, job.RetryCount, err),
 				)
 			}
+			// Re-query before considering later checks. Even a terminal failure
+			// might not have been persisted successfully.
+			return
 		} else {
 			s.logger.Printf("SMS scheduler: handle status job id=%d succeeded", job.ID)
 		}
@@ -1529,83 +1533,137 @@ func (s *SMSCampaignScheduler) handleStatusJob(ctx context.Context, job *models.
 	if providerName != models.SMSProviderPayamSMS {
 		return s.handleExternalSMSStatusJob(ctx, job, providerName)
 	}
-	fetchStartedAt := time.Now()
-	statusResult, fetchErr := s.smsClient.FetchStatus(ctx, jazzAccessToken, []string(job.TrackingIDs))
-	job.RawProviderResponse = statusResult.RawResponse
-	if fetchErr != nil {
-		fetchErr = fmt.Errorf("fetch PayamSMS delivery status tracking_id_count=%d elapsed=%s: %w",
-			len(job.TrackingIDs),
-			time.Since(fetchStartedAt).Round(time.Millisecond),
-			fetchErr,
-		)
-		return s.markSMSStatusJobFailure(ctx, job, fetchErr)
-	}
-	statusItems := statusResult.Items
+	for len(job.TrackingIDs) > 0 {
+		batchSize := min(len(job.TrackingIDs), payamStatusFetchBatchSize)
+		fetchStartedAt := time.Now()
+		statusResult, fetchErr := s.smsClient.FetchStatus(ctx, jazzAccessToken, []string(job.TrackingIDs[:batchSize]))
+		job.RawProviderResponse = statusResult.RawResponse
+		if fetchErr != nil {
+			fetchErr = fmt.Errorf("fetch PayamSMS delivery status tracking_id_count=%d elapsed=%s: %w",
+				batchSize, time.Since(fetchStartedAt).Round(time.Millisecond), fetchErr)
+			return s.markSMSStatusJobFailure(ctx, job, fetchErr)
+		}
+		if err := validatePayamStatusBatch(job.TrackingIDs[:batchSize], statusResult.Items); err != nil {
+			return s.markSMSStatusJobFailure(ctx, job, err)
+		}
+		// Persist the results and cursor together, even if the request deadline
+		// expired immediately after the provider returned successfully.
+		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), smsStatusJobFailurePersistTimeout)
+		nextJob := *job
+		nextJob.TrackingIDs = append(pq.StringArray{}, job.TrackingIDs[batchSize:]...)
+		txErr := repository.WithTransaction(persistCtx, s.db, func(txCtx context.Context) error {
+			now := utils.UTCNow()
 
-	txErr := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
-		now := utils.UTCNow()
-
-		statusRows := make([]*models.SMSStatusResult, 0, len(statusItems))
-		for _, item := range statusItems {
-			// BUG FIX 7: was `job.TrackingIDs[idx]` (positional array index). The provider
-			// API is not guaranteed to return results in the same order as the request, so
-			// correlating by position silently maps status results to the wrong tracking IDs.
-			// Use the TrackingID that the provider echoes back in each response item instead.
-			trackingID := strings.TrimSpace(item.TrackingID)
-			if trackingID == "" {
-				continue
+			statusRows := make([]*models.SMSStatusResult, 0, len(statusResult.Items))
+			for _, item := range statusResult.Items {
+				// BUG FIX 7: was `job.TrackingIDs[idx]` (positional array index). The provider
+				// API is not guaranteed to return results in the same order as the request, so
+				// correlating by position silently maps status results to the wrong tracking IDs.
+				// Use the TrackingID that the provider echoes back in each response item instead.
+				trackingID := strings.TrimSpace(item.TrackingID)
+				if trackingID == "" {
+					continue
+				}
+				statusRows = append(statusRows, &models.SMSStatusResult{
+					JobID:                 job.ID,
+					ProcessedCampaignID:   job.ProcessedCampaignID,
+					TrackingID:            trackingID,
+					ServerID:              item.ServerID,
+					Provider:              models.SMSProviderPayamSMS,
+					ProviderStatusText:    utils.ToPtr(strings.TrimSpace(item.Status)),
+					TotalParts:            &item.TotalParts,
+					TotalDeliveredParts:   &item.TotalDeliveredParts,
+					TotalUndeliveredParts: &item.TotalUndeliveredParts,
+					TotalUnknownParts:     &item.TotalUnknownParts,
+					Status:                &item.Status,
+					Metadata:              json.RawMessage(`{}`),
+				})
 			}
-			statusRows = append(statusRows, &models.SMSStatusResult{
-				JobID:                 job.ID,
-				ProcessedCampaignID:   job.ProcessedCampaignID,
-				TrackingID:            trackingID,
-				ServerID:              item.ServerID,
-				Provider:              models.SMSProviderPayamSMS,
-				ProviderStatusText:    utils.ToPtr(strings.TrimSpace(item.Status)),
-				TotalParts:            &item.TotalParts,
-				TotalDeliveredParts:   &item.TotalDeliveredParts,
-				TotalUndeliveredParts: &item.TotalUndeliveredParts,
-				TotalUnknownParts:     &item.TotalUnknownParts,
-				Status:                &item.Status,
-				Metadata:              json.RawMessage(`{}`),
-			})
+			if err := s.resRepo.SaveBatch(txCtx, statusRows); err != nil {
+				return err
+			}
+			nextJob.Error = nil
+			nextJob.RetryCount = 0
+			nextJob.UpdatedAt = now
+			return s.jobRepo.Update(txCtx, &nextJob)
+		})
+		cancel()
+		if txErr != nil {
+			return s.markSMSStatusJobFailure(ctx, job, fmt.Errorf("persist PayamSMS delivery status results: %w", txErr))
 		}
-		if err := s.resRepo.SaveBatch(txCtx, statusRows); err != nil {
-			return err
-		}
-		job.ExecutedAt = &now
-		job.Error = nil
-		job.UpdatedAt = now
-		return s.jobRepo.Update(txCtx, job)
-	})
-	if txErr != nil {
-		return fmt.Errorf("persist PayamSMS delivery status results: %w", txErr)
+		*job = nextJob
 	}
 
-	stats, err := s.updateProcessedCampaignStats(ctx, job.ProcessedCampaignID)
+	// An empty cursor is a durable publication-pending state. Keep the job due
+	// until publication succeeds so a timeout or restart can retry it.
+	publicationCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	stats, err := s.updateProcessedCampaignStats(publicationCtx, job.ProcessedCampaignID)
 	if err != nil {
-		return fmt.Errorf("calculate PayamSMS delivery statistics: %w", err)
+		return s.markSMSStatusJobFailure(publicationCtx, job, fmt.Errorf("calculate PayamSMS delivery statistics: %w", err))
 	}
 
 	if stats != nil {
-		pc, err := s.pcRepo.ByID(ctx, job.ProcessedCampaignID)
+		pc, err := s.pcRepo.ByID(publicationCtx, job.ProcessedCampaignID)
 		if err != nil {
-			return fmt.Errorf("load processed campaign for PayamSMS statistics: %w", err)
+			return s.markSMSStatusJobFailure(publicationCtx, job, fmt.Errorf("load processed campaign for PayamSMS statistics: %w", err))
 		}
 		if pc == nil {
-			return fmt.Errorf("processed campaign not found for processed campaign id=%d", job.ProcessedCampaignID)
+			return s.markSMSStatusJobFailure(publicationCtx, job, fmt.Errorf("processed campaign not found for processed campaign id=%d", job.ProcessedCampaignID))
 		}
-		publish, err := shouldPublishCurrentProcessedCampaignStatistics(ctx, s.jobRepo, pc, stats)
+		publish, err := s.shouldPublishPayamStatistics(publicationCtx, job, pc, stats)
 		if err != nil {
-			return fmt.Errorf("check PayamSMS delivery statistics finality: %w", err)
+			return s.markSMSStatusJobFailure(publicationCtx, job, fmt.Errorf("check PayamSMS delivery statistics finality: %w", err))
 		}
 		if publish {
-			if err := s.botClient.PushCampaignStatistics(ctx, pc.CampaignID, stats); err != nil {
-				return fmt.Errorf("push PayamSMS delivery statistics to campaign API campaign_id=%d: %w", pc.CampaignID, err)
+			if err := s.botClient.PushCampaignStatistics(publicationCtx, pc.CampaignID, stats); err != nil {
+				return s.markSMSStatusJobFailure(publicationCtx, job, fmt.Errorf("push PayamSMS delivery statistics to campaign API campaign_id=%d: %w", pc.CampaignID, err))
 			}
 		}
 	}
+	return s.markSMSStatusJobExecuted(publicationCtx, job, nil)
+}
+
+func validatePayamStatusBatch(ids []string, items []PayamStatusResponse) error {
+	expected := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" || expected[id] {
+			return fmt.Errorf("invalid or duplicate PayamSMS status request ID")
+		}
+		expected[id] = true
+	}
+	for _, item := range items {
+		id := strings.TrimSpace(item.TrackingID)
+		if !expected[id] {
+			return fmt.Errorf("PayamSMS status response contains an unexpected or duplicate tracking ID")
+		}
+		delete(expected, id)
+	}
+	if len(expected) != 0 {
+		return fmt.Errorf("PayamSMS status response omitted %d of %d tracking IDs", len(expected), len(ids))
+	}
 	return nil
+}
+
+func (s *SMSCampaignScheduler) shouldPublishPayamStatistics(ctx context.Context, job *models.CampaignStatusJob, pc *models.ProcessedCampaign, stats map[string]any) (bool, error) {
+	if shouldPushCurrentProcessedCampaignStatistics(pc, stats) {
+		return true, nil
+	}
+	if pc == nil || !pc.IsCurrent || stats == nil {
+		return false, nil
+	}
+	sent, ok := stats["aggregatedTotalSent"].(int64)
+	if !ok || sent != 0 {
+		return false, nil
+	}
+	finality, ok := s.jobRepo.(interface {
+		DeliveryStatusFinalExceptJob(context.Context, uint, uint) (bool, error)
+	})
+	if !ok {
+		return false, nil
+	}
+	return finality.DeliveryStatusFinalExceptJob(ctx, pc.ID, job.ID)
 }
 
 func (s *SMSCampaignScheduler) updateProcessedCampaignStats(ctx context.Context, processedCampaignID uint) (map[string]any, error) {

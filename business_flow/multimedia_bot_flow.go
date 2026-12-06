@@ -38,7 +38,7 @@ func (f *MultimediaBotFlowImpl) DownloadMultimediaByBot(ctx context.Context, med
 		return "", "", nil, err
 	}
 	if asset == nil {
-		return "", "", nil, NewBusinessError("MULTIMEDIA_NOT_FOUND", "multimedia not found", nil)
+		return generateWhiteImagePreview()
 	}
 
 	cleanPath, err := sanitizeMultimediaPath(asset.StoredPath)

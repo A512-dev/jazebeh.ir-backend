@@ -123,7 +123,9 @@ func (c *httpSplusClient) SendMessage(ctx context.Context, botID string, reqBody
 	if reqBody == nil {
 		return nil, fmt.Errorf("splus request body is nil")
 	}
-	payload, err := json.Marshal(reqBody)
+	normalizedBody := *reqBody
+	normalizedBody.PhoneNumber = strings.TrimPrefix(strings.TrimSpace(normalizedBody.PhoneNumber), "+")
+	payload, err := json.Marshal(normalizedBody)
 	if err != nil {
 		return nil, err
 	}

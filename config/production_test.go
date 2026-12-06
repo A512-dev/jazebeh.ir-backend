@@ -369,6 +369,40 @@ func TestLoadSchedulerConfigReadsPayamBalanceMonitorSettings(t *testing.T) {
 	}
 }
 
+func TestLoadSchedulerConfigReadsCandooBalanceMonitorSettings(t *testing.T) {
+	t.Setenv("CANDOO_BALANCE_MONITOR_ENABLED", "false")
+	t.Setenv("CANDOO_BALANCE_MONITOR_INTERVAL", "19m")
+	t.Setenv("CANDOO_BALANCE_MONITOR_THRESHOLD_TOMANS", "987654321")
+	t.Setenv("CANDOO_BALANCE_MONITOR_MAX_ALERT_INTERVAL", "4h")
+
+	cfg := loadSchedulerConfig()
+	if cfg.CandooBalanceMonitorEnabled {
+		t.Fatal("CandooBalanceMonitorEnabled = true, want false")
+	}
+	if cfg.CandooBalanceMonitorInterval != 19*time.Minute {
+		t.Fatalf("CandooBalanceMonitorInterval = %s, want 19m", cfg.CandooBalanceMonitorInterval)
+	}
+	if cfg.CandooBalanceMonitorThresholdTomans != 987654321 {
+		t.Fatalf("CandooBalanceMonitorThresholdTomans = %d, want 987654321", cfg.CandooBalanceMonitorThresholdTomans)
+	}
+	if cfg.CandooBalanceMonitorMaxAlertInterval != 4*time.Hour {
+		t.Fatalf("CandooBalanceMonitorMaxAlertInterval = %s, want 4h", cfg.CandooBalanceMonitorMaxAlertInterval)
+	}
+}
+
+func TestCandooBalanceMonitorDefaultsToCandooSMSState(t *testing.T) {
+	t.Setenv("CANDOO_SMS_ENABLED", "true")
+	t.Setenv("CANDOO_BALANCE_MONITOR_ENABLED", "")
+	if !loadSchedulerConfig().CandooBalanceMonitorEnabled {
+		t.Fatal("CandooBalanceMonitorEnabled = false, want Candoo SMS default true")
+	}
+
+	t.Setenv("CANDOO_BALANCE_MONITOR_ENABLED", "false")
+	if loadSchedulerConfig().CandooBalanceMonitorEnabled {
+		t.Fatal("CandooBalanceMonitorEnabled = true, want explicit false")
+	}
+}
+
 func TestReadConfigTextFilePreservesMultilineContent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "prompt")
 	want := "first line\n\n  indented line\nlast line\n"
@@ -586,6 +620,23 @@ func TestValidateProductionConfigRejectsOverflowingPayamBalanceThreshold(t *test
 	err := ValidateProductionConfig(cfg)
 	if err == nil || !strings.Contains(err.Error(), "PAYAM_BALANCE_MONITOR_THRESHOLD_TOMANS") {
 		t.Fatalf("validation error = %v, want threshold range failure", err)
+	}
+}
+
+func TestValidateProductionConfigRejectsInvalidCandooBalanceMonitorSettings(t *testing.T) {
+	cfg := &ProductionConfig{Scheduler: SchedulerConfig{
+		CampaignExecutionEnabled:            true,
+		CandooBalanceMonitorEnabled:         true,
+		CandooBalanceMonitorThresholdTomans: 922_337_203_685_477_581,
+	}}
+	err := ValidateProductionConfig(cfg)
+	if err == nil {
+		t.Fatal("invalid Candoo balance-monitor configuration unexpectedly passed validation")
+	}
+	for _, want := range []string{"CANDOO_SMS_API_KEY", "CANDOO_BALANCE_MONITOR_THRESHOLD_TOMANS"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("validation error %q does not include %q", err, want)
+		}
 	}
 }
 

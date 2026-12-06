@@ -36,6 +36,14 @@ func (mockPayamBalanceClient) FetchBalance(context.Context) (int64, error) {
 }
 func NewMockPayamBalanceClient() PayamBalanceClient { return mockPayamBalanceClient{} }
 
+type mockCandooBalanceClient struct{}
+
+func (mockCandooBalanceClient) FetchBalance(context.Context) (int64, error) {
+	log.Print("mock provider=candoo action=balance")
+	return 9223372036854775800, nil
+}
+func NewMockCandooBalanceClient() CandooBalanceClient { return mockCandooBalanceClient{} }
+
 // mockSMSProvider keeps provider selection and durable scheduler paths intact
 // while avoiding both Candoo send and status HTTP calls in mock mode.
 type mockSMSProvider struct {

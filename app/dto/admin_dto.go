@@ -26,10 +26,10 @@ type AdminCaptchaInitResponse struct {
 }
 
 type AdminCaptchaVerifyRequest struct {
-	ChallengeID string  `json:"challenge_id" validate:"required"`
-	Username    string  `json:"username"     validate:"required,min=3,max=255"`
-	Password    string  `json:"password"     validate:"required,min=8,max=100"`
-	UserAngle   float64 `json:"user_angle"   validate:"required"`
+	ChallengeID string   `json:"challenge_id" validate:"required"`
+	Username    string   `json:"username"     validate:"required,min=3,max=255"`
+	Password    string   `json:"password"     validate:"required,min=8,max=100"`
+	UserAngle   *float64 `json:"user_angle"   validate:"required"`
 }
 
 type AdminLoginInitResponse struct {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
+	"github.com/amirphl/Yamata-no-Orochi/utils"
 )
 
 // ShortLinkVisitFlow resolves a short link and tracks a click
@@ -59,8 +60,18 @@ func (f *ShortLinkVisitFlowImpl) Visit(ctx context.Context, uid string, userAgen
 		IP:                 ip,
 		CreatedAt:          time.Now().UTC(),
 	}
-	if f.clickBuffer != nil {
-		f.clickBuffer.Enqueue(click)
+	if f.clickBuffer == nil {
+		utils.LogShortLinkEvent("error", "short_link_click_tracking_unavailable", map[string]any{
+			"request_id":    stringFromCtx(ctx, utils.RequestIDKey),
+			"uid":           row.UID,
+			"short_link_id": row.ID,
+		})
+	} else if !f.clickBuffer.Enqueue(click) {
+		utils.LogShortLinkEvent("error", "short_link_click_enqueue_failed", map[string]any{
+			"request_id":    stringFromCtx(ctx, utils.RequestIDKey),
+			"uid":           row.UID,
+			"short_link_id": row.ID,
+		})
 	}
 	return row.LongLink, nil
 }
