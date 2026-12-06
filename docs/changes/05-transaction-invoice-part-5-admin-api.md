@@ -28,3 +28,9 @@ Goal: expose invoice creation, lookup, update, and soft deletion through the exi
 - Documented the four routes, invoice conflicts, Jalali date format, tomans, manual line totals, 10% default tax, overrides, item replacement, and soft deletion in Swagger annotations.
 - Added schema annotations so optional request fields are described as JSON values instead of internal presence-wrapper objects. Swagger 2 represents item entries as generic objects; their field names and units are documented in the items description.
 - Regenerated `docs/docs.go`, `docs/swagger.json`, and `docs/swagger.yaml` with the repository's pinned swag version. Authentication and full API verification remain in the part 5 checks.
+
+## Part 5 checks
+
+- Added authorization middleware coverage for unauthenticated, finance, and support requests to the invoice route; added handler coverage for CRUD, validation, immutable fields, missing records, and conflicts.
+- These tests exercise the middleware and handlers in isolated Fiber apps with test doubles. They do not prove complete router authentication or database-backed HTTP CRUD; those checks remain outstanding.
+- Seller and buyer economic-number fields remain absent by the existing schema decision recorded in part 3. Date validation checks format rather than Jalali calendar validity.
