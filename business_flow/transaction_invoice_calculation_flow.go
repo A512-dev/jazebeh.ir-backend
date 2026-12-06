@@ -45,7 +45,7 @@ func buildTransactionInvoice(
 	}
 	applyTransactionInvoiceBuyerDefaults(invoice, req, customer)
 
-	if err := recalculateInvoice(invoice, &req.TransactionInvoiceContentRequest, true, true, nil); err != nil {
+	if err := recalculateInvoice(invoice, &req.TransactionInvoiceContentRequest, true, true); err != nil {
 		return nil, err
 	}
 	return invoice, nil
@@ -67,7 +67,7 @@ func applyTransactionInvoiceUpdate(
 	invoice := cloneInvoice(existing)
 	itemsChanged := req.Items.Set
 	applyTransactionInvoiceContent(invoice, &req.TransactionInvoiceContentRequest)
-	if err := recalculateInvoice(invoice, &req.TransactionInvoiceContentRequest, itemsChanged, false, existing); err != nil {
+	if err := recalculateInvoice(invoice, &req.TransactionInvoiceContentRequest, itemsChanged, false); err != nil {
 		return nil, err
 	}
 	return invoice, nil
@@ -78,7 +78,6 @@ func recalculateInvoice(
 	content *dto.TransactionInvoiceContentRequest,
 	itemsChanged bool,
 	isCreate bool,
-	previous *models.TransactionInvoice,
 ) error {
 	if (itemsChanged || isCreate) && !content.ServiceSubtotal.Set {
 		subtotal, ok, err := subtotalFromItems(invoice.Items)
@@ -98,7 +97,7 @@ func recalculateInvoice(
 			if !isCreate {
 				invoice.Tax = nil
 			}
-		} else if isCreate || taxWasDefault(previous) {
+		} else {
 			tax := defaultTaxFromSubtotal(*invoice.ServiceSubtotal)
 			invoice.Tax = &tax
 		}
@@ -133,13 +132,6 @@ func defaultTaxFromSubtotal(subtotal int64) int64 {
 		}
 	}
 	return quotient
-}
-
-func taxWasDefault(previous *models.TransactionInvoice) bool {
-	if previous == nil || previous.Tax == nil || previous.ServiceSubtotal == nil {
-		return true
-	}
-	return *previous.Tax == defaultTaxFromSubtotal(*previous.ServiceSubtotal)
 }
 
 func subtotalFromItems(items []models.TransactionInvoiceItem) (int64, bool, error) {

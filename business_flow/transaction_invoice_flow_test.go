@@ -311,7 +311,7 @@ func TestUpdateTransactionInvoicePreservesOmittedAndReplacesItems(t *testing.T) 
 	if len(updated.Items) != 2 || updated.Items[0].Position != 1 || updated.Items[1].Position != 2 {
 		t.Fatalf("replaced item positions = %#v", updated.Items)
 	}
-	if updated.ServiceSubtotal == nil || *updated.ServiceSubtotal != 32 || updated.PayableTotal == nil || *updated.PayableTotal != 44 {
+	if updated.ServiceSubtotal == nil || *updated.ServiceSubtotal != 32 || updated.Tax == nil || *updated.Tax != 3 || updated.PayableTotal == nil || *updated.PayableTotal != 37 {
 		t.Fatalf("downstream recalculation failed: subtotal=%v payable=%v", updated.ServiceSubtotal, updated.PayableTotal)
 	}
 
@@ -328,6 +328,28 @@ func TestUpdateTransactionInvoicePreservesOmittedAndReplacesItems(t *testing.T) 
 	}
 	if len(updated.Items) != 0 || updated.PayableTotal == nil || *updated.PayableTotal != 0 {
 		t.Fatalf("explicit item replacement/zero failed: %#v", updated)
+	}
+}
+
+func TestInvoiceRecalculationHonorsSameRequestOverrides(t *testing.T) {
+	subtotal, tax, charges, payable := int64(100), int64(40), int64(2), int64(142)
+	existing := &models.TransactionInvoice{ServiceSubtotal: &subtotal, Tax: &tax, Charges: &charges, PayableTotal: &payable}
+	newSubtotal, customTax, customPayable := int64(200), int64(7), int64(999)
+	updated, err := applyTransactionInvoiceUpdate(existing, &dto.UpdateTransactionInvoiceRequest{TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{
+		ServiceSubtotal: optionalInt64(newSubtotal), Tax: optionalInt64(customTax), PayableTotal: optionalInt64(customPayable),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Tax == nil || *updated.Tax != customTax || updated.PayableTotal == nil || *updated.PayableTotal != customPayable {
+		t.Fatalf("same-request overrides were lost: tax=%v payable=%v", updated.Tax, updated.PayableTotal)
+	}
+	updated, err = applyTransactionInvoiceUpdate(updated, &dto.UpdateTransactionInvoiceRequest{TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{ServiceSubtotal: optionalInt64(300)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Tax == nil || *updated.Tax != 30 || updated.PayableTotal == nil || *updated.PayableTotal != 332 {
+		t.Fatalf("dependency change did not recalculate: tax=%v payable=%v", updated.Tax, updated.PayableTotal)
 	}
 }
 
