@@ -425,13 +425,21 @@ func (s *TokenServiceImpl) ValidateAdminToken(token string) (*AdminTokenClaims, 
 	if !ok {
 		return nil, ErrTokenInvalid
 	}
+	issuer, ok := claims["iss"].(string)
+	if !ok || issuer != s.issuer {
+		return nil, ErrTokenInvalid
+	}
+	audience, ok := claims["aud"].(string)
+	if !ok || audience != s.audience {
+		return nil, ErrTokenInvalid
+	}
 
 	adminID, ok := claims["admin_id"].(float64)
 	if !ok {
 		return nil, ErrTokenInvalid
 	}
 	tokenType, ok := claims["token_type"].(string)
-	if !ok {
+	if !ok || tokenType != "access" {
 		return nil, ErrTokenInvalid
 	}
 	tokenID, ok := claims["jti"].(string)

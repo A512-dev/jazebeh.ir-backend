@@ -398,6 +398,68 @@ func TestGetTokenClaims(t *testing.T) {
 	}
 }
 
+func TestValidateAdminTokenRejectsRefreshToken(t *testing.T) {
+	service, err := createTestTokenService()
+	require.NoError(t, err)
+
+	accessToken, refreshToken, err := service.GenerateAdminTokens(42)
+	require.NoError(t, err)
+
+	claims, err := service.ValidateAdminToken(accessToken)
+	require.NoError(t, err)
+	assert.Equal(t, uint(42), claims.AdminID)
+	assert.Equal(t, "access", claims.TokenType)
+
+	claims, err = service.ValidateAdminToken(refreshToken)
+	assert.ErrorIs(t, err, ErrTokenInvalid)
+	assert.Nil(t, claims)
+}
+
+func TestValidateAdminTokenRequiresConfiguredIssuerAndAudience(t *testing.T) {
+	const secret = "test-secret-key-for-jwt-signing-32-chars"
+	issuerService, err := NewTokenService(
+		15*time.Minute,
+		7*24*time.Hour,
+		"admin-issuer",
+		"admin-audience",
+		false,
+		"",
+		"",
+		secret,
+	)
+	require.NoError(t, err)
+
+	accessToken, _, err := issuerService.GenerateAdminTokens(42)
+	require.NoError(t, err)
+
+	for _, tt := range []struct {
+		name     string
+		issuer   string
+		audience string
+	}{
+		{name: "wrong issuer", issuer: "other-issuer", audience: "admin-audience"},
+		{name: "wrong audience", issuer: "admin-issuer", audience: "other-audience"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verifier, err := NewTokenService(
+				15*time.Minute,
+				7*24*time.Hour,
+				tt.issuer,
+				tt.audience,
+				false,
+				"",
+				"",
+				secret,
+			)
+			require.NoError(t, err)
+
+			claims, err := verifier.ValidateAdminToken(accessToken)
+			assert.ErrorIs(t, err, ErrTokenInvalid)
+			assert.Nil(t, claims)
+		})
+	}
+}
+
 func TestTokenExpiration(t *testing.T) {
 	// Create service with very short TTL for testing expiration
 	service, err := NewTokenService(

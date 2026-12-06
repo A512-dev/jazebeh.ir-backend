@@ -41,7 +41,36 @@ type AdminAuthFlowImpl struct {
 
 // adminLoginOTPMaxAttempts is intentionally separate from authOTPMaxAttempts so
 // the admin and user limits can be tuned independently without silent coupling.
-const adminLoginOTPMaxAttempts = 5
+const (
+	adminLoginOTPMaxAttempts = 5
+	adminDummyPasswordHash   = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
+)
+
+var saveAdminLoginChallengeScript = redis.NewScript(`
+local index = redis.call("SET", KEYS[2], ARGV[2], "NX", "PX", ARGV[3])
+if not index then
+    return 0
+end
+redis.call("SET", KEYS[1], ARGV[1], "PX", ARGV[3])
+return 1
+`)
+
+var deleteAdminLoginChallengeScript = redis.NewScript(`
+if redis.call("GET", KEYS[2]) == ARGV[1] then
+    redis.call("DEL", KEYS[2])
+end
+redis.call("DEL", KEYS[1], KEYS[3])
+return 1
+`)
+
+var consumeAdminLoginChallengeScript = redis.NewScript(`
+local consumed = redis.call("DEL", KEYS[1])
+if redis.call("GET", KEYS[2]) == ARGV[1] then
+    redis.call("DEL", KEYS[2])
+end
+redis.call("DEL", KEYS[3])
+return consumed
+`)
 
 type adminLoginChallenge struct {
 	ChallengeID string    `json:"challenge_id"`
@@ -101,12 +130,12 @@ func (af *AdminAuthFlowImpl) Verify(
 	if len(req.Username) == 0 || len(req.Password) == 0 {
 		return nil, NewBusinessError("ADMIN_LOGIN_VALIDATION_FAILED", "Admin login validation failed", ErrAuthenticationFailed)
 	}
-	if len(req.ChallengeID) == 0 {
+	if len(req.ChallengeID) == 0 || req.UserAngle == nil {
 		return nil, NewBusinessError("CAPTCHA_INVALID", "Captcha challenge missing", ErrInvalidCaptcha)
 	}
 
 	// Verify captcha first
-	if af.captchaSvc == nil || !af.captchaSvc.VerifyRotate(ctx, req.ChallengeID, req.UserAngle) {
+	if af.captchaSvc == nil || !af.captchaSvc.VerifyRotate(ctx, req.ChallengeID, *req.UserAngle) {
 		return nil, NewBusinessError("CAPTCHA_INVALID", "Captcha validation failed", ErrInvalidCaptcha)
 	}
 	if err := af.enforceAdminLoginRateLimit(ctx, req.Username, metadata); err != nil {
@@ -118,17 +147,12 @@ func (af *AdminAuthFlowImpl) Verify(
 	if err != nil {
 		return nil, NewBusinessError("ADMIN_LOOKUP_FAILED", "Failed to lookup admin", err)
 	}
-	if admin == nil {
-		_ = af.recordAdminLoginFailure(ctx, req.Username, metadata)
-		return nil, NewBusinessError("ADMIN_LOGIN_FAILED", "Admin login failed", ErrAuthenticationFailed)
+	passwordHash := adminDummyPasswordHash
+	if admin != nil {
+		passwordHash = admin.PasswordHash
 	}
-	if !utils.IsTrue(admin.IsActive) {
-		_ = af.recordAdminLoginFailure(ctx, req.Username, metadata)
-		return nil, NewBusinessError("ADMIN_LOGIN_FAILED", "Admin login failed", ErrAuthenticationFailed)
-	}
-
-	// Verify password
-	if err := bcrypt.CompareHashAndPassword([]byte(admin.PasswordHash), []byte(req.Password)); err != nil {
+	passwordErr := bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(req.Password))
+	if admin == nil || !utils.IsTrue(admin.IsActive) || passwordErr != nil {
 		_ = af.recordAdminLoginFailure(ctx, req.Username, metadata)
 		return nil, NewBusinessError("ADMIN_LOGIN_FAILED", "Admin login failed", ErrAuthenticationFailed)
 	}
@@ -168,7 +192,8 @@ func (af *AdminAuthFlowImpl) VerifyOTP(
 	if req == nil {
 		return nil, NewBusinessError("ADMIN_LOGIN_OTP_VALIDATION_FAILED", "Admin OTP validation failed", ErrInvalidOTPCode)
 	}
-	if strings.TrimSpace(req.ChallengeID) == "" || !isSixDigitCode(req.OTPCode) {
+	req.ChallengeID = strings.TrimSpace(req.ChallengeID)
+	if req.ChallengeID == "" || !isSixDigitCode(req.OTPCode) {
 		return nil, NewBusinessError("ADMIN_LOGIN_OTP_VALIDATION_FAILED", "Admin OTP validation failed", ErrInvalidOTPCode)
 	}
 	if af.rc == nil {
@@ -281,8 +306,24 @@ func (af *AdminAuthFlowImpl) issueOrReuseOTP(ctx context.Context, adminID uint, 
 
 	message := fmt.Sprintf(af.messageCfg.SigninVerificationCodeTemplate, otpCode)
 	adminID64 := int64(adminID)
-	if err := af.saveAdminLoginChallenge(ctx, challenge, utils.OTPExpiry); err != nil {
+	created, err := af.saveAdminLoginChallenge(ctx, challenge, utils.OTPExpiry)
+	if err != nil {
 		return nil, err
+	}
+	if !created {
+		existing, ttl, err := af.getExistingChallengeByAdminID(ctx, adminID)
+		if err != nil {
+			return nil, err
+		}
+		return &dto.AdminLoginInitResponse{
+			Message:           "OTP already generated and sent",
+			ChallengeID:       existing.ChallengeID,
+			MaskedPhone:       dto.MaskPhoneNumber(mobile),
+			OTPSent:           true,
+			AlreadySent:       true,
+			OTPExpiresAt:      utils.UTCNowAdd(ttl),
+			RequiresTwoFactor: true,
+		}, nil
 	}
 	if err := af.otpSMSSvc.SendOTP(ctx, recipient, message, &adminID64); err != nil {
 		_ = af.deleteAdminLoginChallenge(ctx, challengeID, adminID)
@@ -321,55 +362,69 @@ func (af *AdminAuthFlowImpl) getAdminLoginChallenge(ctx context.Context, challen
 	if err := json.Unmarshal([]byte(payload), &challenge); err != nil {
 		return nil, 0, err
 	}
-	ttl := af.rc.TTL(ctx, key).Val()
+	ttl, err := af.rc.TTL(ctx, key).Result()
+	if err != nil {
+		return nil, 0, err
+	}
 	if ttl <= 0 {
 		return nil, 0, ErrNoValidOTPFound
 	}
 	return &challenge, ttl, nil
 }
 
-func (af *AdminAuthFlowImpl) saveAdminLoginChallenge(ctx context.Context, challenge *adminLoginChallenge, ttl time.Duration) error {
+func (af *AdminAuthFlowImpl) saveAdminLoginChallenge(ctx context.Context, challenge *adminLoginChallenge, ttl time.Duration) (bool, error) {
 	if challenge == nil {
-		return ErrNoValidOTPFound
+		return false, ErrNoValidOTPFound
 	}
 	payload, err := json.Marshal(challenge)
 	if err != nil {
-		return err
+		return false, err
 	}
-	pipe := af.rc.TxPipeline()
-	pipe.Set(ctx, af.adminLoginChallengeKey(challenge.ChallengeID), payload, ttl)
-	pipe.Set(ctx, af.adminLoginIndexKey(challenge.AdminID), challenge.ChallengeID, ttl)
-	_, err = pipe.Exec(ctx)
-	return err
+	created, err := saveAdminLoginChallengeScript.Run(
+		ctx,
+		af.rc,
+		[]string{af.adminLoginChallengeKey(challenge.ChallengeID), af.adminLoginIndexKey(challenge.AdminID)},
+		payload,
+		challenge.ChallengeID,
+		ttl.Milliseconds(),
+	).Bool()
+	if err != nil {
+		_ = af.deleteAdminLoginChallenge(ctx, challenge.ChallengeID, challenge.AdminID)
+		return false, err
+	}
+	return created, nil
 }
 
 func (af *AdminAuthFlowImpl) deleteAdminLoginChallenge(ctx context.Context, challengeID string, adminID uint) error {
 	if af.rc == nil {
 		return nil
 	}
-	return af.rc.Del(ctx,
-		af.adminLoginChallengeKey(challengeID),
-		af.adminLoginIndexKey(adminID),
-		af.adminLoginAttemptsKey(challengeID),
+	return deleteAdminLoginChallengeScript.Run(
+		ctx,
+		af.rc,
+		[]string{af.adminLoginChallengeKey(challengeID), af.adminLoginIndexKey(adminID), af.adminLoginAttemptsKey(challengeID)},
+		challengeID,
 	).Err()
 }
 
-// consumeAdminLoginChallenge atomically deletes all three challenge keys in a
-// single MULTI/EXEC and reports whether the challenge key itself was present.
+// consumeAdminLoginChallenge atomically deletes the challenge and its associated
+// keys, and reports whether the challenge key itself was present.
 // Returns (false, nil) when the challenge was already consumed by a concurrent
 // request, which prevents issuing a second token pair from a single OTP code.
 func (af *AdminAuthFlowImpl) consumeAdminLoginChallenge(ctx context.Context, challengeID string, adminID uint) (bool, error) {
 	if af.rc == nil {
 		return true, nil
 	}
-	pipe := af.rc.TxPipeline()
-	challengeDel := pipe.Del(ctx, af.adminLoginChallengeKey(challengeID))
-	pipe.Del(ctx, af.adminLoginIndexKey(adminID))
-	pipe.Del(ctx, af.adminLoginAttemptsKey(challengeID))
-	if _, err := pipe.Exec(ctx); err != nil {
+	consumed, err := consumeAdminLoginChallengeScript.Run(
+		ctx,
+		af.rc,
+		[]string{af.adminLoginChallengeKey(challengeID), af.adminLoginIndexKey(adminID), af.adminLoginAttemptsKey(challengeID)},
+		challengeID,
+	).Int64()
+	if err != nil {
 		return false, err
 	}
-	return challengeDel.Val() > 0, nil
+	return consumed > 0, nil
 }
 
 func (af *AdminAuthFlowImpl) adminLoginChallengeKey(challengeID string) string {
