@@ -143,7 +143,7 @@ func (f *MultimediaFlowImpl) DownloadMultimedia(ctx context.Context, customerID 
 		return "", "", nil, err
 	}
 	if asset == nil {
-		return "", "", nil, NewBusinessError("MULTIMEDIA_NOT_FOUND", "multimedia not found", nil)
+		return generateWhiteImagePreview()
 	}
 	if asset.CustomerID != customerID {
 		return "", "", nil, NewBusinessError("FORBIDDEN", "access denied", nil)
@@ -181,7 +181,7 @@ func (f *MultimediaFlowImpl) PreviewMultimedia(ctx context.Context, customerID u
 		return "", "", nil, err
 	}
 	if asset == nil {
-		return "", "", nil, NewBusinessError("MULTIMEDIA_NOT_FOUND", "multimedia not found", nil)
+		return generateWhiteImagePreview()
 	}
 	if asset.CustomerID != customerID {
 		return "", "", nil, NewBusinessError("FORBIDDEN", "access denied", nil)
