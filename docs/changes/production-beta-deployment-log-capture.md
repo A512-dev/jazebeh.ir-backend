@@ -6,6 +6,10 @@ topology check succeeds. The capture uses the existing container-specific `awk`
 filters and writes through `tee`, so matching entries remain visible on the
 terminal.
 
+When no entries pass a container's filter, its log file records that explicit
+outcome rather than remaining empty. This distinguishes a quiet, healthy
+container from an absent capture while retaining the existing safety filters.
+
 Each run creates a unique directory under
 `deployment-history/container-logs/`. Log and metadata filenames begin with a
 human-readable local timestamp such as `2026-12-07_12-34-56+0330`. The metadata
@@ -18,7 +22,7 @@ Run `scripts/capture-production-beta-container-logs.sh` directly to take an
 additional snapshot. Set `YAMATA_DEPLOYMENT_LOG_ROOT` to override the default
 output directory.
 
-Validation: all 28 script-hardening tests pass. Focused fake-Docker tests cover
+Validation: all 29 script-hardening tests pass. Focused fake-Docker tests cover
 exact filtering, metadata, timestamped filenames, unique repeated captures,
-failure propagation, and the post-validation deployment call order. Bash syntax
-and Git whitespace checks also pass.
+non-empty quiet captures, failure propagation, and the post-validation
+deployment call order. Bash syntax and Git whitespace checks also pass.
