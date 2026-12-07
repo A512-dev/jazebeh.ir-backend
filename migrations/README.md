@@ -4,10 +4,10 @@ This directory contains the ordered PostgreSQL schema history for Yamata no
 Orochi. The current schema head is:
 
 ```text
-0175_add_note_to_deposit_receipts.sql
+0177_add_admin_detach_invoice_audit_action.sql
 ```
 
-There are 177 numbered up files and 174 numbered down files. Both aggregate
+There are 179 numbered up files and 176 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -27,15 +27,15 @@ number—is the migration identity:
 - `0104_create_sent_rubika_messages`
 - `0104_create_splus_status_results`
 
-New changes should use the next unused ordinal (`0176` after the current head),
+New changes should use the next unused ordinal (`0178` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 177 up files.
-[`run_all_down.sql`](run_all_down.sql) includes all 174 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 179 up files.
+[`run_all_down.sql`](run_all_down.sql) includes all 176 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.
@@ -357,3 +357,7 @@ At head, the schema supports:
 9. Test the up migration and rollback on a disposable copy with
    `ON_ERROR_STOP=1`, including realistic data volume and failure recovery.
 10. Run affected application tests and update schema/API/operations docs.
+
+### `0177`: detach invoice audit action
+
+Adds `admin_detach_invoice_from_transaction` to the audit action enum. Apply before deploying the corresponding backend. The down migration is a no-op.

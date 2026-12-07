@@ -17,9 +17,9 @@ func logAdminAction(
 	customerID *uint,
 	metadata map[string]any,
 	err error,
-) {
+) error {
 	if auditRepo == nil {
-		return
+		return nil
 	}
 
 	if metadata == nil {
@@ -39,7 +39,10 @@ func logAdminAction(
 		metadata["error"] = err.Error()
 	}
 
-	metaBytes, _ := json.Marshal(metadata)
+	metaBytes, marshalErr := json.Marshal(metadata)
+	if marshalErr != nil {
+		return marshalErr
+	}
 
 	audit := &models.AuditLog{
 		Action:      action,
@@ -63,7 +66,7 @@ func logAdminAction(
 		audit.RequestID = &reqID
 	}
 
-	_ = auditRepo.Save(ctx, audit)
+	return auditRepo.Save(ctx, audit)
 }
 
 func adminIDFromContext(ctx context.Context) (uint, bool) {
