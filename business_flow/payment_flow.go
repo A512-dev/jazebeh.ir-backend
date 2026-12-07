@@ -1942,13 +1942,21 @@ func (p *PaymentFlowImpl) previewProforma(ctx context.Context, customerID uint, 
 		buyerName = *customer.CompanyName
 	}
 	real := uint64(float64(amountWithTax) * 10 / 11)
+	unitPrice := uint64(DefaultTransactionInvoiceUnitPrice)
+	quantity := fmt.Sprintf("%d.%06d", real/unitPrice, real%unitPrice)
+	quantity = strings.TrimRight(strings.TrimRight(quantity, "0"), ".")
 	return &dto.ProformaPreviewResponse{Success: true, Data: map[string]any{
 		"invoice_number":  invoiceNumber,
 		"date":            utils.UTCNow().Format("2006-01-02"),
 		"amount_with_tax": amountWithTax,
 		"amount":          real,
 		"tax":             amountWithTax - real,
-		"service":         map[string]any{"description": description, "unit": unit},
+		"service": map[string]any{
+			"description": description,
+			"unit":        unit,
+			"unit_price":  unitPrice,
+			"quantity":    quantity,
+		},
 		"buyer": map[string]any{
 			"customer_uuid": customer.UUID.String(),
 			"name":          buyerName,
