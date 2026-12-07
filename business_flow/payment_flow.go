@@ -1889,18 +1889,10 @@ func (p *PaymentFlowImpl) ListDepositReceipts(ctx context.Context, customerID ui
 }
 
 // PreviewProformaInvoice builds data for a proforma invoice JSON preview.
-func (p *PaymentFlowImpl) PreviewProformaInvoice(
-	ctx context.Context,
-	customerID uint,
-	receiptUUID string,
-	lang string,
-) (*dto.ProformaPreviewResponse, error) {
-	lang = strings.ToUpper(strings.TrimSpace(lang))
-	if lang == "" {
-		lang = "EN"
-	}
-	if lang != "EN" && lang != "FA" {
-		return nil, ErrInvalidLanguage
+func (p *PaymentFlowImpl) PreviewProformaInvoice(ctx context.Context, customerID uint, receiptUUID, lang string) (*dto.ProformaPreviewResponse, error) {
+	lang, err := normalizeProformaLanguage(lang)
+	if err != nil {
+		return nil, err
 	}
 	receipt, err := p.depositReceiptRepo.ByUUID(ctx, receiptUUID)
 	if err != nil {
@@ -1909,96 +1901,39 @@ func (p *PaymentFlowImpl) PreviewProformaInvoice(
 	if receipt == nil || receipt.CustomerID != customerID {
 		return nil, ErrDepositReceiptNotFound
 	}
-	amountWithTax := receipt.Amount
-	customer, err := getCustomer(ctx, p.customerRepo, customerID)
+	return p.previewProforma(ctx, customerID, receipt.Amount, receipt.InvoiceNumber, lang)
+}
+
+// PreviewProformaInvoiceByAmount builds proforma data using a user-supplied amount.
+func (p *PaymentFlowImpl) PreviewProformaInvoiceByAmount(ctx context.Context, customerID uint, amountWithTax uint64, lang string) (*dto.ProformaPreviewResponse, error) {
+	lang, err := normalizeProformaLanguage(lang)
 	if err != nil {
 		return nil, err
 	}
-	now := utils.UTCNow()
-	invoiceNumber := receipt.InvoiceNumber
-	real := uint64(float64(amountWithTax) * 10 / 11)
-	tax := amountWithTax - real
-	serviceDesc := "Jazebeh wallet top-up"
-	notes := "This is a proforma invoice. Final invoice will be issued after payment confirmation."
-	sellerName := "Jazebeh Platform"
-	if lang == "FA" {
-		serviceDesc = "شارژ کیف پول جاذبه"
-		notes = "این پیش‌فاکتور است؛ فاکتور نهایی پس از پرداخت و تأیید صادر می‌شود."
-		sellerName = "پلتفرم جاذبه"
-	}
-	buyerName := strings.TrimSpace(customer.RepresentativeFirstName + " " + customer.RepresentativeLastName)
-	if buyerName == "" && customer.CompanyName != nil {
-		buyerName = *customer.CompanyName
-	}
-	data := map[string]any{
-		"invoice_number":  invoiceNumber,
-		"date":            now.Format("2006-01-02"),
-		"amount_with_tax": amountWithTax,
-		"amount":          real,
-		"tax":             tax,
-		"service": map[string]any{
-			"description": serviceDesc,
-		},
-		"buyer": map[string]any{
-			"customer_uuid": customer.UUID.String(),
-			"name":          buyerName,
-			"company_name":  customer.CompanyName,
-			"mobile":        customer.RepresentativeMobile,
-			"company_phone": customer.CompanyPhone,
-			"address":       customer.CompanyAddress,
-			"national_id":   customer.NationalID,
-			"postal_code":   customer.PostalCode,
-			"email":         customer.Email,
-		},
-		"seller": map[string]any{
-			"name":           sellerName,
-			"economic_code":  "N/A",
-			"national_id":    "N/A",
-			"sheba":          "N/A",
-			"bank_name":      "N/A",
-			"account_number": "N/A",
-			"card_number":    "N/A",
-			"iban":           "N/A",
-		},
-		"notes": notes,
-		"lang":  lang,
-	}
-	return &dto.ProformaPreviewResponse{Success: true, Data: data}, nil
+	return p.previewProforma(ctx, customerID, amountWithTax, "-", lang)
 }
 
-// PreviewProformaInvoiceByAmount builds proforma data using a user-supplied amount (no receipt).
-func (p *PaymentFlowImpl) PreviewProformaInvoiceByAmount(
-	ctx context.Context,
-	customerID uint,
-	amountWithTax uint64,
-	lang string,
-) (*dto.ProformaPreviewResponse, error) {
+func normalizeProformaLanguage(lang string) (string, error) {
 	lang = strings.ToUpper(strings.TrimSpace(lang))
 	if lang == "" {
 		lang = "EN"
 	}
 	if lang != "EN" && lang != "FA" {
-		return nil, ErrInvalidLanguage
+		return "", ErrInvalidLanguage
 	}
-	// if amountWithTax < 1000 {
-	// 	return nil, ErrAmountTooLow
-	// }
-	// if amountWithTax%1000 != 0 {
-	// 	return nil, ErrAmountNotMultiple
-	// }
+	return lang, nil
+}
+
+func (p *PaymentFlowImpl) previewProforma(ctx context.Context, customerID uint, amountWithTax uint64, invoiceNumber, lang string) (*dto.ProformaPreviewResponse, error) {
 	customer, err := getCustomer(ctx, p.customerRepo, customerID)
 	if err != nil {
 		return nil, err
 	}
-	now := utils.UTCNow()
-	invoiceNumber := "-"
-	real := uint64(float64(amountWithTax) * 10 / 11)
-	tax := amountWithTax - real
-	serviceDesc := "Jazebeh wallet top-up"
+	description, unit := "Jazebeh wallet top-up", DefaultTransactionInvoiceUnit
 	notes := "This is a proforma invoice. Final invoice will be issued after payment confirmation."
 	sellerName := "Jazebeh Platform"
 	if lang == "FA" {
-		serviceDesc = "شارژ کیف پول جاذبه"
+		description, unit = "بازاریابی عملکردی بر پایه پیام کوتاه", "واحد"
 		notes = "این پیش‌فاکتور است؛ فاکتور نهایی پس از پرداخت و تأیید صادر می‌شود."
 		sellerName = "پلتفرم جاذبه"
 	}
@@ -2006,16 +1941,14 @@ func (p *PaymentFlowImpl) PreviewProformaInvoiceByAmount(
 	if buyerName == "" && customer.CompanyName != nil {
 		buyerName = *customer.CompanyName
 	}
-
-	data := map[string]any{
+	real := uint64(float64(amountWithTax) * 10 / 11)
+	return &dto.ProformaPreviewResponse{Success: true, Data: map[string]any{
 		"invoice_number":  invoiceNumber,
-		"date":            now.Format("2006-01-02"),
+		"date":            utils.UTCNow().Format("2006-01-02"),
 		"amount_with_tax": amountWithTax,
 		"amount":          real,
-		"tax":             tax,
-		"service": map[string]any{
-			"description": serviceDesc,
-		},
+		"tax":             amountWithTax - real,
+		"service":         map[string]any{"description": description, "unit": unit},
 		"buyer": map[string]any{
 			"customer_uuid": customer.UUID.String(),
 			"name":          buyerName,
@@ -2039,8 +1972,7 @@ func (p *PaymentFlowImpl) PreviewProformaInvoiceByAmount(
 		},
 		"notes": notes,
 		"lang":  lang,
-	}
-	return &dto.ProformaPreviewResponse{Success: true, Data: data}, nil
+	}}, nil
 }
 
 // DownloadDepositReceiptFile returns raw receipt file bytes with metadata.
