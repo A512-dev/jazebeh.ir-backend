@@ -58,5 +58,6 @@ type TransactionInvoiceItem struct {
 	Quantity       *string `gorm:"type:numeric"      json:"quantity,omitempty"`
 	UnitPrice      *int64  `gorm:"type:bigint;default:1000000" json:"unit_price,omitempty"`
 	DiscountAmount *int64  `gorm:"type:bigint"       json:"discount_amount,omitempty"`
+	Total          *int64  `gorm:"type:bigint"       json:"total,omitempty"`
 	LineTotal      *int64  `gorm:"type:bigint"       json:"line_total,omitempty"`
 }

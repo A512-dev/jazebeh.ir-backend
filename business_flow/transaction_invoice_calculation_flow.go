@@ -3,6 +3,7 @@ package businessflow
 import (
 	"errors"
 	"math"
+	"math/big"
 	"strings"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
@@ -43,6 +44,9 @@ func buildTransactionInvoice(
 		amount := int64(transaction.Amount)
 		invoice.PayableTotal = &amount
 	}
+	if !req.AccountHolder.Set {
+		invoice.AccountHolder = invoiceStringPtr("شرکت راه‌کارهای هدفمند خلاق")
+	}
 	applyTransactionInvoiceBuyerDefaults(invoice, req, customer)
 
 	if err := recalculateInvoice(invoice, &req.TransactionInvoiceContentRequest, true, true); err != nil {
@@ -79,7 +83,42 @@ func recalculateInvoice(
 	itemsChanged bool,
 	isCreate bool,
 ) error {
-	if (itemsChanged || isCreate) && !content.ServiceSubtotal.Set {
+	if itemsChanged || isCreate {
+		for i := range invoice.Items {
+			item := &invoice.Items[i]
+			req := (*content.Items.Value)[i]
+			if !req.Total.Set && item.Quantity != nil && item.UnitPrice != nil {
+				quantity, ok := new(big.Rat).SetString(*item.Quantity)
+				if !ok {
+					return errors.New("item quantity must be a decimal string")
+				}
+				amount := new(big.Rat).Mul(quantity, new(big.Rat).SetInt64(*item.UnitPrice))
+				q, rem := new(big.Int).QuoRem(amount.Num(), amount.Denom(), new(big.Int))
+				if new(big.Int).Lsh(new(big.Int).Abs(rem), 1).Cmp(amount.Denom()) >= 0 {
+					if amount.Sign() < 0 {
+						q.Sub(q, big.NewInt(1))
+					} else {
+						q.Add(q, big.NewInt(1))
+					}
+				}
+				if !q.IsInt64() {
+					return ErrTransactionInvoiceAmountOverflow
+				}
+				item.Total = invoiceInt64Ptr(q.Int64())
+			}
+			if item.Total != nil {
+				result := big.NewInt(*item.Total)
+				if item.DiscountAmount != nil {
+					result.Sub(result, big.NewInt(*item.DiscountAmount))
+				}
+				if !result.IsInt64() {
+					return ErrTransactionInvoiceAmountOverflow
+				}
+				item.LineTotal = invoiceInt64Ptr(result.Int64())
+			}
+		}
+	}
+	if itemsChanged || isCreate {
 		subtotal, ok, err := subtotalFromItems(invoice.Items)
 		if err != nil {
 			return err
@@ -91,7 +130,7 @@ func recalculateInvoice(
 		}
 	}
 
-	taxDependencyChanged := itemsChanged || content.ServiceSubtotal.Set || isCreate
+	taxDependencyChanged := itemsChanged || isCreate
 	if !content.Tax.Set && taxDependencyChanged {
 		if invoice.ServiceSubtotal == nil {
 			if !isCreate {
@@ -103,7 +142,7 @@ func recalculateInvoice(
 		}
 	}
 
-	payableDependencyChanged := itemsChanged || content.ServiceSubtotal.Set || content.Tax.Set || content.Charges.Set || isCreate
+	payableDependencyChanged := itemsChanged || content.Tax.Set || content.Charges.Set || isCreate
 	if !content.PayableTotal.Set && payableDependencyChanged {
 		if invoice.ServiceSubtotal != nil && invoice.Tax != nil && invoice.Charges != nil {
 			payable, err := addAmounts(*invoice.ServiceSubtotal, *invoice.Tax, *invoice.Charges)

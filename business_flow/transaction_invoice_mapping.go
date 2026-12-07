@@ -22,7 +22,6 @@ func applyTransactionInvoiceContent(value *models.TransactionInvoice, content *d
 	applyOptionalString(&value.IBAN, content.IBAN)
 	applyOptionalString(&value.AccountNumber, content.AccountNumber)
 	applyOptionalString(&value.AccountHolder, content.AccountHolder)
-	applyOptionalInt64(&value.ServiceSubtotal, content.ServiceSubtotal)
 	applyOptionalInt64(&value.Tax, content.Tax)
 	applyOptionalInt64(&value.Charges, content.Charges)
 	applyOptionalInt64(&value.PayableTotal, content.PayableTotal)
@@ -49,7 +48,7 @@ func invoiceItemFromRequest(req dto.TransactionInvoiceItemRequest, position int)
 	applyOptionalString(&item.Quantity, req.Quantity)
 	applyOptionalInt64(&item.UnitPrice, req.UnitPrice)
 	applyOptionalInt64(&item.DiscountAmount, req.DiscountAmount)
-	applyOptionalInt64(&item.LineTotal, req.LineTotal)
+	applyOptionalInt64(&item.Total, req.Total)
 	applyTransactionInvoiceItemDefaults(&item, req)
 
 	return item
@@ -108,6 +107,7 @@ func transactionInvoiceResponse(invoice *models.TransactionInvoice, transactionU
 			Quantity:       cloneString(item.Quantity),
 			UnitPrice:      cloneInt64(item.UnitPrice),
 			DiscountAmount: cloneInt64(item.DiscountAmount),
+			Total:          cloneInt64(item.Total),
 			LineTotal:      cloneInt64(item.LineTotal),
 		})
 	}
@@ -165,6 +165,7 @@ func cloneInvoice(invoice *models.TransactionInvoice) *models.TransactionInvoice
 		clone.Items[i].Quantity = cloneString(invoice.Items[i].Quantity)
 		clone.Items[i].UnitPrice = cloneInt64(invoice.Items[i].UnitPrice)
 		clone.Items[i].DiscountAmount = cloneInt64(invoice.Items[i].DiscountAmount)
+		clone.Items[i].Total = cloneInt64(invoice.Items[i].Total)
 		clone.Items[i].LineTotal = cloneInt64(invoice.Items[i].LineTotal)
 	}
 	return &clone

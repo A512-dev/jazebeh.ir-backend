@@ -3,6 +3,9 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0178_add_invoice_item_total_down.sql...'
+\i migrations/0178_add_invoice_item_total_down.sql
+
 \echo 'Running 0177_add_admin_detach_invoice_audit_action_down.sql...'
 \i migrations/0177_add_admin_detach_invoice_audit_action_down.sql
 

@@ -53,12 +53,13 @@ type TransactionInvoiceContentRequest struct {
 	AccountNumber Optional[string] `json:"account_number,omitempty" swaggertype:"string"`
 	AccountHolder Optional[string] `json:"account_holder,omitempty" swaggertype:"string"`
 
+	// ServiceSubtotal is accepted for compatibility but calculated by the server.
 	ServiceSubtotal Optional[int64] `json:"service_subtotal,omitempty" swaggertype:"integer"`
 	Tax             Optional[int64] `json:"tax,omitempty" swaggertype:"integer"`
 	Charges         Optional[int64] `json:"charges,omitempty" swaggertype:"integer"`
 	PayableTotal    Optional[int64] `json:"payable_total,omitempty" swaggertype:"integer"`
 
-	// Items contain service_code, description, unit, quantity (decimal string), unit_price, discount_amount, and line_total. Amounts are whole tomans.
+	// Items contain service_code, description, unit, quantity (decimal string), unit_price, discount_amount, and total. Amounts are whole tomans.
 	Items Optional[[]TransactionInvoiceItemRequest] `json:"items,omitempty" swaggertype:"array,object"`
 }
 
@@ -96,7 +97,7 @@ type TransactionInvoiceItemRequest struct {
 	Quantity       Optional[string] `json:"quantity,omitempty" swaggertype:"string"`
 	UnitPrice      Optional[int64]  `json:"unit_price,omitempty" swaggertype:"integer"`
 	DiscountAmount Optional[int64]  `json:"discount_amount,omitempty" swaggertype:"integer"`
-	LineTotal      Optional[int64]  `json:"line_total,omitempty" swaggertype:"integer"`
+	Total          Optional[int64]  `json:"total,omitempty" swaggertype:"integer"`
 }
 
 // TransactionInvoiceResponse is the API-facing invoice representation. It
@@ -145,5 +146,6 @@ type TransactionInvoiceItemResponse struct {
 	Quantity       *string `json:"quantity,omitempty"`
 	UnitPrice      *int64  `json:"unit_price,omitempty"`
 	DiscountAmount *int64  `json:"discount_amount,omitempty"`
+	Total          *int64  `json:"total,omitempty"`
 	LineTotal      *int64  `json:"line_total,omitempty"`
 }

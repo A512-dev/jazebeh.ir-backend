@@ -541,5 +541,8 @@
 \echo 'Running 0177_add_admin_detach_invoice_audit_action.sql...'
 \i migrations/0177_add_admin_detach_invoice_audit_action.sql
 
+\echo 'Running 0178_add_invoice_item_total.sql...'
+\i migrations/0178_add_invoice_item_total.sql
+
 \echo 'All migrations completed successfully!'
 \echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.' 

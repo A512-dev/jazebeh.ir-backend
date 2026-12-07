@@ -19,7 +19,7 @@ import (
 )
 
 func TestInvoiceSubtotalOverflowReturnsError(t *testing.T) {
-	items := []dto.TransactionInvoiceItemRequest{{LineTotal: optionalInt64(math.MaxInt64)}, {LineTotal: optionalInt64(1)}}
+	items := []dto.TransactionInvoiceItemRequest{{Total: optionalInt64(math.MaxInt64)}, {Total: optionalInt64(1)}}
 	request := &dto.CreateTransactionInvoiceRequest{TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{Items: dto.Optional[[]dto.TransactionInvoiceItemRequest]{Set: true, Value: &items}}}
 	_, err := buildTransactionInvoice(request, &models.Transaction{ID: 1}, &models.Customer{})
 	if err == nil {
@@ -94,8 +94,8 @@ func TestBuildTransactionInvoiceAppliesDefaultsAndCalculations(t *testing.T) {
 		RepresentativeMobile:    "09120000000",
 	}
 	transaction := &models.Transaction{ID: 42, Amount: 1000}
-	quantityA, priceA, discountA, lineA := "1.5", int64(3), int64(1), int64(4)
-	quantityB, priceB, lineB := "-1.5", int64(1), int64(-2)
+	quantityA, priceA, discountA := "1.5", int64(3), int64(1)
+	quantityB, priceB := "-1.5", int64(1)
 	tax, charges := int64(3), int64(4)
 	req := &dto.CreateTransactionInvoiceRequest{
 		TransactionUUID: "00000000-0000-0000-0000-000000000001",
@@ -103,8 +103,8 @@ func TestBuildTransactionInvoiceAppliesDefaultsAndCalculations(t *testing.T) {
 			Tax:     dto.Optional[int64]{Set: true, Value: &tax},
 			Charges: dto.Optional[int64]{Set: true, Value: &charges},
 			Items: dto.Optional[[]dto.TransactionInvoiceItemRequest]{Set: true, Value: &[]dto.TransactionInvoiceItemRequest{
-				{Quantity: optionalString(quantityA), UnitPrice: optionalInt64(priceA), DiscountAmount: optionalInt64(discountA), LineTotal: optionalInt64(lineA)},
-				{Quantity: optionalString(quantityB), UnitPrice: optionalInt64(priceB), LineTotal: optionalInt64(lineB)},
+				{Quantity: optionalString(quantityA), UnitPrice: optionalInt64(priceA), DiscountAmount: optionalInt64(discountA)},
+				{Quantity: optionalString(quantityB), UnitPrice: optionalInt64(priceB)},
 			}},
 		},
 	}
@@ -151,7 +151,7 @@ func TestBuildTransactionInvoiceExplicitOverridesAndBuyerFallback(t *testing.T) 
 			PayableTotal:    dto.Optional[int64]{Set: true, Value: &payable},
 			Tax:             dto.Optional[int64]{Set: true, Value: &zero},
 			Items: dto.Optional[[]dto.TransactionInvoiceItemRequest]{Set: true, Value: &[]dto.TransactionInvoiceItemRequest{{
-				Quantity: optionalString("2"), UnitPrice: optionalInt64(3), LineTotal: optionalInt64(lineOverride),
+				Quantity: optionalString("2"), UnitPrice: optionalInt64(3), Total: optionalInt64(lineOverride),
 			}}},
 		},
 	}
@@ -163,7 +163,7 @@ func TestBuildTransactionInvoiceExplicitOverridesAndBuyerFallback(t *testing.T) 
 	if invoice.BuyerName == nil || *invoice.BuyerName != "Mina Karimi" {
 		t.Fatalf("representative fallback = %#v", invoice.BuyerName)
 	}
-	if invoice.ServiceSubtotal == nil || *invoice.ServiceSubtotal != subtotal || invoice.PayableTotal == nil || *invoice.PayableTotal != 0 {
+	if invoice.ServiceSubtotal == nil || *invoice.ServiceSubtotal != lineOverride || invoice.PayableTotal == nil || *invoice.PayableTotal != 0 {
 		t.Fatalf("explicit overrides were not preserved: subtotal=%v payable=%v", invoice.ServiceSubtotal, invoice.PayableTotal)
 	}
 	if invoice.Items[0].LineTotal == nil || *invoice.Items[0].LineTotal != lineOverride {
@@ -194,7 +194,7 @@ func TestBuildTransactionInvoiceBuyerDefaultsAndOverrides(t *testing.T) {
 			t.Errorf("buyer %s = %v, want %q", name, field.got, field.want)
 		}
 	}
-	if invoice.SellerName != nil || invoice.SellerNationalID != nil || invoice.SellerRegistrationNumber != nil || invoice.SellerPostalCode != nil || invoice.SellerWebsite != nil || invoice.SellerAddress != nil || invoice.BankName != nil || invoice.IBAN != nil || invoice.AccountNumber != nil || invoice.AccountHolder != nil {
+	if invoice.SellerName != nil || invoice.SellerNationalID != nil || invoice.SellerRegistrationNumber != nil || invoice.SellerPostalCode != nil || invoice.SellerWebsite != nil || invoice.SellerAddress != nil || invoice.BankName != nil || invoice.IBAN != nil || invoice.AccountNumber != nil {
 		t.Fatal("seller and bank details should be blank by default")
 	}
 
@@ -230,7 +230,7 @@ func TestBuildTransactionInvoiceDefaultsTaxFromSubtotalAndAllowsOverride(t *test
 		TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{
 			Charges: dto.Optional[int64]{Set: true, Value: &zeroCharges},
 			Items: dto.Optional[[]dto.TransactionInvoiceItemRequest]{Set: true, Value: &[]dto.TransactionInvoiceItemRequest{{
-				LineTotal: optionalInt64(lineTotal),
+				Total: optionalInt64(lineTotal),
 			}}},
 		},
 	}
@@ -262,7 +262,7 @@ func TestBuildTransactionInvoiceLeavesIncompleteCalculationsUnset(t *testing.T) 
 	customer := &models.Customer{RepresentativeFirstName: "Mina", RepresentativeLastName: "Karimi"}
 	request := &dto.CreateTransactionInvoiceRequest{
 		TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{
-			Items: dto.Optional[[]dto.TransactionInvoiceItemRequest]{Set: true, Value: &[]dto.TransactionInvoiceItemRequest{{Quantity: optionalString("2"), UnitPrice: optionalInt64(3)}}},
+			Items: dto.Optional[[]dto.TransactionInvoiceItemRequest]{Set: true, Value: &[]dto.TransactionInvoiceItemRequest{{Quantity: optionalString("2"), UnitPrice: dto.Optional[int64]{Set: true}}}},
 		},
 	}
 
@@ -297,8 +297,8 @@ func TestUpdateTransactionInvoicePreservesOmittedAndReplacesItems(t *testing.T) 
 	}
 
 	newItems := []dto.TransactionInvoiceItemRequest{
-		{Quantity: optionalString("3"), UnitPrice: optionalInt64(10), LineTotal: optionalInt64(30)},
-		{Quantity: optionalString("1"), UnitPrice: optionalInt64(2), LineTotal: optionalInt64(2)},
+		{Quantity: optionalString("3"), UnitPrice: optionalInt64(10), Total: optionalInt64(30)},
+		{Quantity: optionalString("1"), UnitPrice: optionalInt64(2), Total: optionalInt64(2)},
 	}
 	updated, err = applyTransactionInvoiceUpdate(existing, &dto.UpdateTransactionInvoiceRequest{
 		TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{
@@ -348,8 +348,8 @@ func TestInvoiceRecalculationHonorsSameRequestOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.Tax == nil || *updated.Tax != 30 || updated.PayableTotal == nil || *updated.PayableTotal != 332 {
-		t.Fatalf("dependency change did not recalculate: tax=%v payable=%v", updated.Tax, updated.PayableTotal)
+	if updated.ServiceSubtotal == nil || *updated.ServiceSubtotal != subtotal || updated.Tax == nil || *updated.Tax != customTax || updated.PayableTotal == nil || *updated.PayableTotal != customPayable {
+		t.Fatalf("read-only subtotal changed: tax=%v payable=%v", updated.Tax, updated.PayableTotal)
 	}
 }
 
@@ -379,7 +379,7 @@ func TestUpdateTransactionInvoiceItemReplacementAndClear(t *testing.T) {
 		},
 		ServiceSubtotal: &subtotal, Tax: &tax, Charges: &charges, PayableTotal: &payable,
 	}
-	items := []dto.TransactionInvoiceItemRequest{{Description: optionalString(second), LineTotal: optionalInt64(secondTotal)}}
+	items := []dto.TransactionInvoiceItemRequest{{Description: optionalString(second), Total: optionalInt64(secondTotal)}}
 	updated, err := applyTransactionInvoiceUpdate(existing, &dto.UpdateTransactionInvoiceRequest{TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{
 		Items: dto.Optional[[]dto.TransactionInvoiceItemRequest]{Set: true, Value: &items},
 	}})
@@ -414,8 +414,8 @@ func TestUpdateTransactionInvoiceReordersItems(t *testing.T) {
 		Charges: &charges,
 	}
 	items := []dto.TransactionInvoiceItemRequest{
-		{Description: optionalString(second), LineTotal: optionalInt64(secondTotal)},
-		{Description: optionalString(first), LineTotal: optionalInt64(firstTotal)},
+		{Description: optionalString(second), Total: optionalInt64(secondTotal)},
+		{Description: optionalString(first), Total: optionalInt64(firstTotal)},
 	}
 	updated, err := applyTransactionInvoiceUpdate(existing, &dto.UpdateTransactionInvoiceRequest{TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{
 		Items: dto.Optional[[]dto.TransactionInvoiceItemRequest]{Set: true, Value: &items},
@@ -572,7 +572,7 @@ func TestTransactionInvoiceFlowPersistsThroughRepository(t *testing.T) {
 		TransactionUUID: transaction.UUID.String(),
 		TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{
 			Items: dto.Optional[[]dto.TransactionInvoiceItemRequest]{Set: true, Value: &[]dto.TransactionInvoiceItemRequest{{
-				LineTotal: optionalInt64(lineTotal),
+				Total: optionalInt64(lineTotal),
 			}}},
 		},
 	}
@@ -710,4 +710,99 @@ func cloneTransactionInvoiceTestValue(
 		clone.Items[i] = *item
 	}
 	return clone
+}
+
+func TestInvoiceLineTotalCalculation(t *testing.T) {
+	tests := []struct {
+		name                string
+		item                dto.TransactionInvoiceItemRequest
+		wantTotal, wantLine *int64
+		wantOverflow        bool
+	}{
+		{name: "rounded decimal less discount", item: dto.TransactionInvoiceItemRequest{Quantity: optionalString("1.5"), UnitPrice: optionalInt64(3), DiscountAmount: optionalInt64(1)}, wantTotal: invoiceInt64Ptr(5), wantLine: invoiceInt64Ptr(4)},
+		{name: "negative rounding", item: dto.TransactionInvoiceItemRequest{Quantity: optionalString("-1.5"), UnitPrice: optionalInt64(1)}, wantTotal: invoiceInt64Ptr(-2), wantLine: invoiceInt64Ptr(-2)},
+		{name: "editable total overrides default", item: dto.TransactionInvoiceItemRequest{Quantity: optionalString("2"), UnitPrice: optionalInt64(5), Total: optionalInt64(50), DiscountAmount: optionalInt64(8)}, wantTotal: invoiceInt64Ptr(50), wantLine: invoiceInt64Ptr(42)},
+		{name: "explicit null total stays incomplete", item: dto.TransactionInvoiceItemRequest{Quantity: optionalString("2"), Total: dto.Optional[int64]{Set: true}}},
+		{name: "missing quantity", item: dto.TransactionInvoiceItemRequest{}},
+		{name: "product overflow", item: dto.TransactionInvoiceItemRequest{Quantity: optionalString("2"), UnitPrice: optionalInt64(math.MaxInt64)}, wantOverflow: true},
+		{name: "subtraction overflow", item: dto.TransactionInvoiceItemRequest{Total: optionalInt64(math.MaxInt64), DiscountAmount: optionalInt64(-1)}, wantOverflow: true},
+		{name: "minimum discount overflow", item: dto.TransactionInvoiceItemRequest{Total: optionalInt64(0), DiscountAmount: optionalInt64(math.MinInt64)}, wantOverflow: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			items := []dto.TransactionInvoiceItemRequest{tc.item}
+			invoice, err := buildTransactionInvoice(&dto.CreateTransactionInvoiceRequest{TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{Items: dto.Optional[[]dto.TransactionInvoiceItemRequest]{Set: true, Value: &items}}}, &models.Transaction{}, &models.Customer{})
+			if tc.wantOverflow {
+				if !errors.Is(err, ErrTransactionInvoiceAmountOverflow) {
+					t.Fatalf("error = %v, want overflow", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := invoice.Items[0]
+			if (got.Total == nil) != (tc.wantTotal == nil) || got.Total != nil && *got.Total != *tc.wantTotal {
+				t.Fatalf("total = %v, want %v", got.Total, tc.wantTotal)
+			}
+			if (got.LineTotal == nil) != (tc.wantLine == nil) || got.LineTotal != nil && *got.LineTotal != *tc.wantLine {
+				t.Fatalf("line_total = %v, want %v", got.LineTotal, tc.wantLine)
+			}
+		})
+	}
+}
+
+func TestInvoiceItemDiscountUpdateRecalculatesInvoice(t *testing.T) {
+	oldTotal, oldLine, subtotal, tax, charges, payable := int64(100), int64(90), int64(90), int64(9), int64(3), int64(102)
+	existing := &models.TransactionInvoice{Items: []models.TransactionInvoiceItem{{Total: &oldTotal, LineTotal: &oldLine}}, ServiceSubtotal: &subtotal, Tax: &tax, Charges: &charges, PayableTotal: &payable}
+	items := []dto.TransactionInvoiceItemRequest{{Total: optionalInt64(100), DiscountAmount: optionalInt64(25)}}
+	updated, err := applyTransactionInvoiceUpdate(existing, &dto.UpdateTransactionInvoiceRequest{TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{Items: dto.Optional[[]dto.TransactionInvoiceItemRequest]{Set: true, Value: &items}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *updated.Items[0].LineTotal != 75 || *updated.ServiceSubtotal != 75 || *updated.Tax != 8 || *updated.PayableTotal != 86 {
+		t.Fatalf("incorrect recalculation: %+v, line %+v", updated, updated.Items[0])
+	}
+	if *existing.Items[0].LineTotal != 90 || *existing.PayableTotal != 102 {
+		t.Fatal("original invoice changed")
+	}
+}
+
+func TestInvoiceAcceptsCalculatedFieldsAndRecalculatesFromEditedItems(t *testing.T) {
+	var req dto.UpdateTransactionInvoiceRequest
+	if err := json.Unmarshal([]byte(`{"service_subtotal":90,"items":[{"total":100,"discount_amount":25,"line_total":90}]}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	subtotal, tax, charges, payable := int64(90), int64(9), int64(3), int64(102)
+	existing := &models.TransactionInvoice{ServiceSubtotal: &subtotal, Tax: &tax, Charges: &charges, PayableTotal: &payable}
+	updated, err := applyTransactionInvoiceUpdate(existing, &req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *updated.Items[0].LineTotal != 75 || *updated.ServiceSubtotal != 75 || *updated.Tax != 8 || *updated.PayableTotal != 86 {
+		t.Fatalf("unexpected totals: %+v item %+v", updated, updated.Items[0])
+	}
+}
+
+func TestInvoiceDefaultAccountHolder(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input dto.Optional[string]
+		want  *string
+	}{
+		{name: "omitted", want: invoiceStringPtr("شرکت راه‌کارهای هدفمند خلاق")},
+		{name: "custom", input: optionalString("Custom"), want: invoiceStringPtr("Custom")},
+		{name: "empty", input: optionalString(""), want: invoiceStringPtr("")},
+		{name: "null", input: dto.Optional[string]{Set: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			invoice, err := buildTransactionInvoice(&dto.CreateTransactionInvoiceRequest{TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{AccountHolder: tc.input}}, &models.Transaction{}, &models.Customer{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (invoice.AccountHolder == nil) != (tc.want == nil) || invoice.AccountHolder != nil && *invoice.AccountHolder != *tc.want {
+				t.Fatalf("account holder = %v, want %v", invoice.AccountHolder, tc.want)
+			}
+		})
+	}
 }

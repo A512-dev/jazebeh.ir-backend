@@ -43,6 +43,8 @@ func TestTransactionInvoiceHandlers(t *testing.T) {
 		{name: "immutable transaction uuid", method: http.MethodPut, path: "/api/v1/admin/payments/transaction-invoices/" + id, body: `{"TRANSACTION_UUID":"` + id + `"}`, want: http.StatusBadRequest},
 		{name: "delete", method: http.MethodDelete, path: "/api/v1/admin/payments/transaction-invoices/" + id, want: http.StatusOK},
 		{name: "invalid uuid", method: http.MethodGet, path: "/api/v1/admin/payments/transaction-invoices/invalid", want: http.StatusBadRequest},
+		{name: "calculated line total accepted on create", method: http.MethodPost, path: "/api/v1/admin/payments/transaction-invoices", body: `{"transaction_uuid":"` + id + `","items":[{"line_total":3}]}`, want: http.StatusCreated},
+		{name: "calculated line total accepted on update", method: http.MethodPut, path: "/api/v1/admin/payments/transaction-invoices/" + id, body: `{"items":[{"line_total":null}]}`, want: http.StatusOK},
 		{name: "invalid quantity", method: http.MethodPut, path: "/api/v1/admin/payments/transaction-invoices/" + id, body: `{"items":[{"quantity":"bad"}]}`, want: http.StatusBadRequest},
 		{name: "invalid date format", method: http.MethodPut, path: "/api/v1/admin/payments/transaction-invoices/" + id, body: `{"invoice_date":"today"}`, want: http.StatusBadRequest},
 		{name: "amount overflow", method: http.MethodPut, path: "/api/v1/admin/payments/transaction-invoices/" + id, body: `{}`, err: businessflow.ErrTransactionInvoiceAmountOverflow, want: http.StatusBadRequest},

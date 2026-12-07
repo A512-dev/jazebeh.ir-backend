@@ -684,7 +684,7 @@ func (h *PaymentAdminHandler) createRequestContextWithTimeout(
 
 // CreateTransactionInvoice creates an editable invoice for a transaction.
 // @Summary Create transaction invoice
-// @Description Creates an editable invoice for a transaction UUID. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. Line totals are entered manually; omitted tax defaults to 10 percent of subtotal. Explicit totals override calculations. An active or external invoice causes a conflict.
+// @Description Creates an editable invoice for a transaction UUID. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. Line totals and service subtotal are calculated by the server; submitted values are ignored. Line total is editable total minus discount; omitted tax defaults to 10 percent of subtotal. Explicit totals override calculations. An active or external invoice causes a conflict.
 // @Tags Payments Admin
 // @Accept json
 // @Produce json
@@ -740,7 +740,7 @@ func (h *PaymentAdminHandler) GetTransactionInvoice(c fiber.Ctx) error {
 
 // UpdateTransactionInvoice updates the active invoice content.
 // @Summary Update transaction invoice
-// @Description Omitted fields are preserved; null clears a field. An items array replaces existing items in order. Line totals are manually entered; subtotal, default tax and payable recalculate when dependencies change unless explicitly supplied. Invoice number and transaction association are immutable.
+// @Description Omitted fields are preserved; null clears a field. An items array replaces existing items in order. Submitted line totals and service subtotal are ignored; line totals and subtotal are recalculated from items, while default tax and payable recalculate when dependencies change unless explicitly supplied. Invoice number and transaction association are immutable.
 // @Tags Payments Admin
 // @Accept json
 // @Produce json

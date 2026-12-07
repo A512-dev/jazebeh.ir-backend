@@ -31,9 +31,18 @@ func TestTransactionInvoiceSwaggerItems(t *testing.T) {
 		}
 	}
 	properties := document.Definitions["dto.TransactionInvoiceItemRequest"].Properties
-	for name, kind := range map[string]string{"service_code": "string", "description": "string", "unit": "string", "quantity": "string", "unit_price": "integer", "discount_amount": "integer", "line_total": "integer"} {
+	for name, kind := range map[string]string{"service_code": "string", "description": "string", "unit": "string", "quantity": "string", "unit_price": "integer", "discount_amount": "integer", "total": "integer"} {
 		if properties[name].Type != kind {
 			t.Errorf("%s type = %q, want %q", name, properties[name].Type, kind)
+		}
+	}
+}
+
+func TestInvoiceItemAcceptsCalculatedLineTotal(t *testing.T) {
+	for _, input := range []string{`{"line_total":5}`, `{"line_total":null}`, `{"LINE_TOTAL":5}`} {
+		var item TransactionInvoiceItemRequest
+		if err := json.Unmarshal([]byte(input), &item); err != nil {
+			t.Fatalf("rejected %s: %v", input, err)
 		}
 	}
 }
