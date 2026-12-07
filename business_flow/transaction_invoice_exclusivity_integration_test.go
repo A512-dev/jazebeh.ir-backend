@@ -148,4 +148,99 @@ func TestTransactionInvoiceExclusivityPostgres(t *testing.T) {
 	if _, err := invoiceFlow.Create(ctx, request); !errors.Is(err, ErrTransactionExternalInvoiceExists) {
 		t.Fatalf("invoice after external link: %v", err)
 	}
+
+	// A detach keeps unrelated JSONB values intact and permits a replacement structured invoice.
+	var stored string
+	if err := db.Raw(`SELECT metadata->>'customer_invoice_uuid' FROM transactions WHERE uuid = ?`, transactionUUID).Scan(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`UPDATE transactions SET metadata = jsonb_set(metadata, '{nested}', '{"number":9007199254740993}'::jsonb) WHERE uuid = ?`, transactionUUID).Error; err != nil {
+		t.Fatal(err)
+	}
+	transactionID := uuid.MustParse(transactionUUID)
+	result, err := paymentFlow.DetachInvoiceFromTransaction(ctx, transactionID, 1, nil)
+	if err != nil || !result.Detached {
+		t.Fatalf("detach: result=%+v err=%v", result, err)
+	}
+	var preserved string
+	if err := db.Raw(`SELECT metadata->'nested'->>'number' FROM transactions WHERE uuid = ?`, transactionUUID).Scan(&preserved).Error; err != nil || preserved != "9007199254740993" {
+		t.Fatalf("nested value=%s err=%v", preserved, err)
+	}
+	result, err = paymentFlow.DetachInvoiceFromTransaction(ctx, transactionID, 1, nil)
+	if err != nil || result.Detached {
+		t.Fatalf("repeat detach: result=%+v err=%v", result, err)
+	}
+	if _, err := invoiceFlow.Create(ctx, request); err != nil {
+		t.Fatalf("structured replacement: %v", err)
+	}
+	// The admin list projects the same active ID as the document endpoint.
+	if err := db.Exec(`CREATE TABLE customers (id BIGINT PRIMARY KEY, account_type_id BIGINT, deleted_at TIMESTAMPTZ)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`CREATE TABLE account_types (id BIGINT PRIMARY KEY, deleted_at TIMESTAMPTZ)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO customers (id) VALUES (7)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	rows, err := transactionRepo.GetAdminListWithCustomer(ctx, models.TransactionFilter{}, "id DESC", 100, 0)
+	if err != nil {
+		t.Fatalf("list projection: %v", err)
+	}
+	detail, err := invoiceFlow.GetByTransactionUUID(ctx, transactionUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, row := range rows {
+		if row.UUID == transactionID {
+			found = true
+			if row.TransactionInvoiceID == nil || *row.TransactionInvoiceID != detail.ID {
+				t.Fatalf("list invoice ID=%v detail=%d", row.TransactionInvoiceID, detail.ID)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("transaction absent from admin list")
+	}
+	if _, err := paymentFlow.DetachInvoiceFromTransaction(ctx, transactionID, 1, nil); !errors.Is(err, ErrTransactionInvoiceAlreadyExists) {
+		t.Fatalf("structured conflict: %v", err)
+	}
+	if err := invoiceFlow.SoftDelete(ctx, transactionUUID); err != nil {
+		t.Fatal(err)
+	}
+	replacementFile := uuid.New()
+	if _, err := paymentFlow.AddInvoiceToTransaction(ctx, &dto.AdminAddInvoiceToTransactionRequest{TransactionUUID: transactionUUID, CustomerInvoiceUUID: replacementFile.String()}, 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	results := make(chan *dto.AdminDetachInvoiceResponse, 2)
+	failures := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			<-start
+			result, err := paymentFlow.DetachInvoiceFromTransaction(ctx, transactionID, 1, nil)
+			results <- result
+			failures <- err
+		}()
+	}
+	close(start)
+	firstResult, secondResult := <-results, <-results
+	if err := <-failures; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-failures; err != nil {
+		t.Fatal(err)
+	}
+	if firstResult.Detached == secondResult.Detached {
+		t.Fatalf("concurrent results: %+v %+v", firstResult, secondResult)
+	}
+	for _, value := range []string{`""`, `42`, `"00000000-0000-0000-0000-000000000000"`, `"invalid"`} {
+		if err := db.Exec(`UPDATE transactions SET metadata = jsonb_set(metadata, '{customer_invoice_uuid}', ?::jsonb) WHERE uuid = ?`, value, transactionUUID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if _, err := paymentFlow.DetachInvoiceFromTransaction(ctx, transactionID, 1, nil); !errors.Is(err, ErrTransactionInvoiceAssociationInvalid) {
+			t.Fatalf("association %s: %v", value, err)
+		}
+	}
 }

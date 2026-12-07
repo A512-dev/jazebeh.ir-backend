@@ -41,6 +41,9 @@ type invoiceRouterPaymentHandler struct {
 }
 
 func (invoiceRouterPaymentHandler) GetTransactionInvoice(c fiber.Ctx) error { return c.SendStatus(204) }
+func (invoiceRouterPaymentHandler) DetachInvoiceFromTransaction(c fiber.Ctx) error {
+	return c.SendStatus(204)
+}
 
 type invoiceStubAuthHandlerInterface struct{ handlers.AuthHandlerInterface }
 type invoiceStubBundleHandlerInterface struct {
@@ -162,6 +165,23 @@ func TestTransactionInvoiceFullRouterAuthorization(t *testing.T) {
 		accessControlHandler:           invoiceStubAccessControlHandlerInterface{},
 	}
 	r.SetupRoutes()
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{{"", 401}, {"support", 403}, {"finance", 204}} {
+		request := httptest.NewRequest("DELETE", "/api/v1/admin/payments/transactions/00000000-0000-0000-0000-000000000001/invoice", nil)
+		if tc.token != "" {
+			request.Header.Set("Authorization", "Bearer "+tc.token)
+		}
+		response, err := app.Test(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != tc.want {
+			t.Errorf("detach token %q: got %d, want %d", tc.token, response.StatusCode, tc.want)
+		}
+	}
 	for _, tc := range []struct {
 		token string
 		want  int

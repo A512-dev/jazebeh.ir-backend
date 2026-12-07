@@ -23,6 +23,7 @@ import (
 
 // PaymentAdminHandlerInterface defines the contract for admin payment handlers.
 type PaymentAdminHandlerInterface interface {
+	DetachInvoiceFromTransaction(c fiber.Ctx) error
 	ChargeWallet(c fiber.Ctx) error
 	PreviewWalletChargeImpact(c fiber.Ctx) error
 	ListDepositReceipts(c fiber.Ctx) error
@@ -832,4 +833,51 @@ func validateTransactionInvoiceContent(content *dto.TransactionInvoiceContentReq
 		}
 	}
 	return nil
+}
+
+// DetachInvoiceFromTransaction removes the uploaded invoice association.
+// @Summary Detach uploaded invoice from transaction
+// @Tags Payments Admin
+// @Produce json
+// @Param transaction_uuid path string true "Transaction UUID"
+// @Success 200 {object} dto.APIResponse{data=dto.AdminDetachInvoiceResponse}
+// @Failure 400 {object} dto.APIResponse
+// @Failure 401 {object} dto.APIResponse
+// @Failure 403 {object} dto.APIResponse
+// @Failure 404 {object} dto.APIResponse
+// @Failure 409 {object} dto.APIResponse
+// @Failure 500 {object} dto.APIResponse
+// @Router /api/v1/admin/payments/transactions/{transaction_uuid}/invoice [delete]
+func (h *PaymentAdminHandler) DetachInvoiceFromTransaction(c fiber.Ctx) error {
+	transactionID, err := uuid.Parse(c.Params("transaction_uuid"))
+	if err != nil || transactionID == uuid.Nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "transaction_uuid is invalid", "TRANSACTION_UUID_INVALID", nil)
+	}
+	adminID, ok := c.Locals("admin_id").(uint)
+	if !ok || adminID == 0 {
+		return h.ErrorResponse(c, fiber.StatusUnauthorized, "Admin ID not found in context", "MISSING_ADMIN_ID", nil)
+	}
+	metadata := businessflow.NewClientMetadata(c.IP(), c.Get("User-Agent"))
+	metadata.SetRequestID(strings.TrimSpace(c.Get("X-Request-ID")))
+	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/admin/payments/transactions/:transaction_uuid/invoice", 30*time.Second)
+	defer cancel()
+	result, err := h.paymentAdminFlow.DetachInvoiceFromTransaction(ctx, transactionID, adminID, metadata)
+	if err != nil {
+		switch {
+		case errors.Is(err, businessflow.ErrTransactionNotFound):
+			return h.ErrorResponse(c, fiber.StatusNotFound, "Transaction not found", "TRANSACTION_NOT_FOUND", nil)
+		case errors.Is(err, businessflow.ErrTransactionInvoiceAlreadyExists):
+			return h.ErrorResponse(c, fiber.StatusConflict, "Transaction already has an active invoice", "TRANSACTION_INVOICE_ALREADY_EXISTS", nil)
+		case errors.Is(err, businessflow.ErrTransactionInvoiceAssociationInvalid):
+			return h.ErrorResponse(c, fiber.StatusConflict, "Stored invoice association is invalid", "TRANSACTION_INVOICE_ASSOCIATION_INVALID", nil)
+		default:
+			log.Println("Admin detach invoice failed", err)
+			return h.ErrorResponse(c, fiber.StatusInternalServerError, "Failed to detach invoice", "ADMIN_DETACH_INVOICE_FAILED", nil)
+		}
+	}
+	message := "Transaction has no attached invoice"
+	if result.Detached {
+		message = "Invoice detached from transaction"
+	}
+	return h.SuccessResponse(c, fiber.StatusOK, message, result)
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 
@@ -19,6 +20,7 @@ import (
 
 // PaymentAdminFlow handles admin-only payment business logic.
 type PaymentAdminFlow interface {
+	DetachInvoiceFromTransaction(ctx context.Context, transactionUUID uuid.UUID, adminID uint, metadata *ClientMetadata) (*dto.AdminDetachInvoiceResponse, error)
 	AdminChargeWallet(
 		ctx context.Context,
 		req *dto.AdminChargeWalletRequest,
@@ -1103,19 +1105,20 @@ func (p *PaymentFlowImpl) convertTransactionHistoryRecordToTransactionHistoryIte
 			NationalID:              transaction.Customer.NationalID,
 			AccountType:             transaction.Customer.AccountType.TypeName,
 		},
-		Status:              status,
-		Amount:              amount,
-		CustomerCredit:      customerCredit,
-		AgencyShareWithTax:  agencyShareWithTax,
-		Currency:            transaction.Currency,
-		Operation:           operation,
-		Source:              source,
-		DepositMethod:       depositMethod,
-		DateTime:            transaction.CreatedAt,
-		ExternalRef:         externalRef,
-		BalanceBefore:       balanceBefore,
-		BalanceAfter:        balanceAfter,
-		CustomerInvoiceUUID: customerInvoiceUUID,
+		Status:               status,
+		Amount:               amount,
+		CustomerCredit:       customerCredit,
+		AgencyShareWithTax:   agencyShareWithTax,
+		Currency:             transaction.Currency,
+		Operation:            operation,
+		Source:               source,
+		DepositMethod:        depositMethod,
+		DateTime:             transaction.CreatedAt,
+		ExternalRef:          externalRef,
+		BalanceBefore:        balanceBefore,
+		BalanceAfter:         balanceAfter,
+		CustomerInvoiceUUID:  customerInvoiceUUID,
+		TransactionInvoiceID: transaction.TransactionInvoiceID,
 		// Metadata:           meta,
 	}, nil
 }
@@ -1166,4 +1169,100 @@ func (p *PaymentFlowImpl) validateCustomerInvoiceUUIDForApproval(ctx context.Con
 		return ErrDepositReceiptInvoiceInvalid
 	}
 	return nil
+}
+
+func (p *PaymentFlowImpl) DetachInvoiceFromTransaction(ctx context.Context, transactionUUID uuid.UUID, adminID uint, metadata *ClientMetadata) (*dto.AdminDetachInvoiceResponse, error) {
+	response := &dto.AdminDetachInvoiceResponse{TransactionUUID: transactionUUID.String(), InvoiceType: "none"}
+	var removed string
+	err := repository.WithTransaction(ctx, p.db, func(txCtx context.Context) error {
+		trx, err := p.transactionRepo.ByUUID(txCtx, transactionUUID.String())
+		if err != nil {
+			return err
+		}
+		if trx == nil {
+			return ErrTransactionNotFound
+		}
+		if err = repository.LockTransactionForUpdate(txCtx, trx.ID); err != nil {
+			return err
+		}
+		trx, err = p.transactionRepo.ByID(txCtx, trx.ID)
+		if err != nil {
+			return err
+		}
+		if trx == nil {
+			return ErrTransactionNotFound
+		}
+		var meta map[string]json.RawMessage
+		if err = json.Unmarshal(trx.Metadata, &meta); err != nil || meta == nil {
+			return fmt.Errorf("invalid transaction metadata")
+		}
+		var source, operation string
+		_ = json.Unmarshal(meta["source"], &source)
+		_ = json.Unmarshal(meta["operation"], &operation)
+		if source != models.TransactionSourceIncreaseCustomerFreePlusCredit || operation != "increase_customer_free_plus_credit" {
+			return ErrTransactionNotFound
+		}
+		if err = ensureNoTransactionInvoice(txCtx, p.transactionInvoiceRepo, trx.ID); err != nil {
+			return err
+		}
+		raw, exists := meta["customer_invoice_uuid"]
+		if !exists || string(raw) == "null" {
+			return nil
+		}
+		var stored string
+		if json.Unmarshal(raw, &stored) != nil {
+			return ErrTransactionInvoiceAssociationInvalid
+		}
+		parsed, err := uuid.Parse(strings.TrimSpace(stored))
+		if err != nil || parsed == uuid.Nil {
+			return ErrTransactionInvoiceAssociationInvalid
+		}
+		if err := repository.RemoveCustomerInvoiceAssociation(txCtx, trx.ID, utils.UTCNow()); err != nil {
+			return err
+		}
+		removed = parsed.String()
+		return nil
+	})
+	if err == nil && removed != "" {
+		response.Detached = true
+	}
+	code := "success"
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrTransactionNotFound):
+			code = "TRANSACTION_NOT_FOUND"
+		case errors.Is(err, ErrTransactionInvoiceAlreadyExists):
+			code = "TRANSACTION_INVOICE_ALREADY_EXISTS"
+		case errors.Is(err, ErrTransactionInvoiceAssociationInvalid):
+			code = "TRANSACTION_INVOICE_ASSOCIATION_INVALID"
+		default:
+			code = "ADMIN_DETACH_INVOICE_FAILED"
+		}
+	}
+	auditMeta := map[string]any{"admin_id": adminID, "transaction_uuid": transactionUUID.String(), "detached": response.Detached, "outcome": code}
+	if response.Detached {
+		auditMeta["removed_file_uuid"] = removed
+	}
+	// Use the same audit helper as other admin flows, while preserving the
+	// explicit actor and client metadata supplied to this operation.
+	auditCtx := context.WithValue(ctx, utils.AdminIDKey, adminID)
+	if metadata != nil {
+		if metadata.IPAddress != "" {
+			auditCtx = context.WithValue(auditCtx, utils.IPAddressKey, metadata.IPAddress)
+		}
+		if metadata.UserAgent != "" {
+			auditCtx = context.WithValue(auditCtx, utils.UserAgentKey, metadata.UserAgent)
+		}
+		if metadata.RequestID != "" {
+			auditCtx = context.WithValue(auditCtx, utils.RequestIDKey, metadata.RequestID)
+		}
+	}
+	if auditErr := logAdminAction(auditCtx, p.auditRepo, models.AuditActionAdminDetachInvoiceFromTransaction,
+		"Admin detached invoice from transaction", err == nil, nil, auditMeta, err); auditErr != nil {
+		log.Printf("detach invoice audit persistence failed: %v", auditErr)
+	}
+	if err != nil {
+		return nil, NewBusinessError("ADMIN_DETACH_INVOICE_FAILED", "Failed to detach invoice", err)
+	}
+	return response, nil
 }

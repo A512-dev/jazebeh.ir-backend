@@ -546,6 +546,17 @@ definitions:
         example: f47ac10b-58cc-4372-a567-0e02b2c3d479
         type: string
     type: object
+  dto.AdminDetachInvoiceResponse:
+    properties:
+      customer_invoice_uuid:
+        type: string
+      detached:
+        type: boolean
+      invoice_type:
+        type: string
+      transaction_uuid:
+        type: string
+    type: object
   dto.AdminDownloadShortLinksByScenarioNameRegexRequest:
     properties:
       scenario_name_regex:
@@ -1094,6 +1105,8 @@ definitions:
         type: string
       status:
         type: string
+      transaction_invoice_id:
+        type: integer
       uuid:
         type: string
     type: object
@@ -5311,6 +5324,53 @@ paths:
           schema:
             $ref: '#/definitions/dto.APIResponse'
       summary: Admin list transactions
+      tags:
+      - Payments Admin
+  /api/v1/admin/payments/transactions/{transaction_uuid}/invoice:
+    delete:
+      parameters:
+      - description: Transaction UUID
+        in: path
+        name: transaction_uuid
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AdminDetachInvoiceResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: Detach uploaded invoice from transaction
       tags:
       - Payments Admin
   /api/v1/admin/payments/transactions/invoice:

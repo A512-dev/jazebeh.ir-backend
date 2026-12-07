@@ -37,6 +37,7 @@ var RoutePermissionRegistry = []RoutePermission{
 	}, // path prefix covers /deposit-receipts/:uuid/file
 	{"POST", "/api/v1/admin/payments/deposit-receipts/status", PermissionPaymentReceiptReview, "Review deposit receipt"},
 	{"POST", "/api/v1/admin/payments/transactions/invoice", PermissionPaymentInvoiceAttach, "Attach invoice to transaction"},
+	{"DELETE", "/api/v1/admin/payments/transactions", PermissionPaymentInvoiceAttach, "Detach invoice from transaction"},
 	// the html version of the invoice below
 	{"POST", "/api/v1/admin/payments/transaction-invoices", PermissionPaymentInvoiceAttach, "Create transaction invoice"},
 	{"GET", "/api/v1/admin/payments/transaction-invoices", PermissionPaymentInvoiceAttach, "Read transaction invoice"},

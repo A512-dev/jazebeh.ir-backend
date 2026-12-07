@@ -123,24 +123,25 @@ type AdminListTransactionsRequest struct {
 }
 
 type AdminTransactionItem struct {
-	UUID                string                       `json:"uuid"`
-	CustomerID          uint                         `json:"customer_id"`
-	CustomerFullName    string                       `json:"customer_full_name"`
-	Customer            AdminTransactionCustomerInfo `json:"customer"`
-	Status              string                       `json:"status"`
-	Amount              uint64                       `json:"amount"`
-	CustomerCredit      uint64                       `json:"customer_credit"`
-	AgencyShareWithTax  uint64                       `json:"agency_share_with_tax"`
-	Currency            string                       `json:"currency"`
-	Operation           string                       `json:"operation"`
-	Source              string                       `json:"source"`
-	DepositMethod       string                       `json:"deposit_method,omitempty"`
-	DateTime            time.Time                    `json:"datetime"`
-	ExternalRef         *string                      `json:"external_ref,omitempty"          validate:"omitempty"`
-	CustomerInvoiceUUID *string                      `json:"customer_invoice_uuid,omitempty" validate:"omitempty,uuid"`
-	BalanceBefore       map[string]uint64            `json:"balance_before"`
-	BalanceAfter        map[string]uint64            `json:"balance_after"`
-	Metadata            map[string]any               `json:"metadata,omitempty"              validate:"omitempty"`
+	TransactionInvoiceID *uint                        `json:"transaction_invoice_id"`
+	UUID                 string                       `json:"uuid"`
+	CustomerID           uint                         `json:"customer_id"`
+	CustomerFullName     string                       `json:"customer_full_name"`
+	Customer             AdminTransactionCustomerInfo `json:"customer"`
+	Status               string                       `json:"status"`
+	Amount               uint64                       `json:"amount"`
+	CustomerCredit       uint64                       `json:"customer_credit"`
+	AgencyShareWithTax   uint64                       `json:"agency_share_with_tax"`
+	Currency             string                       `json:"currency"`
+	Operation            string                       `json:"operation"`
+	Source               string                       `json:"source"`
+	DepositMethod        string                       `json:"deposit_method,omitempty"`
+	DateTime             time.Time                    `json:"datetime"`
+	ExternalRef          *string                      `json:"external_ref,omitempty"          validate:"omitempty"`
+	CustomerInvoiceUUID  *string                      `json:"customer_invoice_uuid,omitempty" validate:"omitempty,uuid"`
+	BalanceBefore        map[string]uint64            `json:"balance_before"`
+	BalanceAfter         map[string]uint64            `json:"balance_after"`
+	Metadata             map[string]any               `json:"metadata,omitempty"              validate:"omitempty"`
 }
 
 type AdminTransactionCustomerInfo struct {
@@ -300,4 +301,12 @@ type NotifyInvoiceIssueRequest struct {
 type NotifyInvoiceIssueResponse struct {
 	Success bool   `json:"success"`
 	Message string `json:"message"`
+}
+
+// AdminDetachInvoiceResponse describes the resulting invoice association.
+type AdminDetachInvoiceResponse struct {
+	TransactionUUID     string  `json:"transaction_uuid"`
+	Detached            bool    `json:"detached"`
+	InvoiceType         string  `json:"invoice_type"`
+	CustomerInvoiceUUID *string `json:"customer_invoice_uuid"`
 }

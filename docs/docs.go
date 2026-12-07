@@ -2381,6 +2381,82 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/admin/payments/transactions/{transaction_uuid}/invoice": {
+            "delete": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Payments Admin"
+                ],
+                "summary": "Detach uploaded invoice from transaction",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Transaction UUID",
+                        "name": "transaction_uuid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.AdminDetachInvoiceResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/platform-base-prices": {
             "get": {
                 "description": "List current platform base prices",
@@ -10050,6 +10126,23 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.AdminDetachInvoiceResponse": {
+            "type": "object",
+            "properties": {
+                "customer_invoice_uuid": {
+                    "type": "string"
+                },
+                "detached": {
+                    "type": "boolean"
+                },
+                "invoice_type": {
+                    "type": "string"
+                },
+                "transaction_uuid": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.AdminDownloadShortLinksByScenarioNameRegexRequest": {
             "type": "object",
             "required": [
@@ -10878,6 +10971,9 @@ const docTemplate = `{
                 },
                 "status": {
                     "type": "string"
+                },
+                "transaction_invoice_id": {
+                    "type": "integer"
                 },
                 "uuid": {
                     "type": "string"
