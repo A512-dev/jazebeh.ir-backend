@@ -45,7 +45,7 @@ contracts. Preserve existing uploaded invoice file downloads.
 |---|---|---|
 | 1 | Complete | Record contract and scope in this note. |
 | 2 | Complete | Reuse the authorized saved-invoice customer lookup. |
-| 3 | Pending | Add embedded private template resources. |
+| 3 | Complete | Add embedded private template resources. |
 | 4 | Pending | Implement the injectable Chromium PDF renderer. |
 | 5 | Pending | Return PDF bytes from the customer handler. |
 | 6 | Pending | Provide private invoice assets to the admin editor. |
@@ -68,3 +68,21 @@ has ended. No flow or model changes were needed for this step.
 Validation: Graphify query and direct source inspection of
 `business_flow/transaction_invoice_flow.go`, `repository/base.go`, and the
 current customer handler. No tests run; no code behavior changed.
+
+### Step 3 checkpoint
+
+Added `templates/transaction_invoice_fa.html`,
+`templates/transaction_invoice.css`, and `templates/invoice_resources.go`, plus
+the three private resources under `templates/invoice_assets/`. The Go renderer
+embeds all assets and renders logo, stamp, and font as data URIs; customer text
+passes through `html/template` escaping. Persian digits preserve saved Jalali
+date values, money uses `big.Int` for exact toman-to-rial multiplication,
+optional sections are omitted, zero amounts remain visible, item rows sort by
+saved position, and the gross-total cells remain blank. Print styles repeat
+table headers and allow descriptions and tables to continue across pages.
+
+Validation: a temporary `go run` probe rendered both a populated and an
+incomplete DTO, each with Persian invoice text and embedded image/font data.
+No network resources are referenced. The temporary probe is not part of the
+repository. Graphify was refreshed after the indexed source change. Permanent
+rendering coverage remains in Step 8.
