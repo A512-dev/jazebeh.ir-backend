@@ -2448,12 +2448,12 @@ func (s *CampaignFlowImpl) CalculateCampaignCost(
 				currentErr,
 			)
 		}
-		intent, intentErr := s.currentOrFrozenSmartTargetingTestSamplingIntent(ctx, &campaign, true)
-		if intentErr != nil {
+		intent, err := s.currentOrFrozenSmartTargetingTestSamplingIntent(ctx, &campaign, true)
+		if err != nil {
 			return nil, NewBusinessError(
 				"SMART_TARGETING_TEST_PREVIEW_REQUIRED",
 				"A current Smart Targeting Test sampling preview is required",
-				intentErr,
+				err,
 			)
 		}
 		numTargetAudience = intent.effective
@@ -2637,7 +2637,7 @@ func (s *CampaignFlowImpl) computePricePerMessage(ctx context.Context, campaign 
 		campaign.Spec.Content,
 		campaign.Spec.AdLink,
 		campaign.Spec.ShortLinkDomain,
-		platform,
+		campaign.Spec.Platform,
 	)
 	breakdown.NumParts = numParts
 	breakdown.CharCount = charCount
@@ -2707,7 +2707,8 @@ func (s *CampaignFlowImpl) computePricePerMessage(ctx context.Context, campaign 
 	pagePrice := float64(pp.Price)
 	numPages := float64(numParts)
 	if platform == models.CampaignPlatformSMS {
-		pricePerMsg = pbp.Price*uint64(lineNumberFactor*numPages) + uint64(segmentPriceFactor*pagePrice)
+		// Apply the full fractional line factor before converting the monetary amount.
+		pricePerMsg = uint64(float64(pbp.Price)*lineNumberFactor*numPages) + uint64(segmentPriceFactor*pagePrice)
 	} else {
 		pricePerMsg = pbp.Price*uint64(1*1) + uint64(segmentPriceFactor*pagePrice)
 	}
@@ -2824,7 +2825,7 @@ func (s *CampaignFlowImpl) fetchLineNumberPriceFactor(ctx context.Context, lineN
 }
 
 func (s *CampaignFlowImpl) fetchSegmentPriceFactor(ctx context.Context, level3s []string, platform string) (float64, error) {
-	factors, err := s.segmentPriceRepo.LatestByLevel3sForPlatform(ctx, level3s, platform)
+	factors, err := s.campaignDisplaySegmentFactors(ctx, level3s, platform)
 	if err != nil {
 		return 0, err
 	}
@@ -2851,6 +2852,60 @@ func (s *CampaignFlowImpl) notifyMissingSegmentPriceFactor(level3s []string) {
 			_ = s.notifier.SendSMS(context.Background(), mobile, msg, nil)
 		}
 	}()
+}
+
+// withCampaignFinalizationMetadata loads the freeze transaction metadata for
+// every campaign on a list page in one query. This prevents display enrichment
+// from issuing one transaction lookup per returned campaign.
+func (s *CampaignFlowImpl) withCampaignFinalizationMetadata(
+	ctx context.Context,
+	campaigns []*models.Campaign,
+) (context.Context, error) {
+	metadataByCampaign := make(map[uint]map[string]any)
+	campaignIDs := make([]uint, 0, len(campaigns))
+	for _, campaign := range campaigns {
+		if campaign != nil && campaign.ID != 0 {
+			campaignIDs = append(campaignIDs, campaign.ID)
+			metadataByCampaign[campaign.ID] = nil // Cache absent metadata as well as hits.
+		}
+	}
+	if len(campaignIDs) == 0 {
+		return context.WithValue(ctx, campaignFinalizationMetadataContextKey{}, metadataByCampaign), nil
+	}
+
+	txs, err := s.transactionRepo.LatestCampaignFinalizations(ctx, campaignIDs)
+	if err != nil {
+		return ctx, err
+	}
+
+	for _, tx := range txs {
+		if tx == nil || len(tx.Metadata) == 0 {
+			continue
+		}
+		var meta map[string]any
+		if err := json.Unmarshal(tx.Metadata, &meta); err != nil {
+			continue
+		}
+		campaignID, ok := parseMetadataUint64(meta["campaign_id"])
+		if !ok || campaignID == 0 {
+			continue
+		}
+		metadataByCampaign[uint(campaignID)] = meta
+	}
+
+	return context.WithValue(ctx, campaignFinalizationMetadataContextKey{}, metadataByCampaign), nil
+}
+
+func campaignFinalizationMetadataFromContext(ctx context.Context, campaignID uint) (map[string]any, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	metadataByCampaign, ok := ctx.Value(campaignFinalizationMetadataContextKey{}).(map[uint]map[string]any)
+	if !ok {
+		return nil, false
+	}
+	meta, ok := metadataByCampaign[campaignID]
+	return meta, ok
 }
 
 // campaignDisplayEnrichments holds computed pricing and settings data for building a GetCampaignResponse.
@@ -2903,12 +2958,16 @@ func (s *CampaignFlowImpl) resolvePlatformBasePrice(ctx context.Context, campaig
 		return basePrice, nil
 	}
 
-	pbp, err := s.platformBaseRepo.LatestByPlatform(ctx, platform)
+	pbp, err := s.campaignDisplayBasePrice(ctx, platform)
 	if err != nil {
 		return nil, err
 	}
 	if pbp == nil {
-		return nil, nil
+		return nil, NewBusinessError(
+			"PLATFORM_BASE_PRICE_NOT_FOUND",
+			"Platform base price not found for platform "+platform,
+			ErrPlatformBasePriceNotFound,
+		)
 	}
 	return &pbp.Price, nil
 }
@@ -2916,30 +2975,15 @@ func (s *CampaignFlowImpl) resolvePlatformBasePrice(ctx context.Context, campaig
 // readPlatformBasePriceFromMetadata reads the base_price from the latest
 // campaign finalization transaction metadata.
 func (s *CampaignFlowImpl) readPlatformBasePriceFromMetadata(ctx context.Context, campaignID uint) (*uint64, error) {
-	source := "campaign_update"
-	operation := "reserve_budget"
-	txs, err := s.transactionRepo.ByFilter(ctx, models.TransactionFilter{
-		CampaignID: &campaignID,
-		Source:     &source,
-		Operation:  &operation,
-	}, "id DESC", 1, 0)
+	meta, err := s.campaignFinalizationMetadata(ctx, campaignID)
 	if err != nil {
 		return nil, err
 	}
-	if len(txs) == 0 || len(txs[0].Metadata) == 0 {
-		return nil, nil
-	}
-
-	var meta map[string]any
-	if err := json.Unmarshal(txs[0].Metadata, &meta); err != nil {
-		return nil, nil
-	}
-
-	basePrice, ok := parseMetadataUint64(meta["base_price"])
+	value, ok := parseMetadataUint64(meta["base_price"])
 	if !ok {
 		return nil, nil
 	}
-	return &basePrice, nil
+	return &value, nil
 }
 
 // resolveSegmentPriceFactor reads segment price factor from transaction metadata,
@@ -2973,22 +3017,9 @@ func (s *CampaignFlowImpl) resolveSegmentPriceFactor(
 // readSegmentPriceFromMetadata reads the segment_price_factor from the latest
 // campaign finalization transaction metadata.
 func (s *CampaignFlowImpl) readSegmentPriceFromMetadata(ctx context.Context, campaignID uint) (*float64, error) {
-	source := "campaign_update"
-	operation := "reserve_budget"
-	txs, err := s.transactionRepo.ByFilter(ctx, models.TransactionFilter{
-		CampaignID: &campaignID,
-		Source:     &source,
-		Operation:  &operation,
-	}, "id DESC", 1, 0)
+	meta, err := s.campaignFinalizationMetadata(ctx, campaignID)
 	if err != nil {
 		return nil, err
-	}
-	if len(txs) == 0 || len(txs[0].Metadata) == 0 {
-		return nil, nil
-	}
-	var meta map[string]any
-	if err := json.Unmarshal(txs[0].Metadata, &meta); err != nil {
-		return nil, nil
 	}
 	return parseMetadataFloat(meta["segment_price_factor"]), nil
 }
@@ -3006,7 +3037,7 @@ func (s *CampaignFlowImpl) resolveLinePriceFactor(ctx context.Context, campaignI
 	if lineNumber == nil {
 		return nil, nil
 	}
-	ln, err := s.lineNumberRepo.ByValue(ctx, *lineNumber)
+	ln, err := s.campaignDisplayLineNumber(ctx, *lineNumber)
 	if err != nil {
 		return nil, err
 	}
@@ -3019,22 +3050,9 @@ func (s *CampaignFlowImpl) resolveLinePriceFactor(ctx context.Context, campaignI
 // readLinePriceFromMetadata reads the line_number_price_factor from the latest
 // campaign finalization transaction metadata.
 func (s *CampaignFlowImpl) readLinePriceFromMetadata(ctx context.Context, campaignID uint) (*float64, error) {
-	source := "campaign_update"
-	operation := "reserve_budget"
-	txs, err := s.transactionRepo.ByFilter(ctx, models.TransactionFilter{
-		CampaignID: &campaignID,
-		Source:     &source,
-		Operation:  &operation,
-	}, "id DESC", 1, 0)
+	meta, err := s.campaignFinalizationMetadata(ctx, campaignID)
 	if err != nil {
 		return nil, err
-	}
-	if len(txs) == 0 || len(txs[0].Metadata) == 0 {
-		return nil, nil
-	}
-	var meta map[string]any
-	if err := json.Unmarshal(txs[0].Metadata, &meta); err != nil {
-		return nil, nil
 	}
 	return parseMetadataFloat(meta["line_number_price_factor"]), nil
 }
@@ -3044,7 +3062,7 @@ func (s *CampaignFlowImpl) resolvePlatformSettingsName(ctx context.Context, id *
 	if id == nil || *id == 0 {
 		return nil, nil
 	}
-	settings, err := s.platformSettingsRepo.ByID(ctx, *id)
+	settings, err := s.campaignDisplaySettings(ctx, *id)
 	if err != nil {
 		return nil, err
 	}
@@ -3392,10 +3410,20 @@ func (s *CampaignFlowImpl) ListCampaigns(
 	}
 
 	// Fetch rows
-	rows, err := s.campaignRepo.ByFilter(ctx, filter, orderBy, limit, offset)
+	rows, err := s.campaignRepo.ByFilterForDisplay(ctx, filter, orderBy, limit, offset)
 	if err != nil {
 		return nil, err
 	}
+
+	// Load finalization metadata once for the whole page. Individual campaign
+	// enrichment must not issue a transaction query for every returned row.
+	ctx, err = s.withCampaignFinalizationMetadata(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
+
+	// Memoize shared fallback prices and settings for this page only.
+	ctx = withCampaignDisplayLookupCache(ctx)
 
 	// Map to response items
 	items := make([]dto.GetCampaignResponse, 0, len(rows))
@@ -3797,6 +3825,7 @@ func (s *CampaignFlowImpl) ensureCampaignBundleAndPhase(
 	if err := validateCampaignPhaseInput(phase, required); err != nil {
 		return err
 	}
+
 	if bundleID == nil || *bundleID == 0 {
 		return nil
 	}
@@ -4933,8 +4962,11 @@ func (s *CampaignFlowImpl) resolveCampaignCostPerMessageFromMetadata(ctx context
 	if err := json.Unmarshal(txs[0].Metadata, &meta); err != nil {
 		return 0, false
 	}
-
-	return resolveCampaignCostPerMessage(meta, campaign.Spec.Platform)
+	basePrice, ok := parseMetadataUint64(meta["base_price"])
+	if !ok {
+		return 0, false
+	}
+	return basePrice, true
 }
 
 // resolveCampaignCostPerMessage derives the frozen per-message price from the
@@ -4943,15 +4975,15 @@ func (s *CampaignFlowImpl) resolveCampaignCostPerMessageFromMetadata(ctx context
 // produce a wrong refund amount if prices changed after finalization.
 func resolveCampaignCostPerMessage(meta map[string]any, platform string) (uint64, bool) {
 	basePrice, ok := parseMetadataUint64(meta["base_price"])
-	if !ok || basePrice == 0 {
+	if !ok {
 		return 0, false
 	}
 	pagePrice, ok := parseMetadataUint64(meta["page_price"])
-	if !ok || pagePrice == 0 {
+	if !ok {
 		return 0, false
 	}
 	numPages, ok := parseMetadataUint64(meta["num_pages"])
-	if !ok || numPages == 0 {
+	if !ok {
 		return 0, false
 	}
 
@@ -4968,7 +5000,7 @@ func resolveCampaignCostPerMessage(meta map[string]any, platform string) (uint64
 	pagePriceFloat := float64(pagePrice)
 	numPagesFloat := float64(numPages)
 	if platform == models.CampaignPlatformSMS {
-		return basePrice*uint64(lineFactor*numPagesFloat) + uint64(segmentFactor*pagePriceFloat), true
+		return uint64(float64(basePrice)*lineFactor*numPagesFloat) + uint64(segmentFactor*pagePriceFloat), true
 	}
 	return basePrice*uint64(1*1) + uint64(segmentFactor*pagePriceFloat), true
 }
@@ -5391,9 +5423,7 @@ func countExcelRows(path string, asset *models.MultimediaAsset) (uint64, error) 
 	if err != nil {
 		return 0, fmt.Errorf("%w: cannot open excel file: %v", ErrCampaignTargetAudienceExcelFileInvalid, err)
 	}
-	defer func() {
-		_ = f.Close()
-	}()
+	defer func() { _ = f.Close() }()
 
 	sheets := f.GetSheetList()
 	if len(sheets) == 0 {
@@ -5636,3 +5666,6 @@ func (s *CampaignFlowImpl) ExportCampaignClickReport(ctx context.Context, campai
 
 	return buf.Bytes(), nil
 }
+
+// campaignFinalizationMetadataContextKey carries metadata loaded once for a campaign list page.
+type campaignFinalizationMetadataContextKey struct{}
