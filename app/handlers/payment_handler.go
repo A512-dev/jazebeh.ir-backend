@@ -40,8 +40,9 @@ type PaymentHandler struct {
 	paymentFlow                   businessflow.PaymentFlow
 	transactionInvoiceFlow        businessflow.TransactionInvoiceFlow
 	transactionInvoicePDFRenderer services.TransactionInvoicePDFRenderer
-	validator                     *validator.Validate
-	mockPayments                  bool
+
+	validator    *validator.Validate
+	mockPayments bool
 }
 
 func (h *PaymentHandler) ErrorResponse(c fiber.Ctx, statusCode int, message, errorCode string, details any) error {
@@ -105,6 +106,7 @@ func (h *PaymentHandler) GetTransactionInvoice(c fiber.Ctx) error {
 			return h.ErrorResponse(c, fiber.StatusInternalServerError, "Failed to retrieve transaction invoice", "INTERNAL_SERVER_ERROR", nil)
 		}
 	}
+
 	if h.transactionInvoicePDFRenderer == nil {
 		log.Printf("Transaction invoice PDF renderer is unavailable transaction_uuid=%s customer_id=%d", transactionUUID, customerID)
 		return h.ErrorResponse(c, fiber.StatusInternalServerError, "Failed to retrieve transaction invoice", "INTERNAL_SERVER_ERROR", nil)
@@ -114,6 +116,10 @@ func (h *PaymentHandler) GetTransactionInvoice(c fiber.Ctx) error {
 		log.Printf("Failed to render customer transaction invoice transaction_uuid=%s customer_id=%d: %v", transactionUUID, customerID, err)
 		return h.ErrorResponse(c, fiber.StatusInternalServerError, "Failed to retrieve transaction invoice", "INTERNAL_SERVER_ERROR", nil)
 	}
+	return h.sendTransactionInvoicePDF(c, transactionUUID, pdf)
+}
+
+func (h *PaymentHandler) sendTransactionInvoicePDF(c fiber.Ctx, transactionUUID string, pdf []byte) error {
 	c.Set("Content-Type", "application/pdf")
 	c.Set("Content-Disposition", `attachment; filename="invoice-`+transactionUUID+`.pdf"`)
 	c.Set("Cache-Control", "no-store")
@@ -126,6 +132,7 @@ func NewPaymentHandler(
 	paymentFlow businessflow.PaymentFlow,
 	transactionInvoiceFlow businessflow.TransactionInvoiceFlow,
 	transactionInvoicePDFRenderer services.TransactionInvoicePDFRenderer,
+
 	mockPayments bool,
 ) *PaymentHandler {
 	handler := &PaymentHandler{

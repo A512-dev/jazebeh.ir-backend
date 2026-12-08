@@ -33,8 +33,8 @@ JSON contracts. Preserve existing uploaded invoice file downloads.
   PDF rendering begins.
 - Render saved invoice values; do not recalculate totals or replace saved
   seller or buyer information with current defaults.
-- Do not change invoice models, repositories, calculations, or admin invoice
-  operations for this feature.
+- Keep invoice calculations and the existing admin API contracts unchanged.
+- Use the PDF metadata model and repository for persisted render revisions.
 - Keep uploaded invoice file endpoints and behavior unchanged.
 - Store generated PDFs privately under
   `/data/transaction-invoice-pdfs`; do not create public URLs. Do not log
@@ -65,7 +65,10 @@ JSON contracts. Preserve existing uploaded invoice file downloads.
 | 2.1 | Complete | Configure the PDF storage root, create it for `appuser` in the production image, and validate it is writable at startup. |
 | 2.2 | Complete | Build secure atomic file publication, path containment, and checksum-verified reads. |
 | 2.3 | Complete | Add 256 persistent lock files selected by invoice ID modulo 256, with nonblocking flock and context-aware retry. |
-| 3 | Pending | Reuse stored PDFs on customer downloads and retire PDFs when invoices change. |
+| 3.1 | Complete | Look up and serve a verified ready PDF only after the authorized invoice snapshot has been loaded and its transaction has ended. |
+| 3.2 | Pending | Bound render queueing, lock and recheck on misses, and handle corrupt/missing ready files. |
+| 3.3 | Pending | Stage, publish, and promote rendered PDFs with revision recheck and one retry. |
+| 3.4 | Pending | Retire obsolete PDF rows during admin edits and deletions. |
 | 4 | Pending | Add cleanup processing, Swagger updates, and release verification. |
 
 ### Milestone 1.1 checkpoint
@@ -158,6 +161,23 @@ Coverage checks that two store instances contend on the same modulo-selected
 lock, canceled waits return promptly, all 256 files persist with private
 permissions, and a released lock can be acquired again. Graphify was refreshed
 after the source and test changes.
+
+### Milestone 3.1 checkpoint
+
+After the authorized invoice flow returns its saved snapshot, the customer
+PDF business flow computes the shared printable revision digest and queries
+the PDF metadata repository. The business flow coordinates persistence,
+private storage and rendering behind the handler. A
+hit reads through the private store, which checks the file signature and
+metadata checksum, then returns those exact bytes with the existing attachment
+headers. A miss continues through the existing renderer path; staging and
+cross-request coordination remain in the next steps. Admin contracts and
+uploaded invoice downloads are unchanged.
+
+Validation: `GOCACHE=/tmp/jazebeh-go-cache go test ./app/handlers -run
+TestGetTransactionInvoiceHandler` passed. Root and receipt-note handler tests
+also passed. A broader `app/handlers` test run stopped in an unrelated short
+link test because the sandbox disallowed opening its local TCP listener.
 
 Changes are committed in small batches by implementation step after user approval.
 Steps 8 and 9 remain pending.

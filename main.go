@@ -416,24 +416,6 @@ func initializeOTPSMSService(cfg *config.ProductionConfig) services.SMSService {
 // initializeApplication initializes the main application components
 func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	var stopFuncs []func()
-	transactionInvoicePDFRuntime, err := services.StartTransactionInvoicePDFRuntime(
-		cfg.Scheduler.TransactionInvoicePDFStorageRoot,
-		"",
-	)
-	if err != nil {
-		return nil, fmt.Errorf("initialize transaction invoice PDF runtime: %w", err)
-	}
-	runtimeTransferred := false
-	defer func() {
-		if !runtimeTransferred {
-			_ = transactionInvoicePDFRuntime.Close()
-		}
-	}()
-	stopFuncs = append(stopFuncs, func() {
-		if err := transactionInvoicePDFRuntime.Close(); err != nil {
-			log.Printf("Error closing transaction invoice PDF runtime: %v", err)
-		}
-	})
 
 	// Initialize database
 	db, err := initializeDatabase(cfg.Database)
@@ -470,6 +452,25 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	balanceSnapshotRepo := repository.NewBalanceSnapshotRepository(db)
 	transactionRepo := repository.NewTransactionRepository(db)
 	transactionInvoiceRepo := repository.NewTransactionInvoiceRepository(db)
+	transactionInvoicePDFRepo := repository.NewTransactionInvoicePDFRepository(db)
+	transactionInvoicePDFRuntime, err := services.StartTransactionInvoicePDFRuntime(
+		cfg.Scheduler.TransactionInvoicePDFStorageRoot,
+		"",
+	)
+	if err != nil {
+		return nil, fmt.Errorf("initialize transaction invoice PDF runtime: %w", err)
+	}
+	runtimeTransferred := false
+	defer func() {
+		if !runtimeTransferred {
+			_ = transactionInvoicePDFRuntime.Close()
+		}
+	}()
+	stopFuncs = append(stopFuncs, func() {
+		if err := transactionInvoicePDFRuntime.Close(); err != nil {
+			log.Printf("Error closing transaction invoice PDF runtime: %v", err)
+		}
+	})
 	agencyDiscountRepo := repository.NewAgencyDiscountRepository(db)
 	depositReceiptRepo := repository.NewDepositReceiptRepository(db)
 	adminRepo := repository.NewAdminRepository(db)
@@ -879,7 +880,12 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		bundleActionFlow,
 		campaignAudienceReportJobFlow,
 	)
-	paymentHandler := handlers.NewPaymentHandler(paymentFlow, transactionInvoiceFlow, transactionInvoicePDFRuntime, cfg.MockExternal)
+	paymentHandler := handlers.NewPaymentHandler(
+		paymentFlow,
+		transactionInvoiceFlow,
+		businessflow.NewTransactionInvoicePDFFlow(transactionInvoicePDFRepo, transactionInvoicePDFRuntime.Store(), transactionInvoicePDFRuntime.Renderer()),
+		cfg.MockExternal,
+	)
 	paymentAdminHandler := handlers.NewPaymentAdminHandler(paymentAdminFlow, transactionInvoiceFlow)
 	cryptoPaymentHandler := handlers.NewCryptoPaymentHandler(cryptoPaymentFlow, cfg)
 	agencyHandler := handlers.NewAgencyHandler(agencyFlow)

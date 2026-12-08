@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+const transactionInvoicePDFLockRetryInterval = 10 * time.Millisecond
+
 // initializeLockFiles creates the persistent shared lock set. Files are never
 // removed or replaced because flock coordination depends on stable inodes.
 func (s *TransactionInvoicePDFStore) initializeLockFiles() error {

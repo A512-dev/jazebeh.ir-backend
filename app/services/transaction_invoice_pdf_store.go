@@ -10,20 +10,16 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 )
 
 const transactionInvoicePDFSignature = "%PDF-"
 const transactionInvoicePDFLockCount = 256
-const transactionInvoicePDFLockRetryInterval = 10 * time.Millisecond
 
 // TransactionInvoicePDFStore reads and atomically publishes private invoice
 // PDFs below one configured storage root.
-type TransactionInvoicePDFStore struct {
-	root string
-}
+type TransactionInvoicePDFStore struct{ root string }
 
 func NewTransactionInvoicePDFStore(root string) (*TransactionInvoicePDFStore, error) {
 	if err := ValidateTransactionInvoicePDFStorageRoot(root); err != nil {
