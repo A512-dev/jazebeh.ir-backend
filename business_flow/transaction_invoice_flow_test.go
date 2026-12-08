@@ -657,6 +657,48 @@ func TestGetForCustomerByTransactionUUIDRejectsBeforeInvoiceRead(t *testing.T) {
 	}
 }
 
+func TestInvoiceIssueRequestChecksBothInvoiceTypesBeforeCooldown(t *testing.T) {
+	active := true
+	customerID := uint(7)
+	transactionUUID := uuid.New()
+	for _, tc := range []struct {
+		name      string
+		metadata  string
+		invoice   *models.TransactionInvoice
+		want      error
+		lookupErr error
+		ownerID   uint
+	}{
+		{name: "structured invoice", invoice: &models.TransactionInvoice{ID: 9}, want: ErrInvoiceIssueAlreadyAssigned},
+		{name: "uploaded invoice", metadata: `{"customer_invoice_uuid":"11111111-1111-4111-8111-111111111111"}`, want: ErrInvoiceIssueAlreadyAssigned},
+		{name: "deleted structured invoice", invoice: &models.TransactionInvoice{ID: 9, DeletedAt: gorm.DeletedAt{Valid: true}}, want: ErrCacheNotAvailable},
+		{name: "no invoice", want: ErrCacheNotAvailable},
+		{name: "foreign owner", ownerID: 99, want: ErrForbidden},
+		{name: "invoice repository failure", lookupErr: errors.New("invoice db failed"), want: errors.New("invoice db failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			owner := customerID
+			if tc.ownerID != 0 {
+				owner = tc.ownerID
+			}
+			trx := &models.Transaction{ID: 10, CustomerID: owner, UUID: transactionUUID, Metadata: []byte(tc.metadata)}
+			invoiceRepo := &transactionInvoiceTestRepository{invoice: tc.invoice, lookupErr: tc.lookupErr}
+			flow := &PaymentFlowImpl{
+				customerRepo:           &transactionInvoiceTestCustomerRepository{customer: &models.Customer{ID: customerID, IsActive: &active}},
+				transactionRepo:        &transactionInvoiceTestTransactionRepository{transaction: trx},
+				transactionInvoiceRepo: invoiceRepo,
+			}
+			_, err := flow.NotifyInvoiceIssueRequest(context.Background(), &dto.NotifyInvoiceIssueRequest{TransactionUUID: transactionUUID.String()}, customerID, nil)
+			if err == nil || !strings.Contains(err.Error(), tc.want.Error()) {
+				t.Fatalf("error=%v want=%v", err, tc.want)
+			}
+			if tc.want == ErrInvoiceIssueAlreadyAssigned && invoiceRepo.lookupCalls != 1 {
+				t.Fatalf("lookup calls=%d, want 1", invoiceRepo.lookupCalls)
+			}
+		})
+	}
+}
+
 type transactionInvoiceTestTransactionRepository struct {
 	repository.TransactionRepository
 	transaction *models.Transaction

@@ -13,7 +13,7 @@ import (
 )
 
 func newReceiptNoteFlow(receipts repository.DepositReceiptRepository, customers repository.CustomerRepository) *businessflow.PaymentFlowImpl {
-	return businessflow.NewPaymentFlow(nil, nil, customers, nil, nil, nil, nil, nil, receipts, nil, nil,
+	return businessflow.NewPaymentFlow(nil, nil, customers, nil, nil, nil, nil, nil, nil, receipts, nil, nil,
 		config.AdminConfig{}, config.MessageConfig{}, config.CacheConfig{}, nil, nil,
 		config.AtipayConfig{}, config.SystemConfig{}, config.DeploymentConfig{}).(*businessflow.PaymentFlowImpl)
 }

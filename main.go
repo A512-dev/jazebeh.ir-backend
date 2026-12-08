@@ -646,6 +646,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		auditRepo,
 		balanceSnapshotRepo,
 		transactionRepo,
+		transactionInvoiceRepo,
 		agencyDiscountRepo,
 		depositReceiptRepo,
 		multimediaRepo,
