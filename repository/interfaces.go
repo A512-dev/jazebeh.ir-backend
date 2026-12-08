@@ -246,6 +246,8 @@ type TransactionInvoicePDFRepository interface {
 	MarkObsoleteRevisions(ctx context.Context, invoiceID uint, currentRevisionDigest string) error
 	MarkAllDeletePending(ctx context.Context, invoiceID uint) error
 	ListCleanupCandidates(ctx context.Context, stagingBefore time.Time, limit int) ([]*models.TransactionInvoicePDF, error)
+	ByID(ctx context.Context, id uuid.UUID) (*models.TransactionInvoicePDF, error)
+	DeleteCleanupCandidate(ctx context.Context, id uuid.UUID, stagingBefore time.Time) error
 }
 
 // ACLChangeRequestRepository defines operations for maker-checker requests.

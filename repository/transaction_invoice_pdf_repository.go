@@ -132,6 +132,22 @@ func (r *TransactionInvoicePDFRepositoryImpl) ListCleanupCandidates(
 	return candidates, err
 }
 
+func (r *TransactionInvoicePDFRepositoryImpl) ByID(ctx context.Context, id uuid.UUID) (*models.TransactionInvoicePDF, error) {
+	var pdf models.TransactionInvoicePDF
+	err := r.getDB(ctx).Where("id = ?", id).First(&pdf).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &pdf, nil
+}
+
+func (r *TransactionInvoicePDFRepositoryImpl) DeleteCleanupCandidate(ctx context.Context, id uuid.UUID, stagingBefore time.Time) error {
+	return r.getDB(ctx).Where("id = ? AND (status = ? OR (status = ? AND updated_at < ?))", id, models.TransactionInvoicePDFDeletePending, models.TransactionInvoicePDFStaging, stagingBefore).Delete(&models.TransactionInvoicePDF{}).Error
+}
+
 func (r *TransactionInvoicePDFRepositoryImpl) getDB(ctx context.Context) *gorm.DB {
 	if tx, ok := ctx.Value(TxContextKey).(*gorm.DB); ok && tx != nil {
 		return tx.WithContext(ctx)

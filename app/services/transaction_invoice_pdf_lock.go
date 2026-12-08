@@ -107,6 +107,23 @@ func lockFilePath(directory string, index int) string {
 	return filepath.Join(directory, fmt.Sprintf("%03d.lock", index))
 }
 
+// TryInvoiceLock attempts the shared lock once without waiting.
+func (s *TransactionInvoicePDFStore) TryInvoiceLock(invoiceID uint) (*TransactionInvoicePDFLock, error) {
+	path := lockFilePath(filepath.Join(s.root, ".locks"), int(invoiceID%transactionInvoicePDFLockCount))
+	file, err := os.OpenFile(path, os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open transaction invoice PDF lock: %w", err)
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = file.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("acquire transaction invoice PDF lock: %w", err)
+	}
+	return &TransactionInvoicePDFLock{file: file}, nil
+}
+
 // TransactionInvoicePDFLock represents a held cross-process invoice lock.
 type TransactionInvoicePDFLock struct {
 	file *os.File

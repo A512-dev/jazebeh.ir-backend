@@ -69,7 +69,9 @@ JSON contracts. Preserve existing uploaded invoice file downloads.
 | 3.2 | Complete | Bound render queueing, lock and recheck on misses, and retire corrupt/missing ready files. |
 | 3.3 | Complete | Stage, publish, and promote rendered PDFs with revision recheck and one retry. |
 | 3.4 | Complete | Retire obsolete PDF rows inside admin edit and deletion transactions. |
-| 4 | Pending | Add cleanup processing, Swagger updates, and release verification. |
+| 4.1 | Complete | Clean up retired and stale staged PDFs at startup and every minute. |
+| 4.2 | Pending | Update Swagger and run release checks, including isolated PostgreSQL. |
+| 4.3 | Pending | Verify the production image, sandboxed Chromium, volume reuse, and download latency. |
 
 ### Milestone 1.1 checkpoint
 
@@ -226,6 +228,23 @@ PostgreSQL integration test now applies migration `0179` and covers unchanged
 edits, printable edits, and deletion, but it was not run because no isolated
 test DSN was configured and Docker socket access was denied. Database-backed
 verification remains pending in Milestone 4. Graphify was refreshed.
+
+### Milestone 4.1 checkpoint
+
+The API starts a cleanup worker immediately and runs it every minute; its
+shutdown hook cancels and joins the worker. Each pass considers up to 100
+`delete_pending` records or `staging` records older than two minutes. Cleanup
+tries the invoice lock without waiting, rereads metadata under the lock,
+validates the expected path, removes both temporary and final files, and then
+deletes eligible metadata. File or metadata errors leave the row for retry and
+do not stop the pass. Ready files have no expiry. Invoice deletion and marking
+its metadata remain atomic as confirmed by the user; file removal is separate.
+
+Validation: focused service, repository, scheduler, business-flow and root
+package checks passed. A cleanup test confirms an invalid path leaves metadata
+for retry, a held invoice lock is skipped, and a later pass removes the file
+and metadata. Isolated PostgreSQL verification remains pending. Graphify was
+refreshed.
 
 Changes are committed in small batches by implementation step after user approval.
 Steps 8 and 9 remain pending.
