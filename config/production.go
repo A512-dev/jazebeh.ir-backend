@@ -424,6 +424,7 @@ type SchedulerConfig struct {
 	CampaignAudienceReportJobTimeout                   time.Duration `json:"campaign_audience_report_job_timeout"`
 	CampaignAudienceReportLeaseDuration                time.Duration `json:"campaign_audience_report_lease_duration"`
 	CampaignAudienceReportStorageRoot                  string        `json:"campaign_audience_report_storage_root"`
+	TransactionInvoicePDFStorageRoot                   string        `json:"transaction_invoice_pdf_storage_root"`
 	CampaignAudienceReportMaxRows                      int64         `json:"campaign_audience_report_max_rows"`
 	CampaignAudienceReportMaxOutputBytes               int64         `json:"campaign_audience_report_max_output_bytes"`
 	CampaignAudienceReportMaxJobsPerCustomer           int64         `json:"campaign_audience_report_max_jobs_per_customer"`
@@ -497,6 +498,10 @@ func loadSchedulerConfig() SchedulerConfig {
 		CampaignAudienceReportStorageRoot: getEnvString(
 			"CAMPAIGN_AUDIENCE_REPORT_STORAGE_ROOT",
 			"data/exports/campaign-audience-reports",
+		),
+		TransactionInvoicePDFStorageRoot: getEnvString(
+			"TRANSACTION_INVOICE_PDF_STORAGE_ROOT",
+			"data/transaction-invoice-pdfs",
 		),
 		CampaignAudienceReportMaxRows:            int64(getEnvInt("CAMPAIGN_AUDIENCE_REPORT_MAX_ROWS", 10_000_000)),
 		CampaignAudienceReportMaxOutputBytes:     int64(getEnvInt("CAMPAIGN_AUDIENCE_REPORT_MAX_OUTPUT_BYTES", 5<<30)),

@@ -589,6 +589,8 @@ services:
       BUNDLE_ACTION_FILE_SCHEDULER_JOB_TIMEOUT: ${BUNDLE_ACTION_FILE_SCHEDULER_JOB_TIMEOUT:-30m}
       BUNDLE_ACTION_FILE_SCHEDULER_LEASE_DURATION: ${BUNDLE_ACTION_FILE_SCHEDULER_LEASE_DURATION:-35m}
       BUNDLE_ACTION_FILE_STORAGE_ROOT: /data/bundle-action-files
+      TRANSACTION_INVOICE_PDF_STORAGE_ROOT: /data/transaction-invoice-pdfs
+      HOME: /tmp
       # Refund reconciliation runs with the other API schedulers. The isolated
       # campaign-execution scheduler overrides this to false.
       CAMPAIGN_REFUND_RECONCILIATION_SCHEDULER_ENABLED: ${CAMPAIGN_REFUND_RECONCILIATION_SCHEDULER_ENABLED:-true}
