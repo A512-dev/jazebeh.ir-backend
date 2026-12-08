@@ -75,12 +75,13 @@ func redactDatabaseLogMessage(message string) string {
 
 // Application represents the main application structure
 type Application struct {
-	router          *router.FiberRouter
-	config          *config.ProductionConfig
-	server          *fiber.App
-	stopFuncs       []func()
-	stopClickRate   func()
-	stopLocalClicks func()
+	router                       *router.FiberRouter
+	config                       *config.ProductionConfig
+	server                       *fiber.App
+	transactionInvoicePDFService *services.TransactionInvoicePDFService
+	stopFuncs                    []func()
+	stopClickRate                func()
+	stopLocalClicks              func()
 }
 
 // dbStatsCollector exposes sql.DB Stats to Prometheus
@@ -271,6 +272,11 @@ func main() {
 	if err := app.server.ShutdownWithContext(shutdownCtx); err != nil {
 		log.Printf("Error during shutdown: %v", err)
 	}
+	if app.transactionInvoicePDFService != nil {
+		if err := app.transactionInvoicePDFService.Close(); err != nil {
+			log.Printf("Error closing transaction invoice PDF renderer: %v", err)
+		}
+	}
 	// Cancel the historical worker first, then flush while the process still
 	// has a shutdown budget. Other workers can take longer to drain.
 	if app.stopClickRate != nil {
@@ -416,6 +422,16 @@ func initializeOTPSMSService(cfg *config.ProductionConfig) services.SMSService {
 // initializeApplication initializes the main application components
 func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	var stopFuncs []func()
+	transactionInvoicePDFService, err := services.NewTransactionInvoicePDFService("")
+	if err != nil {
+		return nil, fmt.Errorf("initialize transaction invoice PDF renderer: %w", err)
+	}
+	rendererTransferred := false
+	defer func() {
+		if !rendererTransferred {
+			_ = transactionInvoicePDFService.Close()
+		}
+	}()
 
 	// Initialize database
 	db, err := initializeDatabase(cfg.Database)
@@ -861,7 +877,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		bundleActionFlow,
 		campaignAudienceReportJobFlow,
 	)
-	paymentHandler := handlers.NewPaymentHandler(paymentFlow, transactionInvoiceFlow, cfg.MockExternal)
+	paymentHandler := handlers.NewPaymentHandler(paymentFlow, transactionInvoiceFlow, transactionInvoicePDFService, cfg.MockExternal)
 	paymentAdminHandler := handlers.NewPaymentAdminHandler(paymentAdminFlow, transactionInvoiceFlow)
 	cryptoPaymentHandler := handlers.NewCryptoPaymentHandler(cryptoPaymentFlow, cfg)
 	agencyHandler := handlers.NewAgencyHandler(agencyFlow)
@@ -1228,14 +1244,16 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		log.Printf("failed to start metrics server: %v", err)
 	}
 	application := &Application{
-		router:          fiberRouter,
-		config:          cfg,
-		server:          fiberRouter.GetApp(),
-		stopFuncs:       stopFuncs,
-		stopClickRate:   stopClickRateScheduler,
-		stopLocalClicks: stopLocalClickBuffer,
+		router:                       fiberRouter,
+		config:                       cfg,
+		server:                       fiberRouter.GetApp(),
+		transactionInvoicePDFService: transactionInvoicePDFService,
+		stopFuncs:                    stopFuncs,
+		stopClickRate:                stopClickRateScheduler,
+		stopLocalClicks:              stopLocalClickBuffer,
 	}
 
+	rendererTransferred = true
 	return application, nil
 }
 

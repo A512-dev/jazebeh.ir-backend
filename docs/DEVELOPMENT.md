@@ -13,6 +13,18 @@ Select **Yamata development** in VS Code and press Run. If an existing `.vscode/
 
 The default browser frontend origins are `http://localhost:8081` and `http://127.0.0.1:8081`. Existing `.env.development` files are not overwritten: update `CORS_ALLOWED_ORIGINS` there if they still contain the old port. Mock payment callbacks require the owning customer's bearer token; the path and reservation invoice numbers must match. Production gateway callbacks remain unauthenticated and use real gateway verification.
 
+## Structured invoice PDF rendering
+
+Install Chromium locally for the customer transaction-invoice endpoint. The service looks for `chromium`, `chromium-browser`, or `google-chrome` on `PATH`; set `CHROMIUM_EXECUTABLE` in `.env.development` or the application environment when the executable has another path. The renderer validates the browser and embedded resources at startup, keeps Chromium's sandbox enabled, and blocks network and file subresources while rendering. Do not add `--no-sandbox` to the launch configuration.
+
+Run the real-browser integration test with:
+
+```sh
+CHROMIUM_EXECUTABLE=/path/to/chromium go test ./app/services -run TestTransactionInvoicePDFServiceChromiumIntegration -count=1 -v
+```
+
+The production image installs Alpine's `chromium` package and uses `/usr/bin/chromium` as `appuser` with the package's setuid sandbox helper. Chromium needs container permission to create its sandbox namespaces. For Docker, grant the required `SYS_ADMIN` capability (or configure a narrower runtime seccomp policy that permits the sandbox); do not disable Chromium's sandbox. The integration test was verified in the production image as `appuser` with this capability.
+
 Setup creates the configured `MOCK_SEED_ADMIN_USERNAME` administrator once with `superadmin`; the development template sets `ADMIN_2FA_MOBILES=devadmin:989120000000` for login. Match the mapping key to `MOCK_SEED_ADMIN_USERNAME` if you change the username, and add this mapping to existing `.env.development` files if it is empty. Change `MOCK_SEED_ADMIN_PASSWORD` before the first seed if desired; retries intentionally do not rotate an existing password. `bootstrap-mock-admin.sh` remains available only for an empty mock database. Login still requires the captcha and a mock OTP from the private `data/mock-otp.jsonl` outbox. The test mobile must use the `989...` format. Do not use production credentials or data.
 
 The development migration tracker refuses an existing untracked database and records an incomplete migration before applying it. Once the underlying SQL or data problem has been repaired, rerun setup: it retries that incomplete migration before proceeding to later files. Do not delete or mark the tracker complete to bypass a failed migration. Setup inserts missing mock fixtures without overwriting existing rows: the three account types, one mock admin and bot, 100 tags (10 inactive), 100,000 deterministic audience profiles, sender lines, prices, hierarchy references, segment factors, and sequence counters. An existing bot's password is not rotated; `BOT_PASSWORD` must match the stored password when campaign execution is enabled. Store runtime files under `data/`, and keep `.env.development` private. Simulated OTP messages are written to the mode-0600 `data/mock-otp.jsonl` outbox so a developer can complete sign-in; this file contains sensitive codes and must not be shared.

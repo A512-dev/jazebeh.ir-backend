@@ -662,6 +662,7 @@ func (r *FiberRouter) setupMiddleware() {
 		ExposeHeaders: []string{
 			"X-Request-ID",
 			"X-Response-Time",
+			"Content-Disposition",
 		},
 		AllowCredentials: true,
 		MaxAge:           utils.CORSMaxAge,

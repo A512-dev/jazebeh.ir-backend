@@ -44,12 +44,12 @@ contracts. Preserve existing uploaded invoice file downloads.
 | Step | Status | Scope |
 |---|---|---|
 | 1 | Complete | Record contract and scope in this note. |
-| 2 | Complete | Reuse the authorized saved-invoice customer lookup. |
-| 3 | Complete | Add embedded private template resources. |
-| 4 | Implemented; browser integration pending | Implement the injectable Chromium PDF renderer. |
-| 5 | Complete | Return PDF bytes from the customer handler. |
-| 6 | Complete | Provide private invoice assets to the admin editor. |
-| 7 | Pending | Wire the service and runtime. |
+| 2 | Complete | Reuse `GetForCustomerByTransactionUUID` as the sole customer lookup; its owner and active-invoice checks run before a saved DTO snapshot is returned. `repository.WithTransaction` commits before the flow method returns, so rendering can begin after the lock and database transaction are finished. The snapshot remains an internal handoff to the renderer. |
+| 3 | Complete | Added a Persian RTL A4 landscape template and stylesheet, embedded the frontend logo, stamp, and invoice font, and added HTML rendering with escaping, saved-position item ordering, Persian digits, and overflow-safe toman-to-rial conversion. |
+| 4 | Implemented; browser integration verified | Added injectable Chromium PDF renderer with bounded concurrency, request-context slot waits, resource blocking, cleanup, and output validation. The production-image integration test generated a valid PDF under `appuser`; see Step 7 for the container sandbox capability. |
+| 5 | Complete | Injected the renderer into `PaymentHandler`; valid customer requests now return PDF bytes with the specified attachment and safety headers, while lookup and renderer failures keep JSON errors. |
+| 6 | Complete | Added the admin-only embedded logo/stamp endpoint, registered it in the admin payments group, and mapped it to the existing invoice permission. |
+| 7 | Complete | Construct and validate the renderer at startup, inject it into the payment handler, close it after HTTP shutdown, install Chromium and its setuid sandbox helper in the production image, configure `CHROMIUM_EXECUTABLE`, expose `Content-Disposition` through CORS, and document local/runtime setup. |
 | 8 | Pending | Update Swagger, tests, and documentation; run requested checks and refresh Graphify. |
 | 9 | Pending | Coordinate backend deployment with the separate frontend implementation. |
 
@@ -137,3 +137,27 @@ names, and path-like values. Router authorization tests passed for anonymous,
 invalid, customer, support, and finance tokens; permission mapping and existing
 admin invoice JSON handler tests passed. Graphify refresh is recorded after
 source updates.
+
+### Step 7 checkpoint
+
+`main.go` now constructs the renderer during application initialization, which
+validates both embedded resources and launches the configured Chromium binary.
+The payment handler receives that service, and graceful shutdown closes active
+render contexts after HTTP shutdown. The production image installs Alpine
+Chromium and verifies its setuid sandbox helper, sets
+`CHROMIUM_EXECUTABLE=/usr/bin/chromium`, and runs the service as `appuser`.
+CORS exposes `Content-Disposition`; `config/development.env.example` and
+`docs/DEVELOPMENT.md` describe local browser setup.
+
+Validation: the production image rebuilt successfully. The renderer package's
+real Chromium integration test passed in that image as `appuser` with Chromium's
+sandbox enabled and the container granted `SYS_ADMIN` to permit sandbox
+namespaces. A temporary verification image with `pdftotext` confirmed that
+Chromium generated Persian invoice text and the expected 1,250 rial values from
+125 stored toman. `pdftotext` represents some joined Persian characters in a visual-order
+variant and inserts Unicode direction controls; the integration test strips
+those controls and checks extracted Persian text. That normalized assertion
+passes. Visual PDF inspection and broader rendering cases remain in Step 8. The production image itself does not include `pdftotext`. Docker's
+default seccomp/capability profile prevented Chromium sandbox startup, so the
+runtime must grant `SYS_ADMIN` or supply a narrower seccomp policy that permits
+Chromium's sandbox namespaces. No sandbox-disabling flag was used.
