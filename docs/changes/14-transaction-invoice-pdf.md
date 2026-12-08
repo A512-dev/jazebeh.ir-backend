@@ -46,7 +46,7 @@ contracts. Preserve existing uploaded invoice file downloads.
 | 1 | Complete | Record contract and scope in this note. |
 | 2 | Complete | Reuse the authorized saved-invoice customer lookup. |
 | 3 | Complete | Add embedded private template resources. |
-| 4 | Pending | Implement the injectable Chromium PDF renderer. |
+| 4 | Implemented; browser integration pending | Implement the injectable Chromium PDF renderer. |
 | 5 | Pending | Return PDF bytes from the customer handler. |
 | 6 | Pending | Provide private invoice assets to the admin editor. |
 | 7 | Pending | Wire the service and runtime. |
@@ -86,3 +86,21 @@ incomplete DTO, each with Persian invoice text and embedded image/font data.
 No network resources are referenced. The temporary probe is not part of the
 repository. Graphify was refreshed after the indexed source change. Permanent
 rendering coverage remains in Step 8.
+
+### Step 4 checkpoint
+
+Added `app/services/transaction_invoice_pdf_service.go` and its focused tests.
+Each render uses its own headless Chromium process and target; a two-slot
+semaphore bounds concurrent jobs, and waiting for a slot observes the caller's
+request context. The renderer embeds document resources, blocks HTTP, HTTPS,
+FTP, and file subresource requests, waits for fonts and image decoding,
+disables page JavaScript before printing, requests A4 landscape output with
+backgrounds, closes allocator and browser contexts on all exits, and rejects
+missing or malformed PDF signatures. It does not persist PDFs or log invoice
+content.
+
+Validation: focused tests passed for PDF validation, cancellation while waiting
+for a render slot, and invalid executable rejection. The real Chromium
+integration test was added but skipped because this environment has no
+Chromium executable. Therefore the real-browser output checkpoint is not yet
+verified. Graphify was refreshed after these source and test changes.
