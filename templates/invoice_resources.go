@@ -3,8 +3,11 @@
 package invoiceresources
 
 import (
+	"crypto/sha256"
 	"embed"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"html"
 	"html/template"
@@ -95,6 +98,18 @@ func printableData(invoice *dto.TransactionInvoiceResponse) (printableInvoice, e
 
 // RevisionDigest returns the SHA-256 digest of the printable invoice data.
 // The invoice row ID is intentionally handled by the metadata key separately.
+func RevisionDigest(invoice *dto.TransactionInvoiceResponse) (string, error) {
+	data, err := printableData(invoice)
+	if err != nil {
+		return "", err
+	}
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return "", fmt.Errorf("encode printable invoice data: %w", err)
+	}
+	digest := sha256.Sum256(encoded)
+	return hex.EncodeToString(digest[:]), nil
+}
 
 // Files returns the embedded private invoice resources.
 func Files() fs.FS {
