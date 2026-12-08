@@ -68,7 +68,7 @@ JSON contracts. Preserve existing uploaded invoice file downloads.
 | 3.1 | Complete | Look up and serve a verified ready PDF only after the authorized invoice snapshot has been loaded and its transaction has ended. |
 | 3.2 | Complete | Bound render queueing, lock and recheck on misses, and retire corrupt/missing ready files. |
 | 3.3 | Complete | Stage, publish, and promote rendered PDFs with revision recheck and one retry. |
-| 3.4 | Pending | Retire obsolete PDF rows during admin edits and deletions. |
+| 3.4 | Complete | Retire obsolete PDF rows inside admin edit and deletion transactions. |
 | 4 | Pending | Add cleanup processing, Swagger updates, and release verification. |
 
 ### Milestone 1.1 checkpoint
@@ -211,6 +211,21 @@ package passed. New flow coverage confirms publication, reuse after reopening
 the store with no additional renderer call, and retirement when the revision
 changes. PostgreSQL transaction behavior and concurrent end-to-end downloads
 remain for the release verification. Graphify was refreshed.
+
+### Milestone 3.4 checkpoint
+
+Within the admin update transaction, the flow reloads the persisted invoice
+and its saved items after the update, computes its printable revision, and
+marks older live PDF revisions `delete_pending`. Identical printable content
+keeps its existing revision. The admin delete transaction marks all live PDF
+rows for that invoice `delete_pending` after soft deletion. A metadata update
+failure rolls back the associated invoice change.
+
+Validation: focused Go invoice tests and the root package passed. The isolated
+PostgreSQL integration test now applies migration `0179` and covers unchanged
+edits, printable edits, and deletion, but it was not run because no isolated
+test DSN was configured and Docker socket access was denied. Database-backed
+verification remains pending in Milestone 4. Graphify was refreshed.
 
 Changes are committed in small batches by implementation step after user approval.
 Steps 8 and 9 remain pending.

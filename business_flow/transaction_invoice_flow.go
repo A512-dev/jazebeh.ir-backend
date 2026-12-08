@@ -8,6 +8,7 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
+	invoiceresources "github.com/amirphl/Yamata-no-Orochi/templates"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -104,6 +105,7 @@ func (f *TransactionInvoiceFlowImpl) WithCustomerInvoiceSnapshot(
 // records.
 type TransactionInvoiceFlowImpl struct {
 	invoiceRepo     repository.TransactionInvoiceRepository
+	pdfRepo         repository.TransactionInvoicePDFRepository
 	transactionRepo repository.TransactionRepository
 	customerRepo    repository.CustomerRepository
 	db              *gorm.DB
@@ -118,6 +120,7 @@ func NewTransactionInvoiceFlow(
 ) TransactionInvoiceFlow {
 	return &TransactionInvoiceFlowImpl{
 		invoiceRepo:     invoiceRepo,
+		pdfRepo:         repository.NewTransactionInvoicePDFRepository(db),
 		transactionRepo: transactionRepo,
 		customerRepo:    customerRepo,
 		db:              db,
@@ -255,7 +258,21 @@ func (f *TransactionInvoiceFlowImpl) Update(
 		if err != nil {
 			return err
 		}
-		return f.invoiceRepo.UpdateWithItems(txCtx, updated, transactionInvoiceItemsForRepository(updated), req.Items.Set)
+		if err := f.invoiceRepo.UpdateWithItems(txCtx, updated, transactionInvoiceItemsForRepository(updated), req.Items.Set); err != nil {
+			return err
+		}
+		persisted, err := f.invoiceRepo.ByTransactionID(txCtx, transaction.ID)
+		if err != nil {
+			return err
+		}
+		if persisted == nil {
+			return ErrTransactionInvoiceNotFound
+		}
+		revision, err := invoiceresources.RevisionDigest(transactionInvoiceResponse(persisted, transaction.UUID.String()))
+		if err != nil {
+			return err
+		}
+		return f.pdfRepo.MarkObsoleteRevisions(txCtx, persisted.ID, revision)
 	})
 	if err != nil {
 		return nil, NewBusinessError("TRANSACTION_INVOICE_UPDATE_FAILED", "Failed to update transaction invoice", err)
@@ -286,7 +303,10 @@ func (f *TransactionInvoiceFlowImpl) SoftDelete(ctx context.Context, transaction
 		if invoice == nil {
 			return ErrTransactionInvoiceNotFound
 		}
-		return f.invoiceRepo.SoftDelete(txCtx, invoice.ID, invoice.DeletedAt.Time)
+		if err := f.invoiceRepo.SoftDelete(txCtx, invoice.ID, invoice.DeletedAt.Time); err != nil {
+			return err
+		}
+		return f.pdfRepo.MarkAllDeletePending(txCtx, invoice.ID)
 	})
 	if err != nil {
 		return NewBusinessError("TRANSACTION_INVOICE_DELETE_FAILED", "Failed to delete transaction invoice", err)
