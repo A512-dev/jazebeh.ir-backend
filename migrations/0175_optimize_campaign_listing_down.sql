@@ -1,0 +1,3 @@
+DROP INDEX CONCURRENTLY IF EXISTS idx_campaigns_customer_updated_at;
+DROP INDEX CONCURRENTLY IF EXISTS idx_campaigns_customer_click_rate;
+DROP INDEX CONCURRENTLY IF EXISTS idx_transactions_campaign_finalization_latest;
