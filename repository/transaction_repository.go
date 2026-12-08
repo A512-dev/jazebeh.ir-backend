@@ -57,6 +57,20 @@ func NewTransactionRepository(db *gorm.DB) TransactionRepository {
 	}
 }
 
+// LockTransactionForUpdate serializes invoice and external-invoice changes for
+// one transaction. The caller must provide an active transaction context.
+func LockTransactionForUpdate(ctx context.Context, transactionID uint) error {
+	tx, err := transactionForLock(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.WithContext(ctx).Exec("SELECT id FROM transactions WHERE id = ? FOR UPDATE", transactionID).Error
+}
+
+// LockTransactionForShare coordinates buyer invoice reads with admin update
+// locks while allowing concurrent buyer reads. The caller must provide an
+// active transaction context.
+
 // ByID finds a transaction by ID
 func (r *TransactionRepositoryImpl) ByID(ctx context.Context, id uint) (*models.Transaction, error) {
 	db := r.getDB(ctx)
@@ -230,6 +244,8 @@ func (r *TransactionRepositoryImpl) GetAdminListWithCustomer(
 	var transactions []*models.Transaction
 
 	query := db.Model(&models.Transaction{}).
+		Select("transactions.*, active_invoice.invoice_id AS transaction_invoice_id").
+		Joins("LEFT JOIN (SELECT id AS invoice_id, transaction_id AS invoice_transaction_id FROM transaction_invoices WHERE deleted_at IS NULL) AS active_invoice ON active_invoice.invoice_transaction_id = transactions.id").
 		Preload("Customer").
 		Preload("Customer.AccountType")
 	query = r.applyFilter(query, filter)
@@ -671,10 +687,18 @@ func (r *TransactionRepositoryImpl) AggregateCustomersShares(
 	return rows, nil
 }
 
-func LockTransactionForUpdate(ctx context.Context, transactionID uint) error {
+// RemoveCustomerInvoiceAssociation removes only the invoice metadata key under an active transaction.
+func RemoveCustomerInvoiceAssociation(ctx context.Context, id uint, updatedAt time.Time) error {
 	tx, err := transactionForLock(ctx)
 	if err != nil {
 		return err
 	}
-	return tx.WithContext(ctx).Exec("SELECT id FROM transactions WHERE id = ? FOR UPDATE", transactionID).Error
+	result := tx.WithContext(ctx).Model(&models.Transaction{}).Where("id = ?", id).Updates(map[string]any{"metadata": gorm.Expr("metadata - 'customer_invoice_uuid'"), "updated_at": updatedAt})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return errors.New("invoice detach affected unexpected number of rows")
+	}
+	return nil
 }
