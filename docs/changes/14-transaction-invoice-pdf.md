@@ -71,7 +71,7 @@ JSON contracts. Preserve existing uploaded invoice file downloads.
 | 3.4 | Complete | Retire obsolete PDF rows inside admin edit and deletion transactions. |
 | 4.1 | Complete | Clean up retired and stale staged PDFs at startup and every minute. |
 | 4.2 | Complete | Update Swagger and run release checks, including isolated PostgreSQL. |
-| 4.3 | In progress | Chromium runs without its own sandbox under the target Compose restrictions; volume-restart downloads and latency remain unverified. |
+| 4.3 | Complete | Verify production-image downloads across a restart, measure first/repeat latency, and count Chromium launches on a saved-file hit. |
 
 ### Milestone 1.1 checkpoint
 
@@ -287,11 +287,19 @@ added capability. The test validated PDF output and embedded Persian resources;
 `TODO.md` tracks restoring Chromium sandbox isolation and evaluating a private
 renderer or a narrower runtime policy.
 
-The requested first and repeat customer downloads across a container restart,
-separate latency measurements, and zero-Chromium saved-file hit acceptance
-check remain unverified. The focused Go test from Step 3.3 verifies saved bytes
-are reused after reopening the store without another renderer call, but does
-not replace the production container check.
+An isolated production-image API, PostgreSQL, and Redis were started with mock
+configuration and synthetic customer and invoice data. The API ran as `appuser`
+with a read-only root, `no-new-privileges`, writable `/tmp` and `/var/cache`,
+`HOME=/tmp`, and a dedicated `/data` volume. The first authenticated download
+returned HTTP 200 and 303,649 bytes in 0.859531 seconds. After restarting the API
+with the same volume, the repeat download returned HTTP 200 and identical bytes
+in 0.022777 seconds; PostgreSQL contained one ready PDF record. A further
+saved-file request after recreating the API with a test-only Chromium launch
+counter returned the same bytes in 0.050031 seconds and recorded **zero**
+Chromium launches during that request. Startup's Chromium validation was
+counted separately before the request. These timings are single observations,
+not a sustained load benchmark. The test containers, volume, network, and
+temporary host services were removed or stopped afterward.
 
 Changes are committed in small batches by implementation step after user approval.
 Steps 8 and 9 remain pending.
