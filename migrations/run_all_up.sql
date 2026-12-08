@@ -544,5 +544,8 @@
 \echo 'Running 0178_add_invoice_item_total.sql...'
 \i migrations/0178_add_invoice_item_total.sql
 
+\echo 'Running 0179_create_transaction_invoice_pdfs.sql...'
+\i migrations/0179_create_transaction_invoice_pdfs.sql
+
 \echo 'All migrations completed successfully!'
 \echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.' 

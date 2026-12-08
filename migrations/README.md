@@ -5,9 +5,10 @@ Orochi. The current schema head is:
 
 ```text
 0178_add_invoice_item_total.sql
+0179_create_transaction_invoice_pdfs.sql
 ```
 
-There are 180 numbered up files and 177 numbered down files. Both aggregate
+There are 181 numbered up files and 178 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -34,8 +35,8 @@ corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 180 up files.
-[`run_all_down.sql`](run_all_down.sql) includes all 177 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 181 up files.
+[`run_all_down.sql`](run_all_down.sql) includes all 178 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.
@@ -361,3 +362,12 @@ At head, the schema supports:
 ### `0177`: detach invoice audit action
 
 Adds `admin_detach_invoice_from_transaction` to the audit action enum. Apply before deploying the corresponding backend. The down migration is a no-op.
+
+### `0179`: transaction invoice PDF metadata
+
+Tracks staged, ready, and cleanup-pending private PDF files by invoice row and
+printable revision. The partial unique index permits one live record per
+invoice revision, while cleanup candidates are indexed by status and update
+time. The down migration drops the metadata table and does not remove files
+from the shared upload volume; remove persisted files separately before
+rolling this migration back.
