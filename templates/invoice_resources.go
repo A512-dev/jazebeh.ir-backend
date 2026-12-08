@@ -3,8 +3,11 @@
 package invoiceresources
 
 import (
+	"crypto/sha256"
 	"embed"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"html"
 	"html/template"
@@ -20,6 +23,94 @@ import (
 //go:embed transaction_invoice_fa.html transaction_invoice.css invoice_assets/logo.png invoice_assets/stamp.png invoice_assets/invoice-font.otf
 var resources embed.FS
 
+// printableInvoice is the complete, stable input used by the invoice template.
+// Keep timestamps, database IDs, and fields not shown in the PDF out of this
+// projection so equivalent printable invoices have the same revision digest.
+type printableInvoice struct {
+	Invoice printableInvoiceFields
+}
+
+type printableInvoiceFields struct {
+	InvoiceNumber            uint64                 `json:"invoice_number"`
+	InvoiceDate              *string                `json:"invoice_date"`
+	SellerName               *string                `json:"seller_name"`
+	SellerNationalID         *string                `json:"seller_national_id"`
+	SellerRegistrationNumber *string                `json:"seller_registration_number"`
+	SellerPostalCode         *string                `json:"seller_postal_code"`
+	SellerWebsite            *string                `json:"seller_website"`
+	SellerAddress            *string                `json:"seller_address"`
+	BuyerName                *string                `json:"buyer_name"`
+	BuyerNationalID          *string                `json:"buyer_national_id"`
+	BuyerPhone               *string                `json:"buyer_phone"`
+	BuyerPostalCode          *string                `json:"buyer_postal_code"`
+	BuyerAddress             *string                `json:"buyer_address"`
+	BankName                 *string                `json:"bank_name"`
+	IBAN                     *string                `json:"iban"`
+	AccountNumber            *string                `json:"account_number"`
+	AccountHolder            *string                `json:"account_holder"`
+	ServiceSubtotal          *int64                 `json:"service_subtotal"`
+	Tax                      *int64                 `json:"tax"`
+	Charges                  *int64                 `json:"charges"`
+	PayableTotal             *int64                 `json:"payable_total"`
+	Items                    []printableInvoiceItem `json:"items"`
+}
+
+type printableInvoiceItem struct {
+	ServiceCode    *string `json:"service_code"`
+	Description    *string `json:"description"`
+	Unit           *string `json:"unit"`
+	Quantity       *string `json:"quantity"`
+	UnitPrice      *int64  `json:"unit_price"`
+	DiscountAmount *int64  `json:"discount_amount"`
+	LineTotal      *int64  `json:"line_total"`
+}
+
+func printableData(invoice *dto.TransactionInvoiceResponse) (printableInvoice, error) {
+	if invoice == nil {
+		return printableInvoice{}, fmt.Errorf("invoice is required")
+	}
+	items := append([]dto.TransactionInvoiceItemResponse(nil), invoice.Items...)
+	sort.SliceStable(items, func(i, j int) bool {
+		return items[i].Position < items[j].Position
+	})
+	printableItems := make([]printableInvoiceItem, 0, len(items))
+	for _, item := range items {
+		printableItems = append(printableItems, printableInvoiceItem{
+			ServiceCode: item.ServiceCode, Description: item.Description, Unit: item.Unit,
+			Quantity: item.Quantity, UnitPrice: item.UnitPrice,
+			DiscountAmount: item.DiscountAmount, LineTotal: item.LineTotal,
+		})
+	}
+	return printableInvoice{Invoice: printableInvoiceFields{
+		InvoiceNumber: invoice.InvoiceNumber, InvoiceDate: invoice.InvoiceDate,
+		SellerName: invoice.SellerName, SellerNationalID: invoice.SellerNationalID,
+		SellerRegistrationNumber: invoice.SellerRegistrationNumber,
+		SellerPostalCode:         invoice.SellerPostalCode, SellerWebsite: invoice.SellerWebsite,
+		SellerAddress: invoice.SellerAddress, BuyerName: invoice.BuyerName,
+		BuyerNationalID: invoice.BuyerNationalID, BuyerPhone: invoice.BuyerPhone,
+		BuyerPostalCode: invoice.BuyerPostalCode, BuyerAddress: invoice.BuyerAddress,
+		BankName: invoice.BankName, IBAN: invoice.IBAN, AccountNumber: invoice.AccountNumber,
+		AccountHolder: invoice.AccountHolder, ServiceSubtotal: invoice.ServiceSubtotal,
+		Tax: invoice.Tax, Charges: invoice.Charges, PayableTotal: invoice.PayableTotal,
+		Items: printableItems,
+	}}, nil
+}
+
+// RevisionDigest returns the SHA-256 digest of the printable invoice data.
+// The invoice row ID is intentionally handled by the metadata key separately.
+func RevisionDigest(invoice *dto.TransactionInvoiceResponse) (string, error) {
+	data, err := printableData(invoice)
+	if err != nil {
+		return "", err
+	}
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return "", fmt.Errorf("encode printable invoice data: %w", err)
+	}
+	digest := sha256.Sum256(encoded)
+	return hex.EncodeToString(digest[:]), nil
+}
+
 // Files returns the embedded private invoice resources.
 func Files() fs.FS {
 	return resources
@@ -28,8 +119,9 @@ func Files() fs.FS {
 // RenderHTML renders an invoice snapshot with only embedded resources. The
 // input is copied before sorting so rendering never mutates the saved snapshot.
 func RenderHTML(invoice *dto.TransactionInvoiceResponse) ([]byte, error) {
-	if invoice == nil {
-		return nil, fmt.Errorf("invoice is required")
+	data, err := printableData(invoice)
+	if err != nil {
+		return nil, err
 	}
 	markup, err := fs.ReadFile(resources, "transaction_invoice_fa.html")
 	if err != nil {
@@ -72,24 +164,19 @@ func RenderHTML(invoice *dto.TransactionInvoiceResponse) ([]byte, error) {
 		return nil, fmt.Errorf("parse invoice template: %w", err)
 	}
 
-	snapshot := *invoice
-	snapshot.Items = append([]dto.TransactionInvoiceItemResponse(nil), invoice.Items...)
-	sort.SliceStable(snapshot.Items, func(i, j int) bool {
-		return snapshot.Items[i].Position < snapshot.Items[j].Position
-	})
-	data := struct {
-		Invoice      *dto.TransactionInvoiceResponse
+	templateData := struct {
+		Invoice      printableInvoiceFields
 		CSS          template.CSS
 		LogoDataURI  template.URL
 		StampDataURI template.URL
 	}{
-		Invoice:      &snapshot,
+		Invoice:      data.Invoice,
 		CSS:          template.CSS(css),
 		LogoDataURI:  template.URL("data:image/png;base64," + base64String(logo)),
 		StampDataURI: template.URL("data:image/png;base64," + base64String(stamp)),
 	}
 	var output strings.Builder
-	if err := tmpl.Execute(&output, data); err != nil {
+	if err := tmpl.Execute(&output, templateData); err != nil {
 		return nil, fmt.Errorf("execute invoice template: %w", err)
 	}
 	return []byte(output.String()), nil

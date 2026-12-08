@@ -2,9 +2,10 @@
 
 ## Goal
 
-Return the customer's saved structured invoice as a Persian PDF. Keep admin
-invoice creation, editing, retrieval, and deletion on their existing JSON
-contracts. Preserve existing uploaded invoice file downloads.
+Return the customer's saved structured invoice as a Persian PDF. Persist each
+rendered revision privately so later authorized downloads reuse its bytes.
+Keep admin invoice creation, editing, retrieval, and deletion on their existing
+JSON contracts. Preserve existing uploaded invoice file downloads.
 
 ## Endpoint contract
 
@@ -35,9 +36,10 @@ contracts. Preserve existing uploaded invoice file downloads.
 - Do not change invoice models, repositories, calculations, or admin invoice
   operations for this feature.
 - Keep uploaded invoice file endpoints and behavior unchanged.
-- Do not persist generated PDFs or create public URLs. Do not log invoice HTML,
-  PDF bytes, or customer financial details.
-- No database migration is required.
+- Store generated PDFs privately under
+  `/data/transaction-invoice-pdfs`; do not create public URLs. Do not log
+  invoice HTML, PDF bytes, or customer financial details.
+- PostgreSQL tracks PDF revision metadata and cleanup state.
 
 ## Implementation steps
 
@@ -52,6 +54,44 @@ contracts. Preserve existing uploaded invoice file downloads.
 | 7 | Complete | Construct and validate the renderer at startup, inject it into the payment handler, close it after HTTP shutdown, install Chromium and its setuid sandbox helper in the production image, configure `CHROMIUM_EXECUTABLE`, expose `Content-Disposition` through CORS, and document local/runtime setup. |
 | 8 | Pending | Update Swagger, tests, and documentation; run requested checks and refresh Graphify. |
 | 9 | Pending | Coordinate backend deployment with the separate frontend implementation. |
+
+## 15. Save and reuse customer invoice PDFs
+
+| Milestone / step | Status | Scope |
+|---|---|---|
+| 1.1 | Complete | Add migration `0179` for PDF metadata, live revision uniqueness, and cleanup indexing; register both migration directions. |
+| 1.2 | Complete | Extract the renderer's printable data projection and calculate a stable SHA-256 revision digest from it. |
+| 1.3 | Pending | Add repository operations for ready revisions, staging/promotion, retirement, and cleanup candidates. |
+| 2 | Pending | Build the private file store, startup validation, and shared invoice locks. |
+| 3 | Pending | Reuse stored PDFs on customer downloads and retire PDFs when invoices change. |
+| 4 | Pending | Add cleanup processing, Swagger updates, and release verification. |
+
+### Milestone 1.1 checkpoint
+
+Added `transaction_invoice_pdfs` with UUID metadata IDs, invoice row IDs,
+revision digests, relative paths, SHA-256 fields, the requested status values,
+and timestamps. A partial unique index prevents duplicate `staging` or `ready`
+rows for one invoice revision; a status/update-time index supports cleanup
+scans. The migration is registered at the end of the up manifest and the
+beginning of the down manifest. Rolling the schema back drops metadata only;
+persisted files need separate removal.
+
+Validation: reviewed both manifests against the migration files. Database
+execution and uniqueness checks remain pending in Milestone 4.
+
+### Milestone 1.2 checkpoint
+
+`RenderHTML` and `RevisionDigest` now use the same printable invoice projection.
+The projection sorts items by saved position, keeps absent numeric values
+distinct from explicit zero, and omits timestamps, item IDs, invoice row ID,
+transaction UUID, and the unused item `total`. The invoice row ID remains a
+separate part of the future metadata lookup key, so replacement invoices do
+not reuse a previous row's PDF even when their printable content matches.
+
+Validation: `go test ./templates` passed. Coverage confirms printable edits
+change the digest, recreating equivalent printable rows preserves it despite
+new database IDs and different input ordering, and absent money differs from
+zero. Graphify was refreshed after the source and test changes.
 
 Changes are committed in small batches by implementation step after user approval.
 Steps 8 and 9 remain pending.
