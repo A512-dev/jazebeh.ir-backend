@@ -1,0 +1,57 @@
+# 14. Customer transaction invoice PDF
+
+## Goal
+
+Return the customer's saved structured invoice as a Persian PDF. Keep admin
+invoice creation, editing, retrieval, and deletion on their existing JSON
+contracts. Preserve existing uploaded invoice file downloads.
+
+## Endpoint contract
+
+| Request | Successful response |
+|---|---|
+| `GET /api/v1/payments/transaction-invoices/{transaction_uuid}` | PDF attachment |
+| Existing `/api/v1/admin/payments/transaction-invoices` routes | Existing JSON responses |
+| `GET /api/v1/admin/payments/invoice-assets/{asset}` | Admin-only image; `asset` is `logo` or `stamp` |
+
+- The customer endpoint has no JSON invoice or HTML fallback.
+- Errors keep using the existing JSON error envelope.
+- Customer PDF success headers: `Content-Type: application/pdf`,
+  `Content-Disposition: attachment; filename="invoice-<transaction_uuid>.pdf"`,
+  `Cache-Control: no-store`, and `X-Content-Type-Options: nosniff`.
+- Keep `no-store` before customer authentication in the router so unsuccessful
+  requests are also uncached.
+
+## Scope and invariants
+
+- Use `business_flow.TransactionInvoiceFlow.GetForCustomerByTransactionUUID`
+  as the saved invoice source. It checks customer status, transaction
+  ownership, and active invoice state, and reads invoice content consistently
+  under a transaction lock.
+- Keep the returned snapshot internal. Finish the database transaction before
+  PDF rendering begins.
+- Render saved invoice values; do not recalculate totals or replace saved
+  seller or buyer information with current defaults.
+- Do not change invoice models, repositories, calculations, or admin invoice
+  operations for this feature.
+- Keep uploaded invoice file endpoints and behavior unchanged.
+- Do not persist generated PDFs or create public URLs. Do not log invoice HTML,
+  PDF bytes, or customer financial details.
+- No database migration is required.
+
+## Implementation steps
+
+| Step | Status | Scope |
+|---|---|---|
+| 1 | Complete | Record contract and scope in this note. |
+| 2 | Pending | Reuse the authorized saved-invoice customer lookup. |
+| 3 | Pending | Add embedded private template resources. |
+| 4 | Pending | Implement the injectable Chromium PDF renderer. |
+| 5 | Pending | Return PDF bytes from the customer handler. |
+| 6 | Pending | Provide private invoice assets to the admin editor. |
+| 7 | Pending | Wire the service and runtime. |
+| 8 | Pending | Update Swagger, tests, and documentation; run requested checks and refresh Graphify. |
+| 9 | Pending | Coordinate backend deployment with the separate frontend implementation. |
+
+Changes are committed in small batches by implementation step after user approval.
+Steps 8 and 9 remain pending.
