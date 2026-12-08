@@ -119,8 +119,8 @@ func NewPaymentFlow(
 		campaignRepo:           campaignRepo,
 		auditRepo:              auditRepo,
 		balanceSnapshotRepo:    balanceSnapshotRepo,
-		transactionInvoiceRepo: transactionInvoiceRepo,
 		transactionRepo:        transactionRepo,
+		transactionInvoiceRepo: transactionInvoiceRepo,
 		agencyDiscountRepo:     agencyDiscountRepo,
 		depositReceiptRepo:     depositReceiptRepo,
 		multimediaRepo:         multimediaRepo,
@@ -1548,7 +1548,8 @@ func (p *PaymentFlowImpl) convertTransactionToTransactionHistoryItem(transaction
 		// ExternalRef:         externalRef,
 		// BalanceBefore:       balanceBefore,
 		// BalanceAfter:        balanceAfter,
-		CustomerInvoiceUUID: customerInvoiceUUID,
+		CustomerInvoiceUUID:  customerInvoiceUUID,
+		TransactionInvoiceID: transaction.TransactionInvoiceID,
 		// Metadata:           meta,
 	}, nil
 }

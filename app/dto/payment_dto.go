@@ -89,22 +89,23 @@ type GetTransactionHistoryRequest struct {
 
 // TransactionHistoryItem represents a single transaction history item
 type TransactionHistoryItem struct {
-	UUID                string            `json:"uuid"`                                                      // Transaction UUID
-	Status              string            `json:"status"`                                                    // Transaction status
-	Amount              uint64            `json:"amount"`                                                    // Amount in Tomans
-	CustomerCredit      uint64            `json:"customer_credit"`                                           // Customer credit portion (when applicable)
-	AgencyShareWithTax  uint64            `json:"agency_share_with_tax"`                                     // Agency share with tax (when applicable)
-	Refund              uint64            `json:"refund"`                                                    // Refund amount (when applicable)
-	Currency            string            `json:"currency"`                                                  // Currency (usually TMN)
-	Operation           string            `json:"operation"`                                                 // Operation name for display
-	Source              string            `json:"source"`                                                    // Metadata source key
-	DepositMethod       string            `json:"deposit_method,omitempty"`                                  // payment_gateway, deposit_receipt, or admin_charge
-	DateTime            time.Time         `json:"datetime"`                                                  // When the transaction occurred
-	ExternalRef         *string           `json:"external_ref,omitempty"          validate:"omitempty"`      // External reference (e.g., Atipay reference)
-	CustomerInvoiceUUID *string           `json:"customer_invoice_uuid,omitempty" validate:"omitempty,uuid"` //
-	BalanceBefore       map[string]uint64 `json:"balance_before"`                                            // Balance before transaction
-	BalanceAfter        map[string]uint64 `json:"balance_after"`                                             // Balance after transaction
-	Metadata            map[string]any    `json:"metadata,omitempty"              validate:"omitempty"`      // Additional transaction metadata
+	UUID                 string            `json:"uuid"`                                                      // Transaction UUID
+	Status               string            `json:"status"`                                                    // Transaction status
+	Amount               uint64            `json:"amount"`                                                    // Amount in Tomans
+	CustomerCredit       uint64            `json:"customer_credit"`                                           // Customer credit portion (when applicable)
+	AgencyShareWithTax   uint64            `json:"agency_share_with_tax"`                                     // Agency share with tax (when applicable)
+	Refund               uint64            `json:"refund"`                                                    // Refund amount (when applicable)
+	Currency             string            `json:"currency"`                                                  // Currency (usually TMN)
+	Operation            string            `json:"operation"`                                                 // Operation name for display
+	Source               string            `json:"source"`                                                    // Metadata source key
+	DepositMethod        string            `json:"deposit_method,omitempty"`                                  // payment_gateway, deposit_receipt, or admin_charge
+	DateTime             time.Time         `json:"datetime"`                                                  // When the transaction occurred
+	ExternalRef          *string           `json:"external_ref,omitempty"          validate:"omitempty"`      // External reference (e.g., Atipay reference)
+	CustomerInvoiceUUID  *string           `json:"customer_invoice_uuid,omitempty" validate:"omitempty,uuid"` //
+	TransactionInvoiceID *uint             `json:"transaction_invoice_id"`                                    // Active structured invoice discovery hint
+	BalanceBefore        map[string]uint64 `json:"balance_before"`                                            // Balance before transaction
+	BalanceAfter         map[string]uint64 `json:"balance_after"`                                             // Balance after transaction
+	Metadata             map[string]any    `json:"metadata,omitempty"              validate:"omitempty"`      // Additional transaction metadata
 }
 
 // TransactionHistoryResponse represents the response for transaction history

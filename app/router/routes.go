@@ -473,6 +473,12 @@ func (r *FiberRouter) SetupRoutes() {
 
 	// Payment routes
 	payments := api.Group("/payments")
+	// Invoice responses contain sensitive financial/customer data. Set no-store
+	// before authentication because Authenticate may return a 401 without calling the handler.
+	payments.Get("/transaction-invoices/:transaction_uuid", func(c fiber.Ctx) error {
+		c.Set("Cache-Control", "no-store")
+		return c.Next()
+	}, r.authMiddleware.Authenticate(), r.paymentHandler.GetTransactionInvoice)
 	// Charge wallet endpoint (protected with authentication)
 	payments.Post("/charge-wallet", r.authMiddleware.Authenticate(), r.paymentHandler.ChargeWallet)
 	// Payment callback endpoint (unprotected - called by Atipay)
@@ -509,6 +515,7 @@ func (r *FiberRouter) SetupRoutes() {
 	adminPayments.Get("/transaction-invoices/:transaction_uuid", r.paymentAdminHandler.GetTransactionInvoice)
 	adminPayments.Put("/transaction-invoices/:transaction_uuid", r.paymentAdminHandler.UpdateTransactionInvoice)
 	adminPayments.Delete("/transaction-invoices/:transaction_uuid", r.paymentAdminHandler.DeleteTransactionInvoice)
+	adminPayments.Get("/invoice-assets/:asset", r.paymentAdminHandler.GetInvoiceAsset)
 
 	// Crypto payment routes
 	crypto := api.Group("/crypto")
@@ -655,6 +662,7 @@ func (r *FiberRouter) setupMiddleware() {
 		ExposeHeaders: []string{
 			"X-Request-ID",
 			"X-Response-Time",
+			"Content-Disposition",
 		},
 		AllowCredentials: true,
 		MaxAge:           utils.CORSMaxAge,

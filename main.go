@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/app/dto"
 	"github.com/amirphl/Yamata-no-Orochi/app/handlers"
 	"github.com/amirphl/Yamata-no-Orochi/app/middleware"
 	"github.com/amirphl/Yamata-no-Orochi/app/observability"
@@ -452,6 +453,17 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	balanceSnapshotRepo := repository.NewBalanceSnapshotRepository(db)
 	transactionRepo := repository.NewTransactionRepository(db)
 	transactionInvoiceRepo := repository.NewTransactionInvoiceRepository(db)
+	transactionInvoicePDFRenderer, err := services.NewTransactionInvoicePDFService("")
+	if err != nil {
+		return nil, fmt.Errorf("initialize transaction invoice PDF renderer: %w", err)
+	}
+	rendererTransferred := false
+	defer func() {
+		if !rendererTransferred {
+			_ = transactionInvoicePDFRenderer.Close()
+		}
+	}()
+	stopFuncs = append(stopFuncs, func() { _ = transactionInvoicePDFRenderer.Close() })
 	agencyDiscountRepo := repository.NewAgencyDiscountRepository(db)
 	depositReceiptRepo := repository.NewDepositReceiptRepository(db)
 	adminRepo := repository.NewAdminRepository(db)
@@ -862,7 +874,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		bundleActionFlow,
 		campaignAudienceReportJobFlow,
 	)
-	paymentHandler := handlers.NewPaymentHandler(paymentFlow, cfg.MockExternal)
+	paymentHandler := handlers.NewPaymentHandler(paymentFlow, transactionInvoiceFlow, directTransactionInvoicePDFRenderer{transactionInvoicePDFRenderer}, cfg.MockExternal)
 	paymentAdminHandler := handlers.NewPaymentAdminHandler(paymentAdminFlow, transactionInvoiceFlow)
 	cryptoPaymentHandler := handlers.NewCryptoPaymentHandler(cryptoPaymentFlow, cfg)
 	agencyHandler := handlers.NewAgencyHandler(agencyFlow)
@@ -1237,6 +1249,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		stopLocalClicks: stopLocalClickBuffer,
 	}
 
+	rendererTransferred = true
 	return application, nil
 }
 
@@ -1419,4 +1432,13 @@ func ensureWalletByUUID(
 		return err
 	}
 	return nil
+}
+
+// directTransactionInvoicePDFRenderer adapts the renderer until saved revisions are wired.
+type directTransactionInvoicePDFRenderer struct {
+	services.TransactionInvoicePDFRenderer
+}
+
+func (renderer directTransactionInvoicePDFRenderer) Render(ctx context.Context, invoice *dto.TransactionInvoiceResponse, _ uint) ([]byte, error) {
+	return renderer.TransactionInvoicePDFRenderer.Render(ctx, invoice)
 }

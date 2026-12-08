@@ -15,6 +15,19 @@ import (
 
 type invoiceRouterToken struct{ services.TokenService }
 
+func (invoiceRouterToken) ValidateToken(token string) (*services.TokenClaims, error) {
+	if token == "customer" {
+		return &services.TokenClaims{CustomerID: 42, TokenType: "access"}, nil
+	}
+	if token == "expired" {
+		return nil, services.ErrTokenExpired
+	}
+	if token == "revoked" {
+		return nil, services.ErrTokenRevoked
+	}
+	return nil, services.ErrTokenInvalid
+}
+
 func (invoiceRouterToken) ValidateAdminToken(token string) (*services.AdminTokenClaims, error) {
 	if token != "finance" && token != "support" {
 		return nil, services.ErrTokenInvalid
@@ -41,6 +54,7 @@ type invoiceRouterPaymentHandler struct {
 }
 
 func (invoiceRouterPaymentHandler) GetTransactionInvoice(c fiber.Ctx) error { return c.SendStatus(204) }
+func (invoiceRouterPaymentHandler) GetInvoiceAsset(c fiber.Ctx) error       { return c.SendStatus(204) }
 func (invoiceRouterPaymentHandler) DetachInvoiceFromTransaction(c fiber.Ctx) error {
 	return c.SendStatus(204)
 }
@@ -55,6 +69,11 @@ type invoiceStubCampaignHandlerInterface struct {
 type invoiceStubPaymentHandlerInterface struct {
 	handlers.PaymentHandlerInterface
 }
+
+func (invoiceStubPaymentHandlerInterface) GetTransactionInvoice(c fiber.Ctx) error {
+	return c.SendStatus(204)
+}
+
 type invoiceStubAgencyHandlerInterface struct {
 	handlers.AgencyHandlerInterface
 }
@@ -197,6 +216,43 @@ func TestTransactionInvoiceFullRouterAuthorization(t *testing.T) {
 		response.Body.Close()
 		if response.StatusCode != tc.want {
 			t.Errorf("token %q: status %d, want %d", tc.token, response.StatusCode, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{{"", 401}, {"invalid", 401}, {"customer", 401}, {"support", 403}, {"finance", 204}} {
+		request := httptest.NewRequest("GET", "/api/v1/admin/payments/invoice-assets/logo", nil)
+		if tc.token != "" {
+			request.Header.Set("Authorization", "Bearer "+tc.token)
+		}
+		response, err := app.Test(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != tc.want {
+			t.Errorf("invoice asset token %q: status %d, want %d", tc.token, response.StatusCode, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{{"", 401}, {"invalid", 401}, {"expired", 401}, {"revoked", 401}, {"customer", 204}} {
+		request := httptest.NewRequest("GET", "/api/v1/payments/transaction-invoices/00000000-0000-0000-0000-000000000001", nil)
+		if tc.token != "" {
+			request.Header.Set("Authorization", "Bearer "+tc.token)
+		}
+		response, err := app.Test(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != tc.want {
+			t.Errorf("customer token %q: status %d, want %d", tc.token, response.StatusCode, tc.want)
+		}
+		if response.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("customer token %q: Cache-Control=%q", tc.token, response.Header.Get("Cache-Control"))
 		}
 	}
 }
