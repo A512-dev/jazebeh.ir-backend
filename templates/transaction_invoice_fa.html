@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>فاکتور فروش کالا و خدمات</title>
+  <style>{{.CSS}}</style>
+</head>
+<body>
+  <main class="invoice">
+    <header class="invoice__header">
+      <img class="invoice__logo" src="{{.LogoDataURI}}" alt="جاذبه">
+      <div class="invoice__heading">
+        <h1>فاکتور فروش کالا و خدمات</h1>
+        <p>{{.Invoice.SellerName}}</p>
+      </div>
+      <dl class="invoice__meta">
+        <div><dt>شماره فاکتور</dt><dd>{{faNumber .Invoice.InvoiceNumber}}</dd></div>
+        <div><dt>تاریخ</dt><dd>{{value .Invoice.InvoiceDate}}</dd></div>
+      </dl>
+    </header>
+
+    {{if hasAny .Invoice.SellerName .Invoice.SellerNationalID .Invoice.SellerRegistrationNumber .Invoice.SellerPostalCode .Invoice.SellerWebsite .Invoice.SellerAddress}}
+    <section class="invoice__section">
+      <h2>مشخصات فروشنده</h2>
+      <div class="invoice__fields">
+        {{withValue "نام" .Invoice.SellerName}}
+        {{withValue "شناسه ملی" .Invoice.SellerNationalID}}
+        {{withValue "شماره ثبت" .Invoice.SellerRegistrationNumber}}
+        {{withValue "کد پستی" .Invoice.SellerPostalCode}}
+        {{withValue "وب‌سایت" .Invoice.SellerWebsite}}
+        {{withValue "نشانی" .Invoice.SellerAddress}}
+      </div>
+    </section>
+    {{end}}
+
+    {{if hasAny .Invoice.BuyerName .Invoice.BuyerNationalID .Invoice.BuyerPhone .Invoice.BuyerPostalCode .Invoice.BuyerAddress}}
+    <section class="invoice__section">
+      <h2>مشخصات خریدار</h2>
+      <div class="invoice__fields">
+        {{withValue "نام" .Invoice.BuyerName}}
+        {{withValue "شناسه ملی" .Invoice.BuyerNationalID}}
+        {{withValue "شماره تماس" .Invoice.BuyerPhone}}
+        {{withValue "کد پستی" .Invoice.BuyerPostalCode}}
+        {{withValue "نشانی" .Invoice.BuyerAddress}}
+      </div>
+    </section>
+    {{end}}
+
+    {{if .Invoice.Items}}
+    <section class="invoice__items">
+      <table>
+        <thead><tr>
+          <th>ردیف</th><th>کد</th><th class="description">شرح کالا یا خدمات</th>
+          <th>واحد</th><th>تعداد</th><th>مبلغ واحد (ریال)</th>
+          <th>مبلغ کل (ریال)</th><th>تخفیف (ریال)</th><th>مبلغ نهایی (ریال)</th>
+        </tr></thead>
+        <tbody>
+        {{range $index, $item := .Invoice.Items}}
+          <tr>
+            <td>{{faNumber (add $index 1)}}</td>
+            <td>{{value $item.ServiceCode}}</td>
+            <td class="description">{{value $item.Description}}</td>
+            <td>{{value $item.Unit}}</td>
+            <td>{{value $item.Quantity}}</td>
+            <td>{{rial $item.UnitPrice}}</td>
+            <td class="gross-total"></td>
+            <td>{{rial $item.DiscountAmount}}</td>
+            <td>{{rial $item.LineTotal}}</td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+    </section>
+    {{end}}
+
+    {{if hasAny .Invoice.BankName .Invoice.IBAN .Invoice.AccountNumber .Invoice.AccountHolder .Invoice.Charges .Invoice.ServiceSubtotal .Invoice.Tax .Invoice.PayableTotal}}
+    <section class="invoice__summary">
+      {{if hasAny .Invoice.BankName .Invoice.IBAN .Invoice.AccountNumber .Invoice.AccountHolder}}
+      <div class="invoice__bank">
+        <h2>اطلاعات پرداخت</h2>
+        <div class="invoice__fields">
+          {{withValue "نام بانک" .Invoice.BankName}}
+          {{withValue "شماره شبا" .Invoice.IBAN}}
+          {{withValue "شماره حساب" .Invoice.AccountNumber}}
+          {{withValue "صاحب حساب" .Invoice.AccountHolder}}
+        </div>
+      </div>
+      {{end}}
+      {{if hasAny .Invoice.Charges .Invoice.ServiceSubtotal .Invoice.Tax .Invoice.PayableTotal}}
+      <dl class="invoice__totals">
+        {{withMoney "هزینه‌ها" .Invoice.Charges}}
+        {{withMoney "جمع مبلغ خدمات" .Invoice.ServiceSubtotal}}
+        {{withMoney "مالیات" .Invoice.Tax}}
+        {{withMoney "مبلغ قابل پرداخت" .Invoice.PayableTotal}}
+      </dl>
+      {{end}}
+    </section>
+    {{end}}
+
+    <p class="invoice__currency">مبالغ به ریال است.</p>
+    <footer class="invoice__signatures">
+      <div>مهر و امضای فروشنده<img src="{{.StampDataURI}}" alt="" class="invoice__stamp"></div>
+      <div>امضای خریدار</div>
+    </footer>
+  </main>
+</body>
+</html>
