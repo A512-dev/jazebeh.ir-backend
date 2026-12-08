@@ -81,7 +81,7 @@ COPY --from=builder /app/yamata-no-orochi /usr/local/bin/yamata-no-orochi
 COPY --from=builder /app/templates /templates
 
 # Create directories for logs, temp files, and data uploads
-RUN mkdir -p /var/log/yamata /tmp /var/cache /data/uploads/tickets
+RUN mkdir -p /var/log/yamata /tmp /var/cache /data/uploads/tickets /data/transaction-invoice-pdfs
 
 # Set ownership for directories that appuser needs to write to
 RUN chown -R appuser:appuser /var/log/yamata /tmp /var/cache /data

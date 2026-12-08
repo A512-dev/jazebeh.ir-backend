@@ -422,6 +422,9 @@ func initializeOTPSMSService(cfg *config.ProductionConfig) services.SMSService {
 // initializeApplication initializes the main application components
 func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	var stopFuncs []func()
+	if err := services.ValidateTransactionInvoicePDFStorageRoot(cfg.Scheduler.TransactionInvoicePDFStorageRoot); err != nil {
+		return nil, fmt.Errorf("initialize transaction invoice PDF storage: %w", err)
+	}
 	transactionInvoicePDFService, err := services.NewTransactionInvoicePDFService("")
 	if err != nil {
 		return nil, fmt.Errorf("initialize transaction invoice PDF renderer: %w", err)

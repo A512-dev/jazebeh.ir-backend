@@ -62,7 +62,9 @@ JSON contracts. Preserve existing uploaded invoice file downloads.
 | 1.1 | Complete | Add migration `0179` for PDF metadata, live revision uniqueness, and cleanup indexing; register both migration directions. |
 | 1.2 | Complete | Extract the renderer's printable data projection and calculate a stable SHA-256 revision digest from it. |
 | 1.3 | Complete | Add transaction-aware repository operations for ready revisions, staging/promotion, retirement, and bounded cleanup candidates. |
-| 2 | Pending | Build the private file store, startup validation, and shared invoice locks. |
+| 2.1 | Complete | Configure the PDF storage root, create it for `appuser` in the production image, and validate it is writable at startup. |
+| 2.2 | Pending | Build secure atomic file publication, path containment, and checksum-verified reads. |
+| 2.3 | Pending | Add persistent per-invoice lock files with context-aware acquisition. |
 | 3 | Pending | Reuse stored PDFs on customer downloads and retire PDFs when invoices change. |
 | 4 | Pending | Add cleanup processing, Swagger updates, and release verification. |
 
@@ -108,6 +110,20 @@ passed. The default host Go build cache was read-only, so the focused command
 used a writable temporary cache. PostgreSQL behavior is still scheduled for
 the isolated database verification in Milestone 4. Graphify was refreshed
 after the indexed source changes.
+
+### Milestone 2.1 checkpoint
+
+Added `TRANSACTION_INVOICE_PDF_STORAGE_ROOT` to production configuration,
+Compose (`/data/transaction-invoice-pdfs`), and the development environment
+example (`./data/transaction-invoice-pdfs`). The production image creates the
+directory and gives it to `appuser` with the existing `/data` ownership setup.
+Application startup creates or secures the configured root as mode `0700`,
+checks that it is a directory and writable, and removes its temporary probe.
+
+Validation: `GOCACHE=/tmp/jazebeh-go-cache go test ./app/services ./config`
+passed, including checks for private directory permissions, probe cleanup,
+and rejecting a file path. `git diff --check` passed. Graphify was refreshed
+after the indexed source and test changes.
 
 Changes are committed in small batches by implementation step after user approval.
 Steps 8 and 9 remain pending.
