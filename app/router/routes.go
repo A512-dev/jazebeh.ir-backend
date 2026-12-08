@@ -473,6 +473,12 @@ func (r *FiberRouter) SetupRoutes() {
 
 	// Payment routes
 	payments := api.Group("/payments")
+	// Invoice responses contain sensitive financial/customer data. Set no-store
+	// before authentication because Authenticate may return a 401 without calling the handler.
+	payments.Get("/transaction-invoices/:transaction_uuid", func(c fiber.Ctx) error {
+		c.Set("Cache-Control", "no-store")
+		return c.Next()
+	}, r.authMiddleware.Authenticate(), r.paymentHandler.GetTransactionInvoice)
 	// Charge wallet endpoint (protected with authentication)
 	payments.Post("/charge-wallet", r.authMiddleware.Authenticate(), r.paymentHandler.ChargeWallet)
 	// Payment callback endpoint (unprotected - called by Atipay)
