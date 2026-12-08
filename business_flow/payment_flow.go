@@ -1546,7 +1546,8 @@ func (p *PaymentFlowImpl) convertTransactionToTransactionHistoryItem(transaction
 		// ExternalRef:         externalRef,
 		// BalanceBefore:       balanceBefore,
 		// BalanceAfter:        balanceAfter,
-		CustomerInvoiceUUID: customerInvoiceUUID,
+		CustomerInvoiceUUID:  customerInvoiceUUID,
+		TransactionInvoiceID: transaction.TransactionInvoiceID,
 		// Metadata:           meta,
 	}, nil
 }

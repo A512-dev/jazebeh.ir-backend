@@ -378,8 +378,10 @@ func (r *TransactionRepositoryImpl) GetHistoryWithMetadata(
 	db := r.getDB(ctx)
 
 	query := db.Model(&models.Transaction{}).
-		Where("wallet_id = ?", walletID).
-		Where("customer_id = ?", customerID).
+		Joins("LEFT JOIN transaction_invoices AS ti ON ti.transaction_id = transactions.id AND ti.deleted_at IS NULL").
+		Select("transactions.*, ti.id AS transaction_invoice_id").
+		Where("transactions.wallet_id = ?", walletID).
+		Where("transactions.customer_id = ?", customerID).
 		Where(`((metadata->>'source' = ? AND metadata->>'operation' = ?) OR (metadata->>'source' = ? AND metadata->>'operation' = ?) OR (metadata->>'source' = ? AND metadata->>'operation' = ?) OR (metadata->>'source' = ? AND metadata->>'operation' = ?) OR (metadata->>'source' = ? AND metadata->>'operation' = ?))`,
 			models.TransactionSourceIncreaseCustomerFreePlusCredit, "increase_customer_free_plus_credit",
 			models.TransactionSourceIncreaseAgencyShareWithTax, "increase_agency_share_with_tax",
@@ -388,16 +390,16 @@ func (r *TransactionRepositoryImpl) GetHistoryWithMetadata(
 			"admin_campaign_cancel", "cancel_campaign_refund_spent")
 
 	if startDate != nil {
-		query = query.Where("created_at >= ?", *startDate)
+		query = query.Where("transactions.created_at >= ?", *startDate)
 	}
 	if endDate != nil {
-		query = query.Where("created_at <= ?", *endDate)
+		query = query.Where("transactions.created_at <= ?", *endDate)
 	}
 	if txType != nil {
-		query = query.Where("type = ?", *txType)
+		query = query.Where("transactions.type = ?", *txType)
 	}
 	if status != nil {
-		query = query.Where("status = ?", *status)
+		query = query.Where("transactions.status = ?", *status)
 	}
 
 	var total int64
@@ -413,7 +415,7 @@ func (r *TransactionRepositoryImpl) GetHistoryWithMetadata(
 	}
 
 	var transactions []*models.Transaction
-	if err := query.Order("id DESC").Find(&transactions).Error; err != nil {
+	if err := query.Order("transactions.id DESC").Find(&transactions).Error; err != nil {
 		return nil, 0, err
 	}
 

@@ -80,7 +80,7 @@ type Transaction struct {
 	UpdatedAt time.Time      `gorm:"not null;default:CURRENT_TIMESTAMP" json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index"                              json:"deleted_at,omitempty"`
 
-	// TransactionInvoiceID is populated by the admin list projection.
+	// TransactionInvoiceID is populated by admin and customer history projections.
 	TransactionInvoiceID *uint `gorm:"->;column:transaction_invoice_id;-:migration" json:"-"`
 
 	// Relationships
