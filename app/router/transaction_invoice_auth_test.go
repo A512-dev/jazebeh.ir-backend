@@ -54,6 +54,7 @@ type invoiceRouterPaymentHandler struct {
 }
 
 func (invoiceRouterPaymentHandler) GetTransactionInvoice(c fiber.Ctx) error { return c.SendStatus(204) }
+func (invoiceRouterPaymentHandler) GetInvoiceAsset(c fiber.Ctx) error       { return c.SendStatus(204) }
 func (invoiceRouterPaymentHandler) DetachInvoiceFromTransaction(c fiber.Ctx) error {
 	return c.SendStatus(204)
 }
@@ -215,6 +216,23 @@ func TestTransactionInvoiceFullRouterAuthorization(t *testing.T) {
 		response.Body.Close()
 		if response.StatusCode != tc.want {
 			t.Errorf("token %q: status %d, want %d", tc.token, response.StatusCode, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{{"", 401}, {"invalid", 401}, {"customer", 401}, {"support", 403}, {"finance", 204}} {
+		request := httptest.NewRequest("GET", "/api/v1/admin/payments/invoice-assets/logo", nil)
+		if tc.token != "" {
+			request.Header.Set("Authorization", "Bearer "+tc.token)
+		}
+		response, err := app.Test(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != tc.want {
+			t.Errorf("invoice asset token %q: status %d, want %d", tc.token, response.StatusCode, tc.want)
 		}
 	}
 	for _, tc := range []struct {

@@ -515,6 +515,7 @@ func (r *FiberRouter) SetupRoutes() {
 	adminPayments.Get("/transaction-invoices/:transaction_uuid", r.paymentAdminHandler.GetTransactionInvoice)
 	adminPayments.Put("/transaction-invoices/:transaction_uuid", r.paymentAdminHandler.UpdateTransactionInvoice)
 	adminPayments.Delete("/transaction-invoices/:transaction_uuid", r.paymentAdminHandler.DeleteTransactionInvoice)
+	adminPayments.Get("/invoice-assets/:asset", r.paymentAdminHandler.GetInvoiceAsset)
 
 	// Crypto payment routes
 	crypto := api.Group("/crypto")

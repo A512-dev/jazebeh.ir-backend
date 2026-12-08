@@ -48,7 +48,7 @@ contracts. Preserve existing uploaded invoice file downloads.
 | 3 | Complete | Add embedded private template resources. |
 | 4 | Implemented; browser integration pending | Implement the injectable Chromium PDF renderer. |
 | 5 | Complete | Return PDF bytes from the customer handler. |
-| 6 | Pending | Provide private invoice assets to the admin editor. |
+| 6 | Complete | Provide private invoice assets to the admin editor. |
 | 7 | Pending | Wire the service and runtime. |
 | 8 | Pending | Update Swagger, tests, and documentation; run requested checks and refresh Graphify. |
 | 9 | Pending | Coordinate backend deployment with the separate frontend implementation. |
@@ -121,3 +121,19 @@ errors, existing authorization/lookup mappings, and not invoking the renderer
 after lookup failure. The nested receipt handler tests passed, and the root
 package compiled. Graphify was refreshed after these source and test changes.
 The implementation still depends on Step 7 runtime wiring.
+
+### Step 6 checkpoint
+
+Added `GET /api/v1/admin/payments/invoice-assets/:asset` to the existing admin
+payments group, behind admin authentication and authorization middleware. The
+handler accepts only `logo` and `stamp`, maps each to a fixed embedded path,
+and returns `image/png`, `Cache-Control: no-store`, and
+`X-Content-Type-Options: nosniff`. Unsupported values return 404. The route
+uses the existing `PermissionPaymentInvoiceAttach` permission; no customer or
+static route was added.
+
+Validation: focused asset tests passed for both embedded files, unsupported
+names, and path-like values. Router authorization tests passed for anonymous,
+invalid, customer, support, and finance tokens; permission mapping and existing
+admin invoice JSON handler tests passed. Graphify refresh is recorded after
+source updates.

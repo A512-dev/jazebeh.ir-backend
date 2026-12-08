@@ -43,6 +43,7 @@ var RoutePermissionRegistry = []RoutePermission{
 	{"GET", "/api/v1/admin/payments/transaction-invoices", PermissionPaymentInvoiceAttach, "Read transaction invoice"},
 	{"PUT", "/api/v1/admin/payments/transaction-invoices", PermissionPaymentInvoiceAttach, "Update transaction invoice"},
 	{"DELETE", "/api/v1/admin/payments/transaction-invoices", PermissionPaymentInvoiceAttach, "Delete transaction invoice"},
+	{"GET", "/api/v1/admin/payments/invoice-assets", PermissionPaymentInvoiceAttach, "Read private transaction invoice assets"},
 
 	// Customer management
 	{"GET", "/api/v1/admin/customer-management", PermissionUserList, "List customers & shares/discounts"},
