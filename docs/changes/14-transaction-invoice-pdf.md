@@ -44,7 +44,7 @@ contracts. Preserve existing uploaded invoice file downloads.
 | Step | Status | Scope |
 |---|---|---|
 | 1 | Complete | Record contract and scope in this note. |
-| 2 | Pending | Reuse the authorized saved-invoice customer lookup. |
+| 2 | Complete | Reuse the authorized saved-invoice customer lookup. |
 | 3 | Pending | Add embedded private template resources. |
 | 4 | Pending | Implement the injectable Chromium PDF renderer. |
 | 5 | Pending | Return PDF bytes from the customer handler. |
@@ -55,3 +55,16 @@ contracts. Preserve existing uploaded invoice file downloads.
 
 Changes are committed in small batches by implementation step after user approval.
 Steps 8 and 9 remain pending.
+
+### Step 2 checkpoint
+
+Source inspection confirmed that the flow validates the UUID and active
+customer, verifies transaction ownership, rechecks ownership under the shared
+transaction lock, loads the active invoice, and builds the response from the
+saved invoice values. `repository.WithTransaction` commits before returning;
+the renderer can therefore receive the snapshot after the database transaction
+has ended. No flow or model changes were needed for this step.
+
+Validation: Graphify query and direct source inspection of
+`business_flow/transaction_invoice_flow.go`, `repository/base.go`, and the
+current customer handler. No tests run; no code behavior changed.
