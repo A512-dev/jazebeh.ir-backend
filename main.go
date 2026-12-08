@@ -860,7 +860,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		bundleActionFlow,
 		campaignAudienceReportJobFlow,
 	)
-	paymentHandler := handlers.NewPaymentHandler(paymentFlow, cfg.MockExternal)
+	paymentHandler := handlers.NewPaymentHandler(paymentFlow, transactionInvoiceFlow, cfg.MockExternal)
 	paymentAdminHandler := handlers.NewPaymentAdminHandler(paymentAdminFlow, transactionInvoiceFlow)
 	cryptoPaymentHandler := handlers.NewCryptoPaymentHandler(cryptoPaymentFlow, cfg)
 	agencyHandler := handlers.NewAgencyHandler(agencyFlow)

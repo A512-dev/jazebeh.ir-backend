@@ -14,10 +14,12 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 )
 
 // PaymentHandlerInterface defines the contract for payment handlers
 type PaymentHandlerInterface interface {
+	GetTransactionInvoice(c fiber.Ctx) error
 	ChargeWallet(c fiber.Ctx) error
 	PaymentCallback(c fiber.Ctx) error
 	GetTransactionHistory(c fiber.Ctx) error
@@ -34,9 +36,10 @@ type PaymentHandlerInterface interface {
 
 // PaymentHandler handles payment-related HTTP requests
 type PaymentHandler struct {
-	paymentFlow  businessflow.PaymentFlow
-	validator    *validator.Validate
-	mockPayments bool
+	paymentFlow            businessflow.PaymentFlow
+	transactionInvoiceFlow businessflow.TransactionInvoiceFlow
+	validator              *validator.Validate
+	mockPayments           bool
 }
 
 func (h *PaymentHandler) ErrorResponse(c fiber.Ctx, statusCode int, message, errorCode string, details any) error {
@@ -58,12 +61,56 @@ func (h *PaymentHandler) SuccessResponse(c fiber.Ctx, statusCode int, message st
 	})
 }
 
+// GetTransactionInvoice returns the saved structured invoice for the authenticated transaction owner.
+// @Summary Get transaction invoice
+// @Description Returns saved invoice content without recalculating it. Money values are whole tomans and invoice dates use Jalali YYYY-MM-DD.
+// @Tags Payments
+// @Produce json
+// @Security BearerAuth
+// @Param transaction_uuid path string true "Transaction UUID"
+// @Success 200 {object} dto.APIResponse{data=dto.TransactionInvoiceResponse}
+// @Failure 400 {object} dto.APIResponse "Invalid transaction UUID"
+// @Failure 401 {object} dto.APIResponse "Missing or invalid authentication, or inactive customer"
+// @Failure 403 {object} dto.APIResponse "Transaction belongs to another customer"
+// @Failure 404 {object} dto.APIResponse "Transaction or invoice not found"
+// @Failure 500 {object} dto.APIResponse "Internal server error"
+// @Router /api/v1/payments/transaction-invoices/{transaction_uuid} [get]
+func (h *PaymentHandler) GetTransactionInvoice(c fiber.Ctx) error {
+	c.Set("Cache-Control", "no-store")
+	customerID, ok := c.Locals("customer_id").(uint)
+	if !ok || customerID == 0 {
+		return h.ErrorResponse(c, fiber.StatusUnauthorized, "Customer authentication required", "UNAUTHORIZED", nil)
+	}
+	transactionUUID := strings.TrimSpace(c.Params("transaction_uuid"))
+	if _, err := uuid.Parse(transactionUUID); err != nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid transaction UUID", "INVALID_TRANSACTION_UUID", nil)
+	}
+	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/payments/transaction-invoices/"+transactionUUID, 30*time.Second)
+	defer cancel()
+	response, err := h.transactionInvoiceFlow.GetForCustomerByTransactionUUID(ctx, transactionUUID, customerID)
+	if err != nil {
+		switch {
+		case errors.Is(err, businessflow.ErrCustomerNotFound), errors.Is(err, businessflow.ErrAccountInactive):
+			return h.ErrorResponse(c, fiber.StatusUnauthorized, "Customer is unavailable", "UNAUTHORIZED", nil)
+		case errors.Is(err, businessflow.ErrTransactionInvoiceForbidden):
+			return h.ErrorResponse(c, fiber.StatusForbidden, "Transaction belongs to another customer", "FORBIDDEN", nil)
+		case errors.Is(err, businessflow.ErrTransactionNotFound), errors.Is(err, businessflow.ErrTransactionInvoiceNotFound):
+			return h.ErrorResponse(c, fiber.StatusNotFound, "Transaction invoice not found", "TRANSACTION_INVOICE_NOT_FOUND", nil)
+		default:
+			log.Printf("Failed to read customer transaction invoice transaction_uuid=%s customer_id=%d: %v", transactionUUID, customerID, err)
+			return h.ErrorResponse(c, fiber.StatusInternalServerError, "Failed to retrieve transaction invoice", "INTERNAL_SERVER_ERROR", nil)
+		}
+	}
+	return h.SuccessResponse(c, fiber.StatusOK, "Transaction invoice retrieved successfully", response)
+}
+
 // NewPaymentHandler creates a new payment handler
-func NewPaymentHandler(paymentFlow businessflow.PaymentFlow, mockPayments bool) *PaymentHandler {
+func NewPaymentHandler(paymentFlow businessflow.PaymentFlow, transactionInvoiceFlow businessflow.TransactionInvoiceFlow, mockPayments bool) *PaymentHandler {
 	handler := &PaymentHandler{
-		paymentFlow:  paymentFlow,
-		validator:    validator.New(),
-		mockPayments: mockPayments,
+		paymentFlow:            paymentFlow,
+		transactionInvoiceFlow: transactionInvoiceFlow,
+		validator:              validator.New(),
+		mockPayments:           mockPayments,
 	}
 
 	// Setup custom validations
