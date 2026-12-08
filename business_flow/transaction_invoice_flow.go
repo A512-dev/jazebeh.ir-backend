@@ -22,6 +22,7 @@ type TransactionInvoiceFlow interface {
 	Create(ctx context.Context, req *dto.CreateTransactionInvoiceRequest) (*dto.TransactionInvoiceResponse, error)
 	GetByTransactionUUID(ctx context.Context, transactionUUID string) (*dto.TransactionInvoiceResponse, error)
 	GetForCustomerByTransactionUUID(ctx context.Context, transactionUUID string, customerID uint) (*dto.TransactionInvoiceResponse, error)
+	WithCustomerInvoiceSnapshot(ctx context.Context, transactionUUID string, customerID uint, fn func(context.Context, *dto.TransactionInvoiceResponse) error) error
 	Update(ctx context.Context, transactionUUID string, req *dto.UpdateTransactionInvoiceRequest) (*dto.TransactionInvoiceResponse, error)
 	SoftDelete(ctx context.Context, transactionUUID string) error
 }
@@ -32,28 +33,41 @@ func (f *TransactionInvoiceFlowImpl) GetForCustomerByTransactionUUID(
 	transactionUUID string,
 	customerID uint,
 ) (*dto.TransactionInvoiceResponse, error) {
+	var response *dto.TransactionInvoiceResponse
+	err := f.WithCustomerInvoiceSnapshot(ctx, transactionUUID, customerID, func(_ context.Context, snapshot *dto.TransactionInvoiceResponse) error {
+		response = snapshot
+		return nil
+	})
+	return response, err
+}
+
+// WithCustomerInvoiceSnapshot runs fn while the authorized invoice snapshot is
+// protected by the shared transaction lock. Callbacks must be short.
+func (f *TransactionInvoiceFlowImpl) WithCustomerInvoiceSnapshot(
+	ctx context.Context, transactionUUID string, customerID uint,
+	fn func(context.Context, *dto.TransactionInvoiceResponse) error,
+) error {
 	transactionUUID = strings.TrimSpace(transactionUUID)
 	if _, err := uuid.Parse(transactionUUID); err != nil {
-		return nil, ErrTransactionUUIDInvalid
+		return ErrTransactionUUIDInvalid
 	}
 	if customerID == 0 {
-		return nil, ErrCustomerNotFound
+		return ErrCustomerNotFound
 	}
 	if _, err := getCustomer(ctx, f.customerRepo, customerID); err != nil {
-		return nil, err
+		return err
 	}
 	transaction, err := f.transactionRepo.ByUUID(ctx, transactionUUID)
 	if err != nil {
-		return nil, NewBusinessError("TRANSACTION_INVOICE_TRANSACTION_LOOKUP_FAILED", "Failed to find transaction", err)
+		return NewBusinessError("TRANSACTION_INVOICE_TRANSACTION_LOOKUP_FAILED", "Failed to find transaction", err)
 	}
 	if transaction == nil {
-		return nil, ErrTransactionNotFound
+		return ErrTransactionNotFound
 	}
 	if transaction.CustomerID != customerID {
-		return nil, ErrTransactionInvoiceForbidden
+		return ErrTransactionInvoiceForbidden
 	}
 
-	var response *dto.TransactionInvoiceResponse
 	err = repository.WithTransaction(ctx, f.db, func(txCtx context.Context) error {
 		if err := repository.LockTransactionForShare(txCtx, transaction.ID); err != nil {
 			return err
@@ -77,13 +91,12 @@ func (f *TransactionInvoiceFlowImpl) GetForCustomerByTransactionUUID(
 		if invoice == nil {
 			return ErrTransactionInvoiceNotFound
 		}
-		response = transactionInvoiceResponse(invoice, locked.UUID.String())
-		return nil
+		return fn(txCtx, transactionInvoiceResponse(invoice, locked.UUID.String()))
 	})
 	if err != nil {
-		return nil, NewBusinessError("TRANSACTION_INVOICE_CUSTOMER_READ_FAILED", "Failed to read transaction invoice", err)
+		return NewBusinessError("TRANSACTION_INVOICE_CUSTOMER_READ_FAILED", "Failed to read transaction invoice", err)
 	}
-	return response, nil
+	return nil
 }
 
 // TransactionInvoiceFlowImpl coordinates transaction/customer reads with the

@@ -67,7 +67,7 @@ JSON contracts. Preserve existing uploaded invoice file downloads.
 | 2.3 | Complete | Add 256 persistent lock files selected by invoice ID modulo 256, with nonblocking flock and context-aware retry. |
 | 3.1 | Complete | Look up and serve a verified ready PDF only after the authorized invoice snapshot has been loaded and its transaction has ended. |
 | 3.2 | Complete | Bound render queueing, lock and recheck on misses, and retire corrupt/missing ready files. |
-| 3.3 | Pending | Stage, publish, and promote rendered PDFs with revision recheck and one retry. |
+| 3.3 | Complete | Stage, publish, and promote rendered PDFs with revision recheck and one retry. |
 | 3.4 | Pending | Retire obsolete PDF rows during admin edits and deletions. |
 | 4 | Pending | Add cleanup processing, Swagger updates, and release verification. |
 
@@ -193,6 +193,24 @@ misses at this checkpoint still render without saving.
 Validation: focused service, handler, business-flow and root package checks
 passed, including queue saturation and existing lock-cancellation coverage.
 Graphify was refreshed after the indexed changes.
+
+### Milestone 3.3 checkpoint
+
+On a miss, the flow renders under the invoice file lock, inserts a `staging`
+metadata row, and publishes the synced PDF. A short authorized invoice
+transaction holds the existing shared transaction lock while comparing the
+persisted invoice ID and printable revision and promoting the matching staged
+row with its checksum. Rendering and disk writes happen before that database
+transaction. A changed revision retires the staged row and retries once; a
+deleted invoice propagates the existing not-found response. Failed publication
+and promotion attempt to mark the row for cleanup, with stale staging cleanup
+remaining available for interrupted processes.
+
+Validation: focused invoice flow, handler, and service tests and the root
+package passed. New flow coverage confirms publication, reuse after reopening
+the store with no additional renderer call, and retirement when the revision
+changes. PostgreSQL transaction behavior and concurrent end-to-end downloads
+remain for the release verification. Graphify was refreshed.
 
 Changes are committed in small batches by implementation step after user approval.
 Steps 8 and 9 remain pending.

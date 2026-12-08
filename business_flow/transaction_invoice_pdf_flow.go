@@ -1,15 +1,22 @@
 package businessflow
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
 	"github.com/amirphl/Yamata-no-Orochi/app/services"
+	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	invoiceresources "github.com/amirphl/Yamata-no-Orochi/templates"
+	"github.com/google/uuid"
 )
+
+var errInvoicePDFRevisionChanged = errors.New("invoice PDF revision changed during rendering")
 
 // TransactionInvoicePDFFlow coordinates PDF metadata, file storage and rendering.
 type TransactionInvoicePDFFlow struct {
@@ -49,6 +56,7 @@ func (flow *TransactionInvoicePDFFlow) Render(ctx context.Context, invoice *dto.
 	default:
 		return nil, errors.New("transaction invoice PDF render queue is full")
 	}
+	changedRetries := 0
 	for {
 		lock, err := flow.store.AcquireInvoiceLock(ctx, invoice.ID)
 		if err != nil {
@@ -96,10 +104,68 @@ func (flow *TransactionInvoicePDFFlow) Render(ctx context.Context, invoice *dto.
 				return nil, err
 			}
 		}
-		pdf, renderErr := flow.renderer.Render(ctx, invoice)
-		if err := lock.Release(); renderErr == nil && err != nil {
-			return nil, err
+		pdf, renderErr := flow.renderAndPublish(ctx, invoice, customerID, revision)
+		unlockErr := lock.Release()
+		if errors.Is(renderErr, errInvoicePDFRevisionChanged) && changedRetries == 0 {
+			if unlockErr != nil {
+				return nil, unlockErr
+			}
+			changedRetries++
+			invoice, err = flow.invoices.GetForCustomerByTransactionUUID(ctx, invoice.TransactionUUID, customerID)
+			if err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if renderErr == nil && unlockErr != nil {
+			return nil, unlockErr
 		}
 		return pdf, renderErr
 	}
+}
+
+func (flow *TransactionInvoicePDFFlow) renderAndPublish(ctx context.Context, invoice *dto.TransactionInvoiceResponse, customerID uint, revision string) ([]byte, error) {
+	pdf, err := flow.renderer.Render(ctx, invoice)
+	if err != nil {
+		return nil, err
+	}
+	id, err := uuid.NewRandom()
+	if err != nil {
+		return nil, err
+	}
+	path := flow.store.RelativePath(invoice.ID, id)
+	staged := &models.TransactionInvoicePDF{ID: id, InvoiceID: invoice.ID, RevisionDigest: revision, RelativePath: path, Status: models.TransactionInvoicePDFStaging}
+	if err := flow.repository.CreateStaging(ctx, staged); err != nil {
+		return nil, err
+	}
+	promoted := false
+	defer func() {
+		if !promoted {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = flow.repository.MarkDeletePending(cleanupCtx, id)
+		}
+	}()
+	writtenPath, checksum, err := flow.store.Write(invoice.ID, id, bytes.NewReader(pdf))
+	if err != nil {
+		return nil, err
+	}
+	if writtenPath != path {
+		return nil, fmt.Errorf("published invoice PDF path does not match staged metadata")
+	}
+	err = flow.invoices.WithCustomerInvoiceSnapshot(ctx, invoice.TransactionUUID, customerID, func(txCtx context.Context, latest *dto.TransactionInvoiceResponse) error {
+		latestRevision, err := invoiceresources.RevisionDigest(latest)
+		if err != nil {
+			return err
+		}
+		if latest.ID != invoice.ID || latestRevision != revision {
+			return errInvoicePDFRevisionChanged
+		}
+		return flow.repository.PromoteStaged(txCtx, id, checksum)
+	})
+	if err != nil {
+		return nil, err
+	}
+	promoted = true
+	return pdf, nil
 }
