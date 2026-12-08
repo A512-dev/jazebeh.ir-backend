@@ -63,7 +63,7 @@ JSON contracts. Preserve existing uploaded invoice file downloads.
 | 1.2 | Complete | Extract the renderer's printable data projection and calculate a stable SHA-256 revision digest from it. |
 | 1.3 | Complete | Add transaction-aware repository operations for ready revisions, staging/promotion, retirement, and bounded cleanup candidates. |
 | 2.1 | Complete | Configure the PDF storage root, create it for `appuser` in the production image, and validate it is writable at startup. |
-| 2.2 | Pending | Build secure atomic file publication, path containment, and checksum-verified reads. |
+| 2.2 | Complete | Build secure atomic file publication, path containment, and checksum-verified reads. |
 | 2.3 | Pending | Add persistent per-invoice lock files with context-aware acquisition. |
 | 3 | Pending | Reuse stored PDFs on customer downloads and retire PDFs when invoices change. |
 | 4 | Pending | Add cleanup processing, Swagger updates, and release verification. |
@@ -124,6 +124,23 @@ Validation: `GOCACHE=/tmp/jazebeh-go-cache go test ./app/services ./config`
 passed, including checks for private directory permissions, probe cleanup,
 and rejecting a file path. `git diff --check` passed. Graphify was refreshed
 after the indexed source and test changes.
+
+### Milestone 2.2 checkpoint
+
+Added `TransactionInvoicePDFStore`. Invoice directories use mode `0700`; PDF
+and temporary files use `0600`. Writes stream to `.<pdf-id>.tmp`, validate
+the PDF signature, sync and close the file, atomically rename it to the final
+path, then sync the containing directory. A failed write removes its partial
+temporary file and never publishes a final file. Reads resolve paths beneath
+the configured root, then verify both the `%PDF-` signature and metadata
+SHA-256. Removal also deletes the matching temporary path and is idempotent
+when the invoice directory has already disappeared.
+
+Validation: `GOCACHE=/tmp/jazebeh-go-cache go test ./app/services` passed.
+Coverage verifies two store instances share bytes on one volume, directory
+and file permissions, invalid signatures/checksums, path traversal rejection,
+and interrupted writes leaving neither partial nor final files. Graphify was
+refreshed after the source and test changes.
 
 Changes are committed in small batches by implementation step after user approval.
 Steps 8 and 9 remain pending.
