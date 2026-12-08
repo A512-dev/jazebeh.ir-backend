@@ -91,6 +91,14 @@ https://docs.oxapay.com/webhook
 
 ## Arshia
 
+### Transaction invoice refactoring
+
+- [ ] Move the transaction invoice repository interface from `repository/interfaces.go`
+  into the transaction invoice repository file.
+- [ ] Move transaction invoice and transaction flows out of the payment flow into
+  their own dedicated flows.
+- [ ] Define invoice PDF locks in `repository/` instead of the services folder.
+
 ### Transaction invoice PDF sandbox
 
 - Restore Chromium sandbox isolation for invoice PDF rendering. The current
