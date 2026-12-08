@@ -145,6 +145,7 @@ var (
 	ErrTransactionInvoiceAssociationInvalid = errors.New("stored invoice association is invalid")
 	ErrInvoiceUUIDMismatch                  = errors.New("invoice uuid does not match existing value")
 	ErrTransactionInvoiceNotFound           = errors.New("transaction invoice not found")
+	ErrTransactionInvoiceForbidden          = errors.New("transaction invoice belongs to another customer")
 	ErrTransactionInvoiceAlreadyExists      = errors.New("active transaction invoice already exists")
 	ErrTransactionExternalInvoiceExists     = errors.New("transaction already has an external invoice")
 	ErrTransactionInvoiceAmountOverflow     = errors.New("invoice amount overflows int64")

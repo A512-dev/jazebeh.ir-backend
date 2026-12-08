@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -616,33 +617,81 @@ func TestTransactionInvoiceFlowPersistsThroughRepository(t *testing.T) {
 	}
 }
 
+func TestGetForCustomerByTransactionUUIDRejectsBeforeInvoiceRead(t *testing.T) {
+	active := true
+	ownerID := uint(7)
+	transaction := &models.Transaction{ID: 10, CustomerID: ownerID, UUID: uuid.New()}
+	cases := []struct {
+		name           string
+		uuid           string
+		customerID     uint
+		customer       *models.Customer
+		transaction    *models.Transaction
+		want           error
+		customerErr    error
+		transactionErr error
+	}{
+		{name: "malformed uuid", uuid: "bad", customerID: ownerID, want: ErrTransactionUUIDInvalid},
+		{name: "zero customer", uuid: transaction.UUID.String(), want: ErrCustomerNotFound},
+		{name: "missing customer", uuid: transaction.UUID.String(), customerID: ownerID, want: ErrCustomerNotFound},
+		{name: "inactive customer", uuid: transaction.UUID.String(), customerID: ownerID, customer: &models.Customer{ID: ownerID}, want: ErrAccountInactive},
+		{name: "missing transaction", uuid: transaction.UUID.String(), customerID: ownerID, customer: &models.Customer{ID: ownerID, IsActive: &active}, want: ErrTransactionNotFound},
+		{name: "foreign owner", uuid: transaction.UUID.String(), customerID: ownerID, customer: &models.Customer{ID: ownerID, IsActive: &active}, transaction: &models.Transaction{ID: 10, CustomerID: 99, UUID: transaction.UUID}, want: ErrTransactionInvoiceForbidden},
+		{name: "customer repository failure", uuid: transaction.UUID.String(), customerID: ownerID, customerErr: errors.New("customer db failed"), want: errors.New("customer db failed")},
+		{name: "transaction repository failure", uuid: transaction.UUID.String(), customerID: ownerID, customer: &models.Customer{ID: ownerID, IsActive: &active}, transactionErr: errors.New("transaction db failed"), want: errors.New("transaction db failed")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := &transactionInvoiceTestTransactionRepository{transaction: tc.transaction, err: tc.transactionErr}
+			cr := &transactionInvoiceTestCustomerRepository{customer: tc.customer, err: tc.customerErr}
+			ir := &transactionInvoiceTestRepository{}
+			flow := &TransactionInvoiceFlowImpl{transactionRepo: tr, customerRepo: cr, invoiceRepo: ir}
+			_, err := flow.GetForCustomerByTransactionUUID(context.Background(), tc.uuid, tc.customerID)
+			if err == nil || !strings.Contains(err.Error(), tc.want.Error()) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+			if ir.lookupCalls != 0 {
+				t.Fatalf("invoice repository called %d times on rejection", ir.lookupCalls)
+			}
+		})
+	}
+}
+
 type transactionInvoiceTestTransactionRepository struct {
 	repository.TransactionRepository
 	transaction *models.Transaction
+	err         error
+	byUUIDCalls int
 }
 
 func (r *transactionInvoiceTestTransactionRepository) ByUUID(context.Context, string) (*models.Transaction, error) {
-	return r.transaction, nil
+	r.byUUIDCalls++
+	return r.transaction, r.err
 }
 
 func (r *transactionInvoiceTestTransactionRepository) ByID(context.Context, uint) (*models.Transaction, error) {
-	return r.transaction, nil
+	return r.transaction, r.err
 }
 
 type transactionInvoiceTestCustomerRepository struct {
 	repository.CustomerRepository
 	customer *models.Customer
+	err      error
+	calls    int
 }
 
 func (r *transactionInvoiceTestCustomerRepository) ByID(context.Context, uint) (*models.Customer, error) {
-	return r.customer, nil
+	r.calls++
+	return r.customer, r.err
 }
 
 type transactionInvoiceTestRepository struct {
-	invoice *models.TransactionInvoice
-	created bool
-	updated bool
-	deleted bool
+	invoice     *models.TransactionInvoice
+	created     bool
+	updated     bool
+	deleted     bool
+	lookupCalls int
+	lookupErr   error
 }
 
 func (r *transactionInvoiceTestRepository) Create(
@@ -661,6 +710,10 @@ func (r *transactionInvoiceTestRepository) ByTransactionID(
 	_ context.Context,
 	_ uint,
 ) (*models.TransactionInvoice, error) {
+	r.lookupCalls++
+	if r.lookupErr != nil {
+		return nil, r.lookupErr
+	}
 	if r.invoice == nil || r.invoice.DeletedAt.Valid {
 		return nil, nil
 	}

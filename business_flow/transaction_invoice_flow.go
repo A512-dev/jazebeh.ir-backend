@@ -8,6 +8,7 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -20,8 +21,69 @@ const (
 type TransactionInvoiceFlow interface {
 	Create(ctx context.Context, req *dto.CreateTransactionInvoiceRequest) (*dto.TransactionInvoiceResponse, error)
 	GetByTransactionUUID(ctx context.Context, transactionUUID string) (*dto.TransactionInvoiceResponse, error)
+	GetForCustomerByTransactionUUID(ctx context.Context, transactionUUID string, customerID uint) (*dto.TransactionInvoiceResponse, error)
 	Update(ctx context.Context, transactionUUID string, req *dto.UpdateTransactionInvoiceRequest) (*dto.TransactionInvoiceResponse, error)
 	SoftDelete(ctx context.Context, transactionUUID string) error
+}
+
+// GetForCustomerByTransactionUUID returns a saved active invoice only to its active owner.
+func (f *TransactionInvoiceFlowImpl) GetForCustomerByTransactionUUID(
+	ctx context.Context,
+	transactionUUID string,
+	customerID uint,
+) (*dto.TransactionInvoiceResponse, error) {
+	transactionUUID = strings.TrimSpace(transactionUUID)
+	if _, err := uuid.Parse(transactionUUID); err != nil {
+		return nil, ErrTransactionUUIDInvalid
+	}
+	if customerID == 0 {
+		return nil, ErrCustomerNotFound
+	}
+	if _, err := getCustomer(ctx, f.customerRepo, customerID); err != nil {
+		return nil, err
+	}
+	transaction, err := f.transactionRepo.ByUUID(ctx, transactionUUID)
+	if err != nil {
+		return nil, NewBusinessError("TRANSACTION_INVOICE_TRANSACTION_LOOKUP_FAILED", "Failed to find transaction", err)
+	}
+	if transaction == nil {
+		return nil, ErrTransactionNotFound
+	}
+	if transaction.CustomerID != customerID {
+		return nil, ErrTransactionInvoiceForbidden
+	}
+
+	var response *dto.TransactionInvoiceResponse
+	err = repository.WithTransaction(ctx, f.db, func(txCtx context.Context) error {
+		if err := repository.LockTransactionForShare(txCtx, transaction.ID); err != nil {
+			return err
+		}
+		// Header and items use separate queries. The parent lock keeps both consistent with admin writes;
+		// all participating invoice writers must take the parent update lock. This lock ends with this transaction.
+		locked, err := f.transactionRepo.ByID(txCtx, transaction.ID)
+		if err != nil {
+			return err
+		}
+		if locked == nil {
+			return ErrTransactionNotFound
+		}
+		if locked.CustomerID != customerID {
+			return ErrTransactionInvoiceForbidden
+		}
+		invoice, err := f.invoiceRepo.ByTransactionID(txCtx, locked.ID)
+		if err != nil {
+			return err
+		}
+		if invoice == nil {
+			return ErrTransactionInvoiceNotFound
+		}
+		response = transactionInvoiceResponse(invoice, locked.UUID.String())
+		return nil
+	})
+	if err != nil {
+		return nil, NewBusinessError("TRANSACTION_INVOICE_CUSTOMER_READ_FAILED", "Failed to read transaction invoice", err)
+	}
+	return response, nil
 }
 
 // TransactionInvoiceFlowImpl coordinates transaction/customer reads with the
