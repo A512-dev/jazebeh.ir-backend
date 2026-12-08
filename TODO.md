@@ -11,6 +11,16 @@ git commit --date="<date from output of that file>" <file_path> --m "<commit mes
 
 -------------
 
+## Transaction invoice PDF sandbox
+
+- Restore Chromium sandbox isolation for invoice PDF rendering. The current
+  renderer uses `--no-sandbox` and runs in the API container, so browser
+  processes share its access to environment variables and mounted files.
+- Evaluate a private renderer container or a narrower host and seccomp policy
+  that permits Chromium's sandbox without granting broad `SYS_ADMIN` access
+  to the API container. Verify Persian PDF output and the full download flow
+  under the selected deployment settings.
+
 Jwt ttls must be read from config.
 Exclude sensitive files from react docker app.
 Test deploy-beta.
