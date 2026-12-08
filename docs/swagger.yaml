@@ -9094,8 +9094,8 @@ paths:
       - Payments
   /api/v1/payments/transaction-invoices/{transaction_uuid}:
     get:
-      description: Returns saved invoice content without recalculating it. Money values
-        are whole tomans and invoice dates use Jalali YYYY-MM-DD.
+      description: Downloads the customer's saved invoice as a PDF attachment. Errors
+        use the JSON API response envelope.
       parameters:
       - description: Transaction UUID
         in: path
@@ -9103,17 +9103,13 @@ paths:
         required: true
         type: string
       produces:
+      - application/pdf
       - application/json
       responses:
         "200":
-          description: OK
+          description: Invoice PDF attachment
           schema:
-            allOf:
-            - $ref: '#/definitions/dto.APIResponse'
-            - properties:
-                data:
-                  $ref: '#/definitions/dto.TransactionInvoiceResponse'
-              type: object
+            type: file
         "400":
           description: Invalid transaction UUID
           schema:

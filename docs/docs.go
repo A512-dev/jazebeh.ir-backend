@@ -8285,8 +8285,9 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns saved invoice content without recalculating it. Money values are whole tomans and invoice dates use Jalali YYYY-MM-DD.",
+                "description": "Downloads the customer's saved invoice as a PDF attachment. Errors use the JSON API response envelope.",
                 "produces": [
+                    "application/pdf",
                     "application/json"
                 ],
                 "tags": [
@@ -8304,21 +8305,9 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "Invoice PDF attachment",
                         "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/dto.APIResponse"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/dto.TransactionInvoiceResponse"
-                                        }
-                                    }
-                                }
-                            ]
+                            "type": "file"
                         }
                     },
                     "400": {

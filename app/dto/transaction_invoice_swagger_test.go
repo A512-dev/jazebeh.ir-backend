@@ -13,8 +13,11 @@ func TestTransactionInvoiceSwaggerItems(t *testing.T) {
 	}
 	var document struct {
 		Paths map[string]map[string]struct {
+			Produces  []string `json:"produces"`
 			Responses map[string]struct {
 				Schema struct {
+					Type  string `json:"type"`
+					Ref   string `json:"$ref"`
 					AllOf []struct {
 						Properties map[string]struct {
 							Ref string `json:"$ref"`
@@ -36,8 +39,16 @@ func TestTransactionInvoiceSwaggerItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := document.Paths["/api/v1/payments/transaction-invoices/{transaction_uuid}"]["get"]
-	if len(path.Responses["200"].Schema.AllOf) < 2 || path.Responses["200"].Schema.AllOf[1].Properties["data"].Ref != "#/definitions/dto.TransactionInvoiceResponse" {
+	if path.Responses["200"].Schema.Type != "file" || path.Responses["500"].Schema.Ref != "#/definitions/dto.APIResponse" {
 		t.Fatalf("customer invoice route or response schema missing from Swagger: %#v", path.Responses["200"])
+	}
+	seenPDF, seenJSON := false, false
+	for _, mediaType := range path.Produces {
+		seenPDF = seenPDF || mediaType == "application/pdf"
+		seenJSON = seenJSON || mediaType == "application/json"
+	}
+	if !seenPDF || !seenJSON {
+		t.Fatalf("customer invoice response media types = %v", path.Produces)
 	}
 	for _, name := range []string{"dto.TransactionInvoiceCreateSwagger", "dto.TransactionInvoiceUpdateSwagger"} {
 		items := document.Definitions[name].Properties["items"]

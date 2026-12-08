@@ -67,12 +67,12 @@ func (h *PaymentHandler) SuccessResponse(c fiber.Ctx, statusCode int, message st
 
 // GetTransactionInvoice returns the saved structured invoice for the authenticated transaction owner.
 // @Summary Get transaction invoice
-// @Description Returns saved invoice content without recalculating it. Money values are whole tomans and invoice dates use Jalali YYYY-MM-DD.
+// @Description Downloads the customer's saved invoice as a PDF attachment. Errors use the JSON API response envelope.
 // @Tags Payments
-// @Produce json
+// @Produce application/pdf,json
 // @Security BearerAuth
 // @Param transaction_uuid path string true "Transaction UUID"
-// @Success 200 {object} dto.APIResponse{data=dto.TransactionInvoiceResponse}
+// @Success 200 {file} binary "Invoice PDF attachment"
 // @Failure 400 {object} dto.APIResponse "Invalid transaction UUID"
 // @Failure 401 {object} dto.APIResponse "Missing or invalid authentication, or inactive customer"
 // @Failure 403 {object} dto.APIResponse "Transaction belongs to another customer"

@@ -70,7 +70,7 @@ JSON contracts. Preserve existing uploaded invoice file downloads.
 | 3.3 | Complete | Stage, publish, and promote rendered PDFs with revision recheck and one retry. |
 | 3.4 | Complete | Retire obsolete PDF rows inside admin edit and deletion transactions. |
 | 4.1 | Complete | Clean up retired and stale staged PDFs at startup and every minute. |
-| 4.2 | Pending | Update Swagger and run release checks, including isolated PostgreSQL. |
+| 4.2 | Complete | Update Swagger and run release checks, including isolated PostgreSQL. |
 | 4.3 | Pending | Verify the production image, sandboxed Chromium, volume reuse, and download latency. |
 
 ### Milestone 1.1 checkpoint
@@ -245,6 +245,22 @@ package checks passed. A cleanup test confirms an invalid path leaves metadata
 for retry, a held invoice lock is skipped, and a later pass removes the file
 and metadata. Isolated PostgreSQL verification remains pending. Graphify was
 refreshed.
+
+### Milestone 4.2 checkpoint
+
+Swagger now describes the customer endpoint's PDF attachment and JSON errors;
+the generated Swagger files and their schema assertion were updated. An
+isolated PostgreSQL 18 cluster under `/tmp` verified migration `0179` up and
+down, duplicate live revision rejection, metadata promotion and cleanup, and
+the admin update and deletion integration cases. The cluster was stopped after
+the checks.
+
+Validation: `make swag`, focused invoice tests with `-race`, `make ci-test-unit`,
+`make build`, and `git diff --check` passed. The unit suite needed local socket
+access for scheduler HTTP tests; the initial sandboxed run was denied and the
+retry with access passed. The Go build printed a read-only module stat-cache
+warning but completed successfully. `make graphify-update` was run. Production
+container and live download verification remain in Step 4.3.
 
 Changes are committed in small batches by implementation step after user approval.
 Steps 8 and 9 remain pending.
