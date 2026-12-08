@@ -3,6 +3,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strconv"
 	"strings"
@@ -637,6 +638,8 @@ func (h *PaymentAdminHandler) AddInvoiceToTransaction(c fiber.Ctx) error {
 				"INVOICE_UUID_MISMATCH",
 				nil,
 			)
+		case errors.Is(err, businessflow.ErrTransactionInvoiceAlreadyExists):
+			return h.ErrorResponse(c, fiber.StatusConflict, "Transaction already has an active invoice", "TRANSACTION_INVOICE_ALREADY_EXISTS", nil)
 		default:
 			log.Println("Admin add invoice to transaction failed", err)
 			return h.ErrorResponse(

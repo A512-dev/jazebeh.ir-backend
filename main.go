@@ -451,6 +451,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	paymentRequestRepo := repository.NewPaymentRequestRepository(db)
 	balanceSnapshotRepo := repository.NewBalanceSnapshotRepository(db)
 	transactionRepo := repository.NewTransactionRepository(db)
+	transactionInvoiceRepo := repository.NewTransactionInvoiceRepository(db)
 	agencyDiscountRepo := repository.NewAgencyDiscountRepository(db)
 	depositReceiptRepo := repository.NewDepositReceiptRepository(db)
 	adminRepo := repository.NewAdminRepository(db)
@@ -645,6 +646,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		auditRepo,
 		balanceSnapshotRepo,
 		transactionRepo,
+		transactionInvoiceRepo,
 		agencyDiscountRepo,
 		depositReceiptRepo,
 		multimediaRepo,
@@ -665,6 +667,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		auditRepo,
 		balanceSnapshotRepo,
 		transactionRepo,
+		transactionInvoiceRepo,
 		agencyDiscountRepo,
 		depositReceiptRepo,
 		multimediaRepo,

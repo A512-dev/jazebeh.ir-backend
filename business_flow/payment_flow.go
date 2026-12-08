@@ -65,22 +65,23 @@ type PaymentFlow interface {
 
 // PaymentFlowImpl implements the payment business flow
 type PaymentFlowImpl struct {
-	paymentRequestRepo  repository.PaymentRequestRepository
-	walletRepo          repository.WalletRepository
-	customerRepo        repository.CustomerRepository
-	campaignRepo        repository.CampaignRepository
-	auditRepo           repository.AuditLogRepository
-	balanceSnapshotRepo repository.BalanceSnapshotRepository
-	transactionRepo     repository.TransactionRepository
-	agencyDiscountRepo  repository.AgencyDiscountRepository
-	depositReceiptRepo  repository.DepositReceiptRepository
-	multimediaRepo      repository.MultimediaAssetRepository
-	notifier            services.SMSService
-	adminCfg            config.AdminConfig
-	messageCfg          config.MessageConfig
-	cacheCfg            config.CacheConfig
-	rc                  *redis.Client
-	db                  *gorm.DB
+	paymentRequestRepo     repository.PaymentRequestRepository
+	walletRepo             repository.WalletRepository
+	customerRepo           repository.CustomerRepository
+	campaignRepo           repository.CampaignRepository
+	auditRepo              repository.AuditLogRepository
+	balanceSnapshotRepo    repository.BalanceSnapshotRepository
+	transactionRepo        repository.TransactionRepository
+	transactionInvoiceRepo repository.TransactionInvoiceRepository
+	agencyDiscountRepo     repository.AgencyDiscountRepository
+	depositReceiptRepo     repository.DepositReceiptRepository
+	multimediaRepo         repository.MultimediaAssetRepository
+	notifier               services.SMSService
+	adminCfg               config.AdminConfig
+	messageCfg             config.MessageConfig
+	cacheCfg               config.CacheConfig
+	rc                     *redis.Client
+	db                     *gorm.DB
 
 	// Atipay configuration
 	atipayCfg     config.AtipayConfig
@@ -97,6 +98,7 @@ func NewPaymentFlow(
 	auditRepo repository.AuditLogRepository,
 	balanceSnapshotRepo repository.BalanceSnapshotRepository,
 	transactionRepo repository.TransactionRepository,
+	transactionInvoiceRepo repository.TransactionInvoiceRepository,
 	agencyDiscountRepo repository.AgencyDiscountRepository,
 	depositReceiptRepo repository.DepositReceiptRepository,
 	multimediaRepo repository.MultimediaAssetRepository,
@@ -111,25 +113,26 @@ func NewPaymentFlow(
 	deploymentCfg config.DeploymentConfig,
 ) PaymentFlow {
 	return &PaymentFlowImpl{
-		paymentRequestRepo:  paymentRequestRepo,
-		walletRepo:          walletRepo,
-		customerRepo:        customerRepo,
-		campaignRepo:        campaignRepo,
-		auditRepo:           auditRepo,
-		balanceSnapshotRepo: balanceSnapshotRepo,
-		transactionRepo:     transactionRepo,
-		agencyDiscountRepo:  agencyDiscountRepo,
-		depositReceiptRepo:  depositReceiptRepo,
-		multimediaRepo:      multimediaRepo,
-		notifier:            notifier,
-		adminCfg:            adminCfg,
-		messageCfg:          messageCfg,
-		cacheCfg:            cacheCfg,
-		rc:                  rc,
-		db:                  db,
-		atipayCfg:           atipayCfg,
-		sysCfg:              sysCfg,
-		deploymentCfg:       deploymentCfg,
+		paymentRequestRepo:     paymentRequestRepo,
+		walletRepo:             walletRepo,
+		customerRepo:           customerRepo,
+		campaignRepo:           campaignRepo,
+		auditRepo:              auditRepo,
+		balanceSnapshotRepo:    balanceSnapshotRepo,
+		transactionInvoiceRepo: transactionInvoiceRepo,
+		transactionRepo:        transactionRepo,
+		agencyDiscountRepo:     agencyDiscountRepo,
+		depositReceiptRepo:     depositReceiptRepo,
+		multimediaRepo:         multimediaRepo,
+		notifier:               notifier,
+		adminCfg:               adminCfg,
+		messageCfg:             messageCfg,
+		cacheCfg:               cacheCfg,
+		rc:                     rc,
+		db:                     db,
+		atipayCfg:              atipayCfg,
+		sysCfg:                 sysCfg,
+		deploymentCfg:          deploymentCfg,
 	}
 }
 
@@ -2152,10 +2155,6 @@ func (p *PaymentFlowImpl) NotifyInvoiceIssueRequest(
 	if _, err := uuid.Parse(strings.TrimSpace(req.TransactionUUID)); err != nil {
 		return nil, ErrTransactionUUIDInvalid
 	}
-	if p.rc == nil {
-		return nil, ErrCacheNotAvailable
-	}
-
 	customer, err := getCustomer(ctx, p.customerRepo, customerID)
 	if err != nil {
 		return nil, err
@@ -2170,6 +2169,13 @@ func (p *PaymentFlowImpl) NotifyInvoiceIssueRequest(
 	if tx.CustomerID != customerID {
 		return nil, ErrForbidden
 	}
+	structuredInvoice, err := p.transactionInvoiceRepo.ByTransactionID(ctx, tx.ID)
+	if err != nil {
+		return nil, err
+	}
+	if structuredInvoice != nil {
+		return nil, ErrInvoiceIssueAlreadyAssigned
+	}
 	if len(tx.Metadata) > 0 {
 		var txMeta map[string]any
 		if err := json.Unmarshal(tx.Metadata, &txMeta); err != nil {
@@ -2179,6 +2185,9 @@ func (p *PaymentFlowImpl) NotifyInvoiceIssueRequest(
 			strings.TrimSpace(*customerInvoiceUUID) != "" {
 			return nil, ErrInvoiceIssueAlreadyAssigned
 		}
+	}
+	if p.rc == nil {
+		return nil, ErrCacheNotAvailable
 	}
 
 	reviewers := p.adminCfg.ActiveDepositReviewers()

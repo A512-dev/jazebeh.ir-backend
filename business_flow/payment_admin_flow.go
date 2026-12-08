@@ -65,6 +65,7 @@ func NewPaymentAdminFlow(
 	auditRepo repository.AuditLogRepository,
 	balanceSnapshotRepo repository.BalanceSnapshotRepository,
 	transactionRepo repository.TransactionRepository,
+	transactionInvoiceRepo repository.TransactionInvoiceRepository,
 	agencyDiscountRepo repository.AgencyDiscountRepository,
 	depositReceiptRepo repository.DepositReceiptRepository,
 	multimediaRepo repository.MultimediaAssetRepository,
@@ -74,19 +75,20 @@ func NewPaymentAdminFlow(
 	deploymentCfg config.DeploymentConfig,
 ) PaymentAdminFlow {
 	return &PaymentFlowImpl{
-		paymentRequestRepo:  paymentRequestRepo,
-		walletRepo:          walletRepo,
-		customerRepo:        customerRepo,
-		auditRepo:           auditRepo,
-		balanceSnapshotRepo: balanceSnapshotRepo,
-		transactionRepo:     transactionRepo,
-		agencyDiscountRepo:  agencyDiscountRepo,
-		depositReceiptRepo:  depositReceiptRepo,
-		multimediaRepo:      multimediaRepo,
-		db:                  db,
-		atipayCfg:           atipayCfg,
-		sysCfg:              sysCfg,
-		deploymentCfg:       deploymentCfg,
+		paymentRequestRepo:     paymentRequestRepo,
+		walletRepo:             walletRepo,
+		customerRepo:           customerRepo,
+		auditRepo:              auditRepo,
+		balanceSnapshotRepo:    balanceSnapshotRepo,
+		transactionInvoiceRepo: transactionInvoiceRepo,
+		transactionRepo:        transactionRepo,
+		agencyDiscountRepo:     agencyDiscountRepo,
+		depositReceiptRepo:     depositReceiptRepo,
+		multimediaRepo:         multimediaRepo,
+		db:                     db,
+		atipayCfg:              atipayCfg,
+		sysCfg:                 sysCfg,
+		deploymentCfg:          deploymentCfg,
 	}
 }
 
@@ -688,6 +690,16 @@ func (p *PaymentFlowImpl) AddInvoiceToTransaction(
 		if trx == nil {
 			return ErrTransactionNotFound
 		}
+		if err := repository.LockTransactionForUpdate(txCtx, trx.ID); err != nil {
+			return err
+		}
+		trx, err = p.transactionRepo.ByID(txCtx, trx.ID)
+		if err != nil {
+			return err
+		}
+		if trx == nil {
+			return ErrTransactionNotFound
+		}
 
 		meta := map[string]any{}
 		if len(trx.Metadata) > 0 {
@@ -701,6 +713,9 @@ func (p *PaymentFlowImpl) AddInvoiceToTransaction(
 		}
 		if meta["operation"] != "increase_customer_free_plus_credit" {
 			return ErrTransactionNotFound
+		}
+		if err := ensureNoTransactionInvoice(txCtx, p.transactionInvoiceRepo, trx.ID); err != nil {
+			return err
 		}
 
 		retrievedCustomerInvoiceUUID := customerInvoiceUUIDFromMetadata(meta)
@@ -1138,6 +1153,17 @@ func (p *PaymentFlowImpl) validateCustomerInvoiceUUIDForApproval(ctx context.Con
 	}
 	if !exists {
 		return ErrDepositReceiptInvoiceInvalid
+	}
+	return nil
+}
+
+func ensureNoTransactionInvoice(ctx context.Context, invoiceRepo repository.TransactionInvoiceRepository, transactionID uint) error {
+	invoice, err := invoiceRepo.ByTransactionID(ctx, transactionID)
+	if err != nil {
+		return err
+	}
+	if invoice != nil {
+		return ErrTransactionInvoiceAlreadyExists
 	}
 	return nil
 }
