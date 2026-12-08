@@ -62,8 +62,8 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
 # Production image
 FROM alpine:3.22
 
-# Install Chromium with its runtime dependencies and the setuid sandbox helper.
-# The application runs as appuser, and chromedp explicitly keeps the sandbox on.
+# Install Chromium and its runtime dependencies. The application runs as
+# appuser and disables Chromium's sandbox under the target container settings.
 RUN apk add --no-cache ca-certificates tzdata curl chromium && \
     test -x /usr/bin/chromium && \
     test -u /usr/lib/chromium/chrome-sandbox

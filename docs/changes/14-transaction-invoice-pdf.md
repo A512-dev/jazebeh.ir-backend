@@ -71,7 +71,7 @@ JSON contracts. Preserve existing uploaded invoice file downloads.
 | 3.4 | Complete | Retire obsolete PDF rows inside admin edit and deletion transactions. |
 | 4.1 | Complete | Clean up retired and stale staged PDFs at startup and every minute. |
 | 4.2 | Complete | Update Swagger and run release checks, including isolated PostgreSQL. |
-| 4.3 | Pending | Verify the production image, sandboxed Chromium, volume reuse, and download latency. |
+| 4.3 | In progress | Chromium runs without its own sandbox under the target Compose restrictions; volume-restart downloads and latency remain unverified. |
 
 ### Milestone 1.1 checkpoint
 
@@ -261,6 +261,37 @@ access for scheduler HTTP tests; the initial sandboxed run was denied and the
 retry with access passed. The Go build printed a read-only module stat-cache
 warning but completed successfully. `make graphify-update` was run. Production
 container and live download verification remain in Step 4.3.
+
+### Milestone 4.3 checkpoint
+
+The production image built successfully using `docker/Dockerfile.production`.
+Running its Chromium as `appuser` with the target Compose settings
+(`no-new-privileges`, read-only root, `/tmp` and `/var/cache` tmpfs, no added
+capability) failed: with a writable `HOME=/tmp`, Chromium reported that the
+setuid sandbox could not gain privileges and namespace creation was denied.
+With the image's default home on the read-only filesystem, its crash reporter
+failed before that sandbox check. A diagnostic run adding `SYS_ADMIN` while
+retaining `no-new-privileges` and setting `HOME=/tmp` opened `about:blank` with
+Chromium's sandbox enabled. This diagnostic does not represent the target
+Compose settings; no Compose security settings were changed.
+
+Following the user's decision, the renderer now launches Chromium with
+`--no-sandbox`, and the API Compose service sets `HOME=/tmp`. The container
+continues to run as `appuser` with a read-only root and `no-new-privileges`,
+without adding `SYS_ADMIN`. Chromium's browser processes no longer receive its
+own sandbox isolation and share the API container's access to its environment
+and mounted files. The production image rebuilt, and the real Chromium PDF
+integration test passed as `appuser` with those Compose restrictions and no
+added capability. The test validated PDF output and embedded Persian resources;
+`pdftotext` was not installed for extracted-text verification.
+`TODO.md` tracks restoring Chromium sandbox isolation and evaluating a private
+renderer or a narrower runtime policy.
+
+The requested first and repeat customer downloads across a container restart,
+separate latency measurements, and zero-Chromium saved-file hit acceptance
+check remain unverified. The focused Go test from Step 3.3 verifies saved bytes
+are reused after reopening the store without another renderer call, but does
+not replace the production container check.
 
 Changes are committed in small batches by implementation step after user approval.
 Steps 8 and 9 remain pending.

@@ -72,9 +72,9 @@ func NewTransactionInvoicePDFService(executablePath string) (*TransactionInvoice
 func chromiumExecAllocatorOptions(executablePath string) []chromedp.ExecAllocatorOption {
 	return append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(executablePath),
-		// Explicitly keep the Chromium sandbox enabled, including when the
-		// process is accidentally started as root.
-		chromedp.Flag("no-sandbox", false),
+		// The API container supplies process isolation; Chromium's own sandbox
+		// cannot initialize under the target container security settings.
+		chromedp.Flag("no-sandbox", true),
 	)
 }
 
