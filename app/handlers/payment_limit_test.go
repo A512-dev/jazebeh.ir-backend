@@ -12,7 +12,7 @@ import (
 
 func TestPaymentAmountValidation(t *testing.T) {
 	customerValidator := NewPaymentHandler(nil, false).validator
-	adminValidator := NewPaymentAdminHandler(nil).(*PaymentAdminHandler).validator
+	adminValidator := NewPaymentAdminHandler(nil, nil).(*PaymentAdminHandler).validator
 
 	for _, amount := range []uint64{999, 1000, utils.MaxPaymentAmountWithTax, utils.MaxPaymentAmountWithTax + 1} {
 		valid := amount >= 1000 && amount <= utils.MaxPaymentAmountWithTax

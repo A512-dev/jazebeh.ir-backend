@@ -124,7 +124,7 @@ func TestListDepositReceiptsIncludesNote(t *testing.T) {
 
 func TestAdminListDepositReceiptsIncludesNote(t *testing.T) {
 	app := fiber.New()
-	handler := handlers.NewPaymentAdminHandler(&adminReceiptNoteFlow{})
+	handler := handlers.NewPaymentAdminHandler(&adminReceiptNoteFlow{}, nil)
 	app.Get("/", handler.ListDepositReceipts)
 	assertReceiptNotes(t, app)
 }
