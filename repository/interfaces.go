@@ -237,6 +237,16 @@ type TransactionInvoiceRepository interface {
 	SoftDelete(ctx context.Context, invoiceID uint, deletedAt time.Time) error
 }
 
+// TransactionInvoicePDFRepository tracks private rendered PDF revisions.
+type TransactionInvoicePDFRepository interface {
+	FindReady(ctx context.Context, invoiceID uint, revisionDigest string) (*models.TransactionInvoicePDF, error)
+	CreateStaging(ctx context.Context, pdf *models.TransactionInvoicePDF) error
+	PromoteStaged(ctx context.Context, id uuid.UUID, fileSHA256 string) error
+	MarkObsoleteRevisions(ctx context.Context, invoiceID uint, currentRevisionDigest string) error
+	MarkAllDeletePending(ctx context.Context, invoiceID uint) error
+	ListCleanupCandidates(ctx context.Context, stagingBefore time.Time, limit int) ([]*models.TransactionInvoicePDF, error)
+}
+
 // ACLChangeRequestRepository defines operations for maker-checker requests.
 type ACLChangeRequestRepository interface {
 	Repository[models.ACLChangeRequest, models.ACLChangeRequestFilter]

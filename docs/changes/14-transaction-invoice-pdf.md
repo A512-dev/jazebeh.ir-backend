@@ -61,7 +61,7 @@ JSON contracts. Preserve existing uploaded invoice file downloads.
 |---|---|---|
 | 1.1 | Complete | Add migration `0179` for PDF metadata, live revision uniqueness, and cleanup indexing; register both migration directions. |
 | 1.2 | Complete | Extract the renderer's printable data projection and calculate a stable SHA-256 revision digest from it. |
-| 1.3 | Pending | Add repository operations for ready revisions, staging/promotion, retirement, and cleanup candidates. |
+| 1.3 | Complete | Add transaction-aware repository operations for ready revisions, staging/promotion, retirement, and bounded cleanup candidates. |
 | 2 | Pending | Build the private file store, startup validation, and shared invoice locks. |
 | 3 | Pending | Reuse stored PDFs on customer downloads and retire PDFs when invoices change. |
 | 4 | Pending | Add cleanup processing, Swagger updates, and release verification. |
@@ -92,6 +92,22 @@ Validation: `go test ./templates` passed. Coverage confirms printable edits
 change the digest, recreating equivalent printable rows preserves it despite
 new database IDs and different input ordering, and absent money differs from
 zero. Graphify was refreshed after the source and test changes.
+
+### Milestone 1.3 checkpoint
+
+Added PDF metadata status constants and a GORM model, plus repository methods
+to find a ready revision, insert a staged row, promote it with the final
+checksum, mark outdated revisions or all invoice PDFs for deletion, and list
+cleanup candidates. Repository methods use the existing transaction from
+`TxContextKey` when present; otherwise staging and promotion manage their own
+short transaction. Cleanup candidate batches are capped at 100 and include
+`delete_pending` rows or staging rows older than the supplied cutoff.
+
+Validation: `GOCACHE=/tmp/jazebeh-go-cache go test ./repository ./models`
+passed. The default host Go build cache was read-only, so the focused command
+used a writable temporary cache. PostgreSQL behavior is still scheduled for
+the isolated database verification in Milestone 4. Graphify was refreshed
+after the indexed source changes.
 
 Changes are committed in small batches by implementation step after user approval.
 Steps 8 and 9 remain pending.
