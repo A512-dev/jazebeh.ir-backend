@@ -47,7 +47,7 @@ contracts. Preserve existing uploaded invoice file downloads.
 | 2 | Complete | Reuse the authorized saved-invoice customer lookup. |
 | 3 | Complete | Add embedded private template resources. |
 | 4 | Implemented; browser integration pending | Implement the injectable Chromium PDF renderer. |
-| 5 | Pending | Return PDF bytes from the customer handler. |
+| 5 | Complete | Return PDF bytes from the customer handler. |
 | 6 | Pending | Provide private invoice assets to the admin editor. |
 | 7 | Pending | Wire the service and runtime. |
 | 8 | Pending | Update Swagger, tests, and documentation; run requested checks and refresh Graphify. |
@@ -104,3 +104,20 @@ for a render slot, and invalid executable rejection. The real Chromium
 integration test was added but skipped because this environment has no
 Chromium executable. Therefore the real-browser output checkpoint is not yet
 verified. Graphify was refreshed after these source and test changes.
+
+### Step 5 checkpoint
+
+`PaymentHandler` now receives a `TransactionInvoicePDFRenderer`, canonicalizes
+the already-validated transaction UUID for the attachment filename, and calls
+the renderer only after the customer flow returns an authorized saved snapshot.
+The existing 30-second request context includes renderer slot waiting. PDF
+headers are set only after a successful render; renderer failures return the
+existing generic 500 JSON envelope. The router still applies `no-store` before
+authentication. `main.go` passes a nil renderer until Step 7 constructs and
+wires the runtime service.
+
+Validation: focused handler tests passed for PDF bytes and headers, renderer
+errors, existing authorization/lookup mappings, and not invoking the renderer
+after lookup failure. The nested receipt handler tests passed, and the root
+package compiled. Graphify was refreshed after these source and test changes.
+The implementation still depends on Step 7 runtime wiring.

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
+	"github.com/amirphl/Yamata-no-Orochi/app/services"
 	businessflow "github.com/amirphl/Yamata-no-Orochi/business_flow"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"github.com/go-playground/validator/v10"
@@ -36,10 +37,11 @@ type PaymentHandlerInterface interface {
 
 // PaymentHandler handles payment-related HTTP requests
 type PaymentHandler struct {
-	paymentFlow            businessflow.PaymentFlow
-	transactionInvoiceFlow businessflow.TransactionInvoiceFlow
-	validator              *validator.Validate
-	mockPayments           bool
+	paymentFlow                   businessflow.PaymentFlow
+	transactionInvoiceFlow        businessflow.TransactionInvoiceFlow
+	transactionInvoicePDFRenderer services.TransactionInvoicePDFRenderer
+	validator                     *validator.Validate
+	mockPayments                  bool
 }
 
 func (h *PaymentHandler) ErrorResponse(c fiber.Ctx, statusCode int, message, errorCode string, details any) error {
@@ -82,9 +84,11 @@ func (h *PaymentHandler) GetTransactionInvoice(c fiber.Ctx) error {
 		return h.ErrorResponse(c, fiber.StatusUnauthorized, "Customer authentication required", "UNAUTHORIZED", nil)
 	}
 	transactionUUID := strings.TrimSpace(c.Params("transaction_uuid"))
-	if _, err := uuid.Parse(transactionUUID); err != nil {
+	validatedUUID, err := uuid.Parse(transactionUUID)
+	if err != nil {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid transaction UUID", "INVALID_TRANSACTION_UUID", nil)
 	}
+	transactionUUID = validatedUUID.String()
 	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/payments/transaction-invoices/"+transactionUUID, 30*time.Second)
 	defer cancel()
 	response, err := h.transactionInvoiceFlow.GetForCustomerByTransactionUUID(ctx, transactionUUID, customerID)
@@ -101,16 +105,35 @@ func (h *PaymentHandler) GetTransactionInvoice(c fiber.Ctx) error {
 			return h.ErrorResponse(c, fiber.StatusInternalServerError, "Failed to retrieve transaction invoice", "INTERNAL_SERVER_ERROR", nil)
 		}
 	}
-	return h.SuccessResponse(c, fiber.StatusOK, "Transaction invoice retrieved successfully", response)
+	if h.transactionInvoicePDFRenderer == nil {
+		log.Printf("Transaction invoice PDF renderer is unavailable transaction_uuid=%s customer_id=%d", transactionUUID, customerID)
+		return h.ErrorResponse(c, fiber.StatusInternalServerError, "Failed to retrieve transaction invoice", "INTERNAL_SERVER_ERROR", nil)
+	}
+	pdf, err := h.transactionInvoicePDFRenderer.Render(ctx, response)
+	if err != nil {
+		log.Printf("Failed to render customer transaction invoice transaction_uuid=%s customer_id=%d: %v", transactionUUID, customerID, err)
+		return h.ErrorResponse(c, fiber.StatusInternalServerError, "Failed to retrieve transaction invoice", "INTERNAL_SERVER_ERROR", nil)
+	}
+	c.Set("Content-Type", "application/pdf")
+	c.Set("Content-Disposition", `attachment; filename="invoice-`+transactionUUID+`.pdf"`)
+	c.Set("Cache-Control", "no-store")
+	c.Set("X-Content-Type-Options", "nosniff")
+	return c.Status(fiber.StatusOK).Send(pdf)
 }
 
 // NewPaymentHandler creates a new payment handler
-func NewPaymentHandler(paymentFlow businessflow.PaymentFlow, transactionInvoiceFlow businessflow.TransactionInvoiceFlow, mockPayments bool) *PaymentHandler {
+func NewPaymentHandler(
+	paymentFlow businessflow.PaymentFlow,
+	transactionInvoiceFlow businessflow.TransactionInvoiceFlow,
+	transactionInvoicePDFRenderer services.TransactionInvoicePDFRenderer,
+	mockPayments bool,
+) *PaymentHandler {
 	handler := &PaymentHandler{
-		paymentFlow:            paymentFlow,
-		transactionInvoiceFlow: transactionInvoiceFlow,
-		validator:              validator.New(),
-		mockPayments:           mockPayments,
+		paymentFlow:                   paymentFlow,
+		transactionInvoiceFlow:        transactionInvoiceFlow,
+		transactionInvoicePDFRenderer: transactionInvoicePDFRenderer,
+		validator:                     validator.New(),
+		mockPayments:                  mockPayments,
 	}
 
 	// Setup custom validations
