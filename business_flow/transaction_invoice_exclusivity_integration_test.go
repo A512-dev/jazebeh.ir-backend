@@ -15,6 +15,7 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
+	invoiceresources "github.com/amirphl/Yamata-no-Orochi/templates"
 	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -77,6 +78,13 @@ func TestTransactionInvoiceExclusivityPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.Exec(string(itemsMigration)).Error; err != nil {
+		t.Fatal(err)
+	}
+	pdfMigration, err := os.ReadFile("../migrations/0179_create_transaction_invoice_pdfs.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(string(pdfMigration)).Error; err != nil {
 		t.Fatal(err)
 	}
 	transactionRepo := repository.NewTransactionRepository(db)
@@ -175,6 +183,45 @@ func TestTransactionInvoiceExclusivityPostgres(t *testing.T) {
 	}
 	if emptyInvoice.Items == nil || len(emptyInvoice.Items) != 0 || emptyInvoice.BuyerNationalID != nil {
 		t.Fatalf("incomplete/empty invoice response: %+v", emptyInvoice)
+	}
+	emptyRevision, err := invoiceresources.RevisionDigest(emptyInvoice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdfID := uuid.New()
+	if err := db.Exec(`INSERT INTO transaction_invoice_pdfs (id, invoice_id, revision_digest, relative_file_path, file_sha256, status) VALUES (?, ?, ?, ?, ?, 'ready')`, pdfID, emptyInvoice.ID, emptyRevision, "saved.pdf", strings.Repeat("a", 64)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := invoiceFlow.Update(ctx, emptyUUID, &dto.UpdateTransactionInvoiceRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	var pdfStatus string
+	if err := db.Raw(`SELECT status FROM transaction_invoice_pdfs WHERE id = ?`, pdfID).Scan(&pdfStatus).Error; err != nil {
+		t.Fatal(err)
+	}
+	if pdfStatus != "ready" {
+		t.Fatalf("unchanged invoice retired PDF: %s", pdfStatus)
+	}
+	if _, err := invoiceFlow.Update(ctx, emptyUUID, &dto.UpdateTransactionInvoiceRequest{TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{SellerName: optionalString("Changed seller")}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Raw(`SELECT status FROM transaction_invoice_pdfs WHERE id = ?`, pdfID).Scan(&pdfStatus).Error; err != nil {
+		t.Fatal(err)
+	}
+	if pdfStatus != "delete_pending" {
+		t.Fatalf("printable edit left PDF status %s", pdfStatus)
+	}
+	if err := db.Exec(`UPDATE transaction_invoice_pdfs SET status = 'ready' WHERE id = ?`, pdfID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := invoiceFlow.SoftDelete(ctx, emptyUUID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Raw(`SELECT status FROM transaction_invoice_pdfs WHERE id = ?`, pdfID).Scan(&pdfStatus).Error; err != nil {
+		t.Fatal(err)
+	}
+	if pdfStatus != "delete_pending" {
+		t.Fatalf("deleted invoice left PDF status %s", pdfStatus)
 	}
 	if buyerInvoice.InvoiceDate == nil || *buyerInvoice.InvoiceDate != "1405-02-03" || buyerInvoice.SellerName == nil || *buyerInvoice.SellerName != "Stored seller" || buyerInvoice.BuyerName == nil || *buyerInvoice.BuyerName != "Stored buyer" || buyerInvoice.BankName == nil || *buyerInvoice.BankName != "Test Bank" || buyerInvoice.IBAN == nil || *buyerInvoice.IBAN != "IR000000000000000000000000" || buyerInvoice.ServiceSubtotal == nil || *buyerInvoice.ServiceSubtotal != 121456 || buyerInvoice.Tax == nil || *buyerInvoice.Tax != 17 || buyerInvoice.Charges == nil || *buyerInvoice.Charges != 23 || buyerInvoice.PayableTotal == nil || *buyerInvoice.PayableTotal != 456789 {
 		encoded, _ := json.Marshal(buyerInvoice)

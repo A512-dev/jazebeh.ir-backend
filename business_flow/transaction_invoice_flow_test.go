@@ -550,6 +550,15 @@ func TestTransactionInvoiceFlowPersistsThroughRepository(t *testing.T) {
 	if err := db.Exec(`CREATE TEMP TABLE transactions (id BIGINT PRIMARY KEY)`).Error; err != nil {
 		t.Fatal(err)
 	}
+	// Updates and deletion retire PDF metadata through the real repository.
+	// Use the migration in this connection's temporary schema for isolation.
+	pdfMigration, err := os.ReadFile("../migrations/0179_create_transaction_invoice_pdfs.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(strings.Replace(string(pdfMigration), "CREATE TABLE transaction_invoice_pdfs", "CREATE TEMP TABLE transaction_invoice_pdfs", 1)).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Exec(`INSERT INTO transactions (id) VALUES (42)`).Error; err != nil {
 		t.Fatal(err)
 	}

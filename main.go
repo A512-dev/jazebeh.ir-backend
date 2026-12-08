@@ -23,7 +23,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/amirphl/Yamata-no-Orochi/app/dto"
 	"github.com/amirphl/Yamata-no-Orochi/app/handlers"
 	"github.com/amirphl/Yamata-no-Orochi/app/middleware"
 	"github.com/amirphl/Yamata-no-Orochi/app/observability"
@@ -453,17 +452,25 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	balanceSnapshotRepo := repository.NewBalanceSnapshotRepository(db)
 	transactionRepo := repository.NewTransactionRepository(db)
 	transactionInvoiceRepo := repository.NewTransactionInvoiceRepository(db)
-	transactionInvoicePDFRenderer, err := services.NewTransactionInvoicePDFService("")
+	transactionInvoicePDFRepo := repository.NewTransactionInvoicePDFRepository(db)
+	transactionInvoicePDFRuntime, err := services.StartTransactionInvoicePDFRuntime(
+		cfg.Scheduler.TransactionInvoicePDFStorageRoot,
+		"",
+	)
 	if err != nil {
-		return nil, fmt.Errorf("initialize transaction invoice PDF renderer: %w", err)
+		return nil, fmt.Errorf("initialize transaction invoice PDF runtime: %w", err)
 	}
-	rendererTransferred := false
+	runtimeTransferred := false
 	defer func() {
-		if !rendererTransferred {
-			_ = transactionInvoicePDFRenderer.Close()
+		if !runtimeTransferred {
+			_ = transactionInvoicePDFRuntime.Close()
 		}
 	}()
-	stopFuncs = append(stopFuncs, func() { _ = transactionInvoicePDFRenderer.Close() })
+	stopFuncs = append(stopFuncs, func() {
+		if err := transactionInvoicePDFRuntime.Close(); err != nil {
+			log.Printf("Error closing transaction invoice PDF runtime: %v", err)
+		}
+	})
 	agencyDiscountRepo := repository.NewAgencyDiscountRepository(db)
 	depositReceiptRepo := repository.NewDepositReceiptRepository(db)
 	adminRepo := repository.NewAdminRepository(db)
@@ -688,7 +695,6 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		cfg.System,
 		cfg.Deployment,
 	)
-
 	transactionInvoiceFlow := businessflow.NewTransactionInvoiceFlow(transactionInvoiceRepo, transactionRepo, customerRepo, db)
 
 	// Initialize CryptoPaymentFlow (providers registry)
@@ -874,7 +880,13 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		bundleActionFlow,
 		campaignAudienceReportJobFlow,
 	)
-	paymentHandler := handlers.NewPaymentHandler(paymentFlow, transactionInvoiceFlow, directTransactionInvoicePDFRenderer{transactionInvoicePDFRenderer}, cfg.MockExternal)
+	transactionInvoicePDFFlow := businessflow.NewTransactionInvoicePDFFlow(transactionInvoicePDFRepo, transactionInvoicePDFRuntime.Store(), transactionInvoicePDFRuntime.Renderer(), transactionInvoiceFlow)
+	paymentHandler := handlers.NewPaymentHandler(
+		paymentFlow,
+		transactionInvoiceFlow,
+		transactionInvoicePDFFlow,
+		cfg.MockExternal,
+	)
 	paymentAdminHandler := handlers.NewPaymentAdminHandler(paymentAdminFlow, transactionInvoiceFlow)
 	cryptoPaymentHandler := handlers.NewCryptoPaymentHandler(cryptoPaymentFlow, cfg)
 	agencyHandler := handlers.NewAgencyHandler(agencyFlow)
@@ -1249,7 +1261,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		stopLocalClicks: stopLocalClickBuffer,
 	}
 
-	rendererTransferred = true
+	runtimeTransferred = true
 	return application, nil
 }
 
@@ -1432,13 +1444,4 @@ func ensureWalletByUUID(
 		return err
 	}
 	return nil
-}
-
-// directTransactionInvoicePDFRenderer adapts the renderer until saved revisions are wired.
-type directTransactionInvoicePDFRenderer struct {
-	services.TransactionInvoicePDFRenderer
-}
-
-func (renderer directTransactionInvoicePDFRenderer) Render(ctx context.Context, invoice *dto.TransactionInvoiceResponse, _ uint) ([]byte, error) {
-	return renderer.TransactionInvoicePDFRenderer.Render(ctx, invoice)
 }
