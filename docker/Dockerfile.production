@@ -62,8 +62,11 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
 # Production image
 FROM alpine:3.22
 
-# Install CA certificates and timezone data
-RUN apk add --no-cache ca-certificates tzdata curl
+# Install Chromium and its runtime dependencies. The application runs as
+# appuser and disables Chromium's sandbox under the target container settings.
+RUN apk add --no-cache ca-certificates tzdata curl chromium && \
+    test -x /usr/bin/chromium && \
+    test -u /usr/lib/chromium/chrome-sandbox
 
 # Create non-root user
 RUN adduser -D -s /bin/sh appuser
@@ -78,7 +81,7 @@ COPY --from=builder /app/yamata-no-orochi /usr/local/bin/yamata-no-orochi
 COPY --from=builder /app/templates /templates
 
 # Create directories for logs, temp files, and data uploads
-RUN mkdir -p /var/log/yamata /tmp /var/cache /data/uploads/tickets
+RUN mkdir -p /var/log/yamata /tmp /var/cache /data/uploads/tickets /data/transaction-invoice-pdfs
 
 # Set ownership for directories that appuser needs to write to
 RUN chown -R appuser:appuser /var/log/yamata /tmp /var/cache /data
@@ -104,7 +107,8 @@ USER appuser
 
 # Set environment variables for production
 ENV \
-    TZ=UTC
+    TZ=UTC \
+    CHROMIUM_EXECUTABLE=/usr/bin/chromium
 
 # Start the application
 ENTRYPOINT ["/usr/local/bin/yamata-no-orochi"] 
