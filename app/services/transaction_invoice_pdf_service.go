@@ -20,7 +20,7 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-const transactionInvoicePDFRenderLimit = 2
+const transactionInvoicePDFRenderLimit = 1
 
 type legacyBlockedURLParams struct {
 	URLs []string `json:"urls,omitempty"`
@@ -130,7 +130,7 @@ func (s *TransactionInvoicePDFService) Close() error {
 	return nil
 }
 
-// Render waits for one of the two render slots within ctx's deadline, renders
+// Render waits for a render slot within ctx's deadline, renders
 // only embedded resources, and returns validated PDF bytes.
 func (s *TransactionInvoicePDFService) Render(ctx context.Context, invoice *dto.TransactionInvoiceResponse) ([]byte, error) {
 	if s == nil {

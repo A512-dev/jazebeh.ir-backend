@@ -17,6 +17,9 @@ import (
 const transactionInvoicePDFSignature = "%PDF-"
 const transactionInvoicePDFLockCount = 256
 
+// ErrTransactionInvoicePDFCorrupt identifies invalid saved PDF data.
+var ErrTransactionInvoicePDFCorrupt = errors.New("transaction invoice PDF is corrupt")
+
 // TransactionInvoicePDFStore reads and atomically publishes private invoice
 // PDFs below one configured storage root.
 type TransactionInvoicePDFStore struct{ root string }
@@ -135,15 +138,15 @@ func (s *TransactionInvoicePDFStore) Read(relativePath, expectedSHA256 string) (
 		return nil, fmt.Errorf("read transaction invoice PDF: %w", err)
 	}
 	if len(content) < len(transactionInvoicePDFSignature) || string(content[:len(transactionInvoicePDFSignature)]) != transactionInvoicePDFSignature {
-		return nil, errors.New("stored transaction invoice PDF has an invalid signature")
+		return nil, fmt.Errorf("%w: invalid signature", ErrTransactionInvoicePDFCorrupt)
 	}
 	expected, err := hex.DecodeString(expectedSHA256)
 	if err != nil || len(expected) != sha256.Size {
-		return nil, errors.New("stored transaction invoice PDF checksum is invalid")
+		return nil, fmt.Errorf("%w: invalid checksum", ErrTransactionInvoicePDFCorrupt)
 	}
 	actual := sha256.Sum256(content)
 	if !equalBytes(actual[:], expected) {
-		return nil, errors.New("stored transaction invoice PDF checksum mismatch")
+		return nil, fmt.Errorf("%w: checksum mismatch", ErrTransactionInvoicePDFCorrupt)
 	}
 	return content, nil
 }

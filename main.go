@@ -883,7 +883,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	paymentHandler := handlers.NewPaymentHandler(
 		paymentFlow,
 		transactionInvoiceFlow,
-		businessflow.NewTransactionInvoicePDFFlow(transactionInvoicePDFRepo, transactionInvoicePDFRuntime.Store(), transactionInvoicePDFRuntime.Renderer()),
+		businessflow.NewTransactionInvoicePDFFlow(transactionInvoicePDFRepo, transactionInvoicePDFRuntime.Store(), transactionInvoicePDFRuntime.Renderer(), transactionInvoiceFlow),
 		cfg.MockExternal,
 	)
 	paymentAdminHandler := handlers.NewPaymentAdminHandler(paymentAdminFlow, transactionInvoiceFlow)

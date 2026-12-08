@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
-	"github.com/amirphl/Yamata-no-Orochi/app/services"
 	businessflow "github.com/amirphl/Yamata-no-Orochi/business_flow"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"github.com/go-playground/validator/v10"
@@ -39,7 +38,9 @@ type PaymentHandlerInterface interface {
 type PaymentHandler struct {
 	paymentFlow                   businessflow.PaymentFlow
 	transactionInvoiceFlow        businessflow.TransactionInvoiceFlow
-	transactionInvoicePDFRenderer services.TransactionInvoicePDFRenderer
+	transactionInvoicePDFRenderer interface {
+		Render(context.Context, *dto.TransactionInvoiceResponse, uint) ([]byte, error)
+	}
 
 	validator    *validator.Validate
 	mockPayments bool
@@ -111,8 +112,17 @@ func (h *PaymentHandler) GetTransactionInvoice(c fiber.Ctx) error {
 		log.Printf("Transaction invoice PDF renderer is unavailable transaction_uuid=%s customer_id=%d", transactionUUID, customerID)
 		return h.ErrorResponse(c, fiber.StatusInternalServerError, "Failed to retrieve transaction invoice", "INTERNAL_SERVER_ERROR", nil)
 	}
-	pdf, err := h.transactionInvoicePDFRenderer.Render(ctx, response)
+	pdf, err := h.transactionInvoicePDFRenderer.Render(ctx, response, customerID)
 	if err != nil {
+		if errors.Is(err, businessflow.ErrCustomerNotFound) || errors.Is(err, businessflow.ErrAccountInactive) {
+			return h.ErrorResponse(c, fiber.StatusUnauthorized, "Customer is unavailable", "UNAUTHORIZED", nil)
+		}
+		if errors.Is(err, businessflow.ErrTransactionInvoiceForbidden) {
+			return h.ErrorResponse(c, fiber.StatusForbidden, "Transaction belongs to another customer", "FORBIDDEN", nil)
+		}
+		if errors.Is(err, businessflow.ErrTransactionNotFound) || errors.Is(err, businessflow.ErrTransactionInvoiceNotFound) {
+			return h.ErrorResponse(c, fiber.StatusNotFound, "Transaction invoice not found", "TRANSACTION_INVOICE_NOT_FOUND", nil)
+		}
 		log.Printf("Failed to render customer transaction invoice transaction_uuid=%s customer_id=%d: %v", transactionUUID, customerID, err)
 		return h.ErrorResponse(c, fiber.StatusInternalServerError, "Failed to retrieve transaction invoice", "INTERNAL_SERVER_ERROR", nil)
 	}
@@ -131,7 +141,9 @@ func (h *PaymentHandler) sendTransactionInvoicePDF(c fiber.Ctx, transactionUUID 
 func NewPaymentHandler(
 	paymentFlow businessflow.PaymentFlow,
 	transactionInvoiceFlow businessflow.TransactionInvoiceFlow,
-	transactionInvoicePDFRenderer services.TransactionInvoicePDFRenderer,
+	transactionInvoicePDFRenderer interface {
+		Render(context.Context, *dto.TransactionInvoiceResponse, uint) ([]byte, error)
+	},
 
 	mockPayments bool,
 ) *PaymentHandler {

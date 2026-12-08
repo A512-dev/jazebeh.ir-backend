@@ -66,7 +66,7 @@ JSON contracts. Preserve existing uploaded invoice file downloads.
 | 2.2 | Complete | Build secure atomic file publication, path containment, and checksum-verified reads. |
 | 2.3 | Complete | Add 256 persistent lock files selected by invoice ID modulo 256, with nonblocking flock and context-aware retry. |
 | 3.1 | Complete | Look up and serve a verified ready PDF only after the authorized invoice snapshot has been loaded and its transaction has ended. |
-| 3.2 | Pending | Bound render queueing, lock and recheck on misses, and handle corrupt/missing ready files. |
+| 3.2 | Complete | Bound render queueing, lock and recheck on misses, and retire corrupt/missing ready files. |
 | 3.3 | Pending | Stage, publish, and promote rendered PDFs with revision recheck and one retry. |
 | 3.4 | Pending | Retire obsolete PDF rows during admin edits and deletions. |
 | 4 | Pending | Add cleanup processing, Swagger updates, and release verification. |
@@ -178,6 +178,21 @@ Validation: `GOCACHE=/tmp/jazebeh-go-cache go test ./app/handlers -run
 TestGetTransactionInvoiceHandler` passed. Root and receipt-note handler tests
 also passed. A broader `app/handlers` test run stopped in an unrelated short
 link test because the sandbox disallowed opening its local TCP listener.
+
+### Milestone 3.2 checkpoint
+
+PDF misses admit at most nine requests per instance and Chromium allows one
+active render. Under the invoice lock the flow reloads the authorized snapshot,
+rechecks the ready revision, and marks missing or corrupt ready records for
+cleanup. A replacement invoice causes the flow to acquire the replacement's
+lock before continuing. Authentication and not-found errors from the reload
+retain their existing HTTP mappings. The 30-second request deadline covers
+queueing, locking and rendering. Publication is implemented in Step 3.3, so
+misses at this checkpoint still render without saving.
+
+Validation: focused service, handler, business-flow and root package checks
+passed, including queue saturation and existing lock-cancellation coverage.
+Graphify was refreshed after the indexed changes.
 
 Changes are committed in small batches by implementation step after user approval.
 Steps 8 and 9 remain pending.

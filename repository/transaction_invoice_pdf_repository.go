@@ -83,6 +83,13 @@ func (r *TransactionInvoicePDFRepositoryImpl) MarkObsoleteRevisions(
 		[]models.TransactionInvoicePDFStatus{models.TransactionInvoicePDFStaging, models.TransactionInvoicePDFReady})
 }
 
+// MarkDeletePending retires a particular live PDF row.
+func (r *TransactionInvoicePDFRepositoryImpl) MarkDeletePending(ctx context.Context, id uuid.UUID) error {
+	return r.getDB(ctx).Model(&models.TransactionInvoicePDF{}).
+		Where("id = ? AND status IN ?", id, []models.TransactionInvoicePDFStatus{models.TransactionInvoicePDFReady, models.TransactionInvoicePDFStaging}).
+		Updates(map[string]any{"status": models.TransactionInvoicePDFDeletePending, "updated_at": time.Now().UTC()}).Error
+}
+
 func (r *TransactionInvoicePDFRepositoryImpl) MarkAllDeletePending(
 	ctx context.Context,
 	invoiceID uint,

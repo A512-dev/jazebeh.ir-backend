@@ -35,7 +35,7 @@ type customerInvoicePDFRendererStub struct {
 	invoice *dto.TransactionInvoiceResponse
 }
 
-func (s *customerInvoicePDFRendererStub) Render(_ context.Context, invoice *dto.TransactionInvoiceResponse) ([]byte, error) {
+func (s *customerInvoicePDFRendererStub) Render(_ context.Context, invoice *dto.TransactionInvoiceResponse, _ uint) ([]byte, error) {
 	s.calls++
 	s.invoice = invoice
 	return s.pdf, s.err
