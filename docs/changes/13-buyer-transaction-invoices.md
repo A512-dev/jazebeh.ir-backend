@@ -12,7 +12,7 @@
 | P05 | Complete | Added nullable `transaction_invoice_id` to history DTO, reused the existing model projection with an updated comment, and added a soft-delete-filtered left join/projection to customer history. Qualified transaction filters and ordering; converter copies the ID without item lookups. Added JSON mapping coverage for numeric ID, explicit null, and unchanged uploaded UUID omission behavior. | `go test ./business_flow -run 'TransactionHistoryItemStructuredInvoiceIDJSON' -count=1`: passed. `go build ./...`: passed (escalated due sandbox Go cache restriction). `make graphify-update`: passed; graph and HTML refreshed. PostgreSQL query execution remains scheduled for P07. | Await user confirmation before commit or P06. |
 | P06 | Complete | Wired `TransactionInvoiceRepository` into `PaymentFlowImpl` construction and added an active structured-invoice eligibility check after transaction ownership and before cooldown/SMS. Moved cache availability check after invoice eligibility. Added tests for uploaded/structured invoice blocking, deleted/absent structured invoices, foreign ownership, repository failure, customer-wide cooldown across transactions, and SMS-failure cooldown cleanup using a test-only go-redis hook. | `go test ./business_flow -run 'InvoiceIssue(RequestChecksBothInvoiceTypesBeforeCooldown|CooldownIsCustomerWideAndReleasedOnSMSError)' -count=1`: passed (escalated due sandbox Go cache restriction). `go build ./...`: passed (escalated). `make graphify-update`: passed; graph and HTML refreshed. | Await user confirmation before commit or P07. |
 | P07 | Complete | Disposable PostgreSQL 16 on localhost port 55432; each test creates a unique disposable schema and cleans it up. Fixture applies migrations 0176/0178. Coverage includes complete buyer response equality with saved values, incomplete invoice visibility, empty `items: []`, explicit zero values after admin updates, exact decimal quantity and money values, active/deleted/replacement/uploaded-only/absent history invoice IDs, source/type/status/date filters, descending order and pagination/count preservation, concurrent shared readers, reader waiting behind admin update and seeing committed replacement, admin update waiting behind a shared lock, bounded read cancellation with subsequent lock acquisition, and two history queries (count plus page) regardless of eight additional transactions. Existing invoice exclusivity lifecycle tests also pass. | `YAMATA_TRANSACTION_INVOICE_TEST_POSTGRES_DSN='host=127.0.0.1 port=55432 user=postgres dbname=postgres sslmode=disable' go test ./business_flow -run 'TransactionInvoice.*Postgres' -count=1`: passed. `go build ./...`: passed. `make graphify-update`: passed; graph and HTML refreshed. | Await user confirmation before commit or P08. |
-| P08 | Not started | — | Not run. | Depends on P04–P07. |
+| P08 | Complete | Regenerated Swagger outputs with the repository-pinned swag v1.16.6 binary. Added assertions for the customer route, `TransactionInvoiceResponse` success schema, and history invoice-ID property. Added success/403 response examples and the frontend action table plus handling guidance for IDs, nullable/zero/empty values, exact money/quantity/date formats, large integers, safe text rendering, saved-value authority, updates, stale history and issuance conflicts. | `go test ./app/dto -run 'TransactionInvoiceSwaggerItems' -count=1`: passed (escalated due sandbox Go cache restriction). `/home/user/go/bin/swag init -g main.go -o docs`: passed. `git diff --check`: passed. `make swag` itself could not find the installed binary because `/home/user/go/bin` is not on PATH; direct pinned binary generation succeeded. | Await user confirmation before commit or P09. |
 | P09 | Not started | — | Not run. | Depends on P00–P08. |
 
 ## Fixed behavior and interfaces
@@ -46,3 +46,35 @@ At P00 inspection, `git status --short` was empty and `git diff --` contained no
 ## Validation state
 
 P00 was validated by inspecting the clean working tree and reviewing `docs/changes/12-invoice-line-totals.md` and `docs/changes/05-transaction-invoice-part-5-admin-api.md`. No build or tests were required or run for this documentation-only patch. All implementation checks remain not run.
+
+## Buyer endpoint examples
+
+Success (`200`):
+
+```json
+{"success":true,"message":"Transaction invoice retrieved successfully","data":{"id":42,"invoice_number":9001,"transaction_uuid":"00000000-0000-0000-0000-000000000001","service_subtotal":121456,"tax":0,"charges":0,"payable_total":0,"items":[]}}
+```
+
+Foreign owner (`403`):
+
+```json
+{"success":false,"message":"Transaction belongs to another customer","error":{"code":"FORBIDDEN"}}
+```
+
+## Frontend guidance
+
+| Available invoice | Frontend action |
+|---|---|
+| Structured ID | Fetch JSON by transaction UUID; display read-only; offer Print / Save as PDF; hide issuance request |
+| Uploaded-file UUID | Use existing media download; hide issuance request |
+| Neither | Offer issuance request |
+
+- `transaction_invoice_id` is a discovery hint; fetch by transaction UUID.
+- Nullable content fields are omitted. Zero and empty values remain explicit. Empty items serialize as `[]`.
+- Money uses integer tomans; quantities use decimal strings; invoice dates use Jalali `YYYY-MM-DD`.
+- Handle large JSON integers losslessly.
+- Saved content is authoritative; rendering must not invent missing amounts.
+- Render invoice text safely; never interpret it as HTML.
+- Subsequent fetches reflect admin changes.
+- A stale history item can return `404`; refresh history. Refresh similarly after an issuance conflict.
+- Existing history filters may exclude some invoice-bearing transactions.

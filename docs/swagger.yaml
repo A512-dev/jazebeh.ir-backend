@@ -3452,6 +3452,9 @@ definitions:
       status:
         description: Transaction status
         type: string
+      transaction_invoice_id:
+        description: Active structured invoice discovery hint
+        type: integer
       uuid:
         description: Transaction UUID
         type: string
@@ -9087,6 +9090,53 @@ paths:
           schema:
             $ref: '#/definitions/dto.APIResponse'
       summary: Preview proforma invoice by amount
+      tags:
+      - Payments
+  /api/v1/payments/transaction-invoices/{transaction_uuid}:
+    get:
+      description: Returns saved invoice content without recalculating it. Money values
+        are whole tomans and invoice dates use Jalali YYYY-MM-DD.
+      parameters:
+      - description: Transaction UUID
+        in: path
+        name: transaction_uuid
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.TransactionInvoiceResponse'
+              type: object
+        "400":
+          description: Invalid transaction UUID
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Missing or invalid authentication, or inactive customer
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "403":
+          description: Transaction belongs to another customer
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "404":
+          description: Transaction or invoice not found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "500":
+          description: Internal server error
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get transaction invoice
       tags:
       - Payments
   /api/v1/payments/transactions/invoice-issue-request:

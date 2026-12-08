@@ -8278,6 +8278,82 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/payments/transaction-invoices/{transaction_uuid}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns saved invoice content without recalculating it. Money values are whole tomans and invoice dates use Jalali YYYY-MM-DD.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Payments"
+                ],
+                "summary": "Get transaction invoice",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Transaction UUID",
+                        "name": "transaction_uuid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.TransactionInvoiceResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid transaction UUID",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or invalid authentication, or inactive customer",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Transaction belongs to another customer",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Transaction or invoice not found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/payments/transactions/invoice-issue-request": {
             "post": {
                 "description": "Customer requests invoice issuance for a transaction. Rate-limited to once every 24h per customer.",
@@ -14416,6 +14492,10 @@ const docTemplate = `{
                 "status": {
                     "description": "Transaction status",
                     "type": "string"
+                },
+                "transaction_invoice_id": {
+                    "description": "Active structured invoice discovery hint",
+                    "type": "integer"
                 },
                 "uuid": {
                     "description": "Transaction UUID",

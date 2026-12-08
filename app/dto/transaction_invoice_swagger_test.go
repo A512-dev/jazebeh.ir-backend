@@ -12,6 +12,17 @@ func TestTransactionInvoiceSwaggerItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	var document struct {
+		Paths map[string]map[string]struct {
+			Responses map[string]struct {
+				Schema struct {
+					AllOf []struct {
+						Properties map[string]struct {
+							Ref string `json:"$ref"`
+						} `json:"properties"`
+					} `json:"allOf"`
+				} `json:"schema"`
+			} `json:"responses"`
+		} `json:"paths"`
 		Definitions map[string]struct {
 			Properties map[string]struct {
 				Type  string `json:"type"`
@@ -24,6 +35,10 @@ func TestTransactionInvoiceSwaggerItems(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
+	path := document.Paths["/api/v1/payments/transaction-invoices/{transaction_uuid}"]["get"]
+	if len(path.Responses["200"].Schema.AllOf) < 2 || path.Responses["200"].Schema.AllOf[1].Properties["data"].Ref != "#/definitions/dto.TransactionInvoiceResponse" {
+		t.Fatalf("customer invoice route or response schema missing from Swagger: %#v", path.Responses["200"])
+	}
 	for _, name := range []string{"dto.TransactionInvoiceCreateSwagger", "dto.TransactionInvoiceUpdateSwagger"} {
 		items := document.Definitions[name].Properties["items"]
 		if items.Type != "array" || items.Items.Ref != "#/definitions/dto.TransactionInvoiceItemRequest" {
@@ -35,6 +50,9 @@ func TestTransactionInvoiceSwaggerItems(t *testing.T) {
 		if properties[name].Type != kind {
 			t.Errorf("%s type = %q, want %q", name, properties[name].Type, kind)
 		}
+	}
+	if document.Definitions["dto.TransactionHistoryItem"].Properties["transaction_invoice_id"].Type != "integer" {
+		t.Fatal("transaction history invoice ID missing from Swagger")
 	}
 }
 
