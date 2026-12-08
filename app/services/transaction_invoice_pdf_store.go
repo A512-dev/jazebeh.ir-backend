@@ -10,11 +10,14 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
 
 const transactionInvoicePDFSignature = "%PDF-"
+const transactionInvoicePDFLockCount = 256
+const transactionInvoicePDFLockRetryInterval = 10 * time.Millisecond
 
 // TransactionInvoicePDFStore reads and atomically publishes private invoice
 // PDFs below one configured storage root.
@@ -34,7 +37,11 @@ func NewTransactionInvoicePDFStore(root string) (*TransactionInvoicePDFStore, er
 	if err != nil {
 		return nil, fmt.Errorf("resolve transaction invoice PDF storage root: %w", err)
 	}
-	return &TransactionInvoicePDFStore{root: absoluteRoot}, nil
+	store := &TransactionInvoicePDFStore{root: absoluteRoot}
+	if err := store.initializeLockFiles(); err != nil {
+		return nil, err
+	}
+	return store, nil
 }
 
 // RelativePath returns the canonical relative path for a PDF metadata ID.

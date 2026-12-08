@@ -2,6 +2,7 @@ package services
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -130,6 +132,80 @@ func TestTransactionInvoicePDFStoreRemoveDeletesFinalAndTemporaryFiles(t *testin
 	}
 	if _, err := os.Stat(temporaryPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("temporary file still exists: %v", err)
+	}
+}
+
+func TestTransactionInvoicePDFStoreLockWaitObservesCancellation(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "pdf-store")
+	firstStore, err := NewTransactionInvoicePDFStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondStore, err := NewTransactionInvoicePDFStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := firstStore.AcquireInvoiceLock(context.Background(), 17)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Release()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := secondStore.AcquireInvoiceLock(ctx, 17+transactionInvoicePDFLockCount)
+		done <- err
+	}()
+	time.Sleep(30 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("lock wait error = %v, want context canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("lock wait did not stop after context cancellation")
+	}
+}
+
+func TestTransactionInvoicePDFStoreLocksArePersistentAndReusable(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "pdf-store")
+	store, err := NewTransactionInvoicePDFStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockPath := filepath.Join(root, ".locks", "001.lock")
+	info, err := os.Stat(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("lock file permissions = %#o, want 0600", got)
+	}
+	lockFiles, err := os.ReadDir(filepath.Join(root, ".locks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lockFiles) != transactionInvoicePDFLockCount {
+		t.Fatalf("persistent lock file count = %d, want %d", len(lockFiles), transactionInvoicePDFLockCount)
+	}
+	first, err := store.AcquireInvoiceLock(context.Background(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Release(); err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.AcquireInvoiceLock(context.Background(), 1+transactionInvoicePDFLockCount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := second.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(lockPath); err != nil {
+		t.Fatalf("persistent lock file disappeared: %v", err)
 	}
 }
 

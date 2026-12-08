@@ -64,7 +64,7 @@ JSON contracts. Preserve existing uploaded invoice file downloads.
 | 1.3 | Complete | Add transaction-aware repository operations for ready revisions, staging/promotion, retirement, and bounded cleanup candidates. |
 | 2.1 | Complete | Configure the PDF storage root, create it for `appuser` in the production image, and validate it is writable at startup. |
 | 2.2 | Complete | Build secure atomic file publication, path containment, and checksum-verified reads. |
-| 2.3 | Pending | Add persistent per-invoice lock files with context-aware acquisition. |
+| 2.3 | Complete | Add 256 persistent lock files selected by invoice ID modulo 256, with nonblocking flock and context-aware retry. |
 | 3 | Pending | Reuse stored PDFs on customer downloads and retire PDFs when invoices change. |
 | 4 | Pending | Add cleanup processing, Swagger updates, and release verification. |
 
@@ -141,6 +141,23 @@ Coverage verifies two store instances share bytes on one volume, directory
 and file permissions, invalid signatures/checksums, path traversal rejection,
 and interrupted writes leaving neither partial nor final files. Graphify was
 refreshed after the source and test changes.
+
+### Milestone 2.3 checkpoint
+
+Store initialization creates the persistent `.locks/000.lock` through
+`.locks/255.lock` set with mode `0600` inside a mode `0700` directory. Invoice
+IDs select a lock by modulo 256. Lock acquisition uses nonblocking exclusive
+`flock` and retries every 10 ms while observing context cancellation. Lock
+files are never removed, so processes sharing the volume coordinate on stable
+inodes. The API starts a dedicated transaction-invoice PDF runtime, which owns
+the store and renderer and registers its close operation with the server's
+generic shutdown hooks. PDF components are not fields on `Application`.
+
+Validation: `GOCACHE=/tmp/jazebeh-go-cache go test ./app/services .` passed.
+Coverage checks that two store instances contend on the same modulo-selected
+lock, canceled waits return promptly, all 256 files persist with private
+permissions, and a released lock can be acquired again. Graphify was refreshed
+after the source and test changes.
 
 Changes are committed in small batches by implementation step after user approval.
 Steps 8 and 9 remain pending.
