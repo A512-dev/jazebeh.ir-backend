@@ -1,0 +1,48 @@
+# 13. Buyer transaction invoice access
+
+## Progress
+
+| Patch | Status | Changes made | Validation | Next action / blocker |
+|---|---|---|---|---|
+| P00 | Complete | Created this resumable record; fixed behavior and ordered patches are captured below. | `git status --short`: clean before this file; `git diff --`: no existing diff. Related invoice notes reviewed. | P01: add shared transaction lock. |
+| P01 | Complete | Added `LockTransactionForShare` using the active transaction context and a `FOR SHARE` query; added missing-context test. | `go test ./repository -run 'TestLockTransactionFor(Update|Share)RequiresTransaction' -count=1`: passed (required escalation because sandbox blocked Go cache). `go build ./...`: passed. | P02: customer-aware invoice flow; awaiting user confirmation. |
+| P02 | In progress | P01 work complete; P02 customer-aware flow and rejection tests implemented and validated in the working tree. | Focused tests/build/Graphify passed; see P02 completion details in the next update. | Stage and commit P01 separately, then commit P02 after confirming the isolated diff. |
+| P03 | Not started | — | Not run. | Depends on P02. |
+| P04 | Not started | — | Not run. | Depends on P03. |
+| P05 | Not started | — | Not run. | Depends on P00; scheduled after P04. |
+| P06 | Not started | — | Not run. | Depends on P00; scheduled after P05. |
+| P07 | Not started | — | Not run. | Depends on P01–P06. |
+| P08 | Not started | — | Not run. | Depends on P04–P07. |
+| P09 | Not started | — | Not run. | Depends on P00–P08. |
+
+## Fixed behavior and interfaces
+
+- Add `GET /api/v1/payments/transaction-invoices/:transaction_uuid` for the authenticated active transaction owner, regardless of type or status.
+- Return the existing `APIResponse` envelope containing `TransactionInvoiceResponse`, preserving saved values and showing incomplete invoices immediately.
+- Coordinate buyer reads and admin writes with shared/exclusive locks on the parent transaction row. Do not recalculate or fill missing values.
+- The route sets `Cache-Control: no-store`, including authentication failures. HTTP results: success 200; malformed UUID 400; absent/invalid authentication or absent/inactive customer 401; foreign owner 403; missing transaction or active invoice 404; repository/transaction/lock failure 500.
+- Either uploaded or active structured invoice blocks issuance requests. Preserve history restrictions, filters, ordering, pagination and counts; uploaded downloads, SMS content, customer-wide 24-hour cooldown and admin endpoint behavior remain unchanged.
+- No frontend implementation, schema migration, publishing workflow, revision history or PDF generation.
+
+## Ordered patch checklist
+
+Implement in order and stop after each patch for user confirmation. Patches are work units, not commits; no commit is authorized.
+
+- **P00:** Establish this progress record. Complete.
+- **P01:** Add `LockTransactionForShare` beside the update lock; require an active transaction and use `SELECT id FROM transactions WHERE id = ? FOR SHARE`. Test missing transaction context and build.
+- **P02:** Add the customer-aware invoice flow with UUID/customer validation, active customer and ownership checks, shared lock, rechecks, and active invoice mapping. Test rejection paths and build.
+- **P03:** Add handler interface/dependency/constructor wiring, HTTP mapping, Swagger annotations, and focused tests.
+- **P04:** Register the authenticated customer route with route-specific no-store middleware before authentication. Test success, auth failures and header behavior.
+- **P05:** Project active structured invoice IDs into customer history without changing result constraints or adding per-item reads. Test mapping/JSON and build.
+- **P06:** Block issuance when either invoice exists, preserving cooldown/SMS behavior. Test eligibility and cooldown paths.
+- **P07:** Verify reads, history query behavior and lock concurrency against isolated PostgreSQL using `YAMATA_TRANSACTION_INVOICE_TEST_POSTGRES_DSN`; mark blocked if unavailable.
+- **P08:** Regenerate Swagger, add assertions, and document frontend handling, JSON semantics, errors and action table.
+- **P09:** Format, build, run required focused and unit checks, refresh Graphify, inspect diff/status, and record exact results. Leave uncommitted.
+
+## Existing unrelated changes
+
+At P00 inspection, `git status --short` was empty and `git diff --` contained no changes. The IDE had `payment_admin_handler.go` and `transaction_invoice_dto.go` open, but no working-tree edits were present.
+
+## Validation state
+
+P00 was validated by inspecting the clean working tree and reviewing `docs/changes/12-invoice-line-totals.md` and `docs/changes/05-transaction-invoice-part-5-admin-api.md`. No build or tests were required or run for this documentation-only patch. All implementation checks remain not run.

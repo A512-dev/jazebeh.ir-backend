@@ -67,6 +67,17 @@ func LockTransactionForUpdate(ctx context.Context, transactionID uint) error {
 	return tx.WithContext(ctx).Exec("SELECT id FROM transactions WHERE id = ? FOR UPDATE", transactionID).Error
 }
 
+// LockTransactionForShare coordinates buyer invoice reads with admin update
+// locks while allowing concurrent buyer reads. The caller must provide an
+// active transaction context.
+func LockTransactionForShare(ctx context.Context, transactionID uint) error {
+	tx, err := transactionForLock(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.WithContext(ctx).Exec("SELECT id FROM transactions WHERE id = ? FOR SHARE", transactionID).Error
+}
+
 // ByID finds a transaction by ID
 func (r *TransactionRepositoryImpl) ByID(ctx context.Context, id uint) (*models.Transaction, error) {
 	db := r.getDB(ctx)
