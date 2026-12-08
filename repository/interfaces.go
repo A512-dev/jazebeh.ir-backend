@@ -228,6 +228,15 @@ type TransactionRepository interface {
 	) ([]*AgencyCustomerDiscountAggregate, error)
 }
 
+// TransactionInvoiceRepository defines persistence operations for editable
+// transaction invoices and their ordered line items.
+type TransactionInvoiceRepository interface {
+	Create(ctx context.Context, invoice *models.TransactionInvoice, items []*models.TransactionInvoiceItem) error
+	ByTransactionID(ctx context.Context, transactionID uint) (*models.TransactionInvoice, error)
+	UpdateWithItems(ctx context.Context, invoice *models.TransactionInvoice, items []*models.TransactionInvoiceItem, replaceItems bool) error
+	SoftDelete(ctx context.Context, invoiceID uint, deletedAt time.Time) error
+}
+
 // ACLChangeRequestRepository defines operations for maker-checker requests.
 type ACLChangeRequestRepository interface {
 	Repository[models.ACLChangeRequest, models.ACLChangeRequestFilter]

@@ -670,3 +670,11 @@ func (r *TransactionRepositoryImpl) AggregateCustomersShares(
 	}
 	return rows, nil
 }
+
+func LockTransactionForUpdate(ctx context.Context, transactionID uint) error {
+	tx, err := transactionForLock(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.WithContext(ctx).Exec("SELECT id FROM transactions WHERE id = ? FOR UPDATE", transactionID).Error
+}
