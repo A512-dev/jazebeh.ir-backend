@@ -881,6 +881,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		campaignAudienceReportJobFlow,
 	)
 	transactionInvoicePDFFlow := businessflow.NewTransactionInvoicePDFFlow(transactionInvoicePDFRepo, transactionInvoicePDFRuntime.Store(), transactionInvoicePDFRuntime.Renderer(), transactionInvoiceFlow)
+	stopFuncs = append(stopFuncs, scheduler.StartTransactionInvoicePDFCleanup(context.Background(), transactionInvoicePDFFlow))
 	paymentHandler := handlers.NewPaymentHandler(
 		paymentFlow,
 		transactionInvoiceFlow,
