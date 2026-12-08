@@ -9,6 +9,7 @@ import (
 
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"gorm.io/gorm"
 )
 
@@ -252,6 +253,40 @@ func (r *TransactionRepositoryImpl) GetAdminListWithCustomer(
 	return transactions, nil
 }
 
+// LatestCampaignFinalizations returns at most one metadata record per campaign.
+// Keep this predicate aligned with idx_transactions_campaign_finalization_latest.
+func (r *TransactionRepositoryImpl) LatestCampaignFinalizations(ctx context.Context, campaignIDs []uint) ([]*models.Transaction, error) {
+	if len(campaignIDs) == 0 {
+		return []*models.Transaction{}, nil
+	}
+	var rows []*models.Transaction
+	err := latestCampaignFinalizationsQuery(r.getDB(ctx), campaignIDs).Scan(&rows).Error
+	return rows, err
+}
+
+func latestCampaignFinalizationsQuery(db *gorm.DB, campaignIDs []uint) *gorm.DB {
+	ids := make([]string, 0, len(campaignIDs))
+	for _, id := range campaignIDs {
+		ids = append(ids, strconv.FormatUint(uint64(id), 10))
+	}
+	// The lateral LIMIT performs one index lookup per requested campaign instead
+	// of scanning every historical finalization before deduplicating the results.
+	return db.Raw(`
+SELECT finalization.metadata
+FROM unnest(?::text[]) AS requested(campaign_id)
+CROSS JOIN LATERAL (
+    SELECT metadata
+    FROM transactions
+    WHERE metadata->>'campaign_id' = requested.campaign_id
+      AND metadata->>'source' = 'campaign_update'
+      AND metadata->>'operation' = 'reserve_budget'
+      AND type = 'freeze' AND status = 'completed'
+      AND deleted_at IS NULL
+    ORDER BY id DESC
+    LIMIT 1
+) AS finalization`, pq.StringArray(ids))
+}
+
 // ByFilter retrieves transactions based on filter criteria
 func (r *TransactionRepositoryImpl) ByFilter(
 	ctx context.Context,
@@ -465,6 +500,17 @@ func (r *TransactionRepositoryImpl) applyFilter(query *gorm.DB, filter models.Tr
 
 	if filter.CampaignID != nil {
 		query = query.Where("(metadata->>'campaign_id')::bigint = ?", *filter.CampaignID)
+	}
+	if len(filter.CampaignIDs) > 0 {
+		campaignIDs := make([]string, 0, len(filter.CampaignIDs))
+		for _, campaignID := range filter.CampaignIDs {
+			if campaignID != 0 {
+				campaignIDs = append(campaignIDs, strconv.FormatUint(uint64(campaignID), 10))
+			}
+		}
+		if len(campaignIDs) > 0 {
+			query = query.Where("metadata->>'campaign_id' IN ?", campaignIDs)
+		}
 	}
 
 	return query

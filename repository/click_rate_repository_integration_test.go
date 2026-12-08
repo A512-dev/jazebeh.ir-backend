@@ -37,7 +37,7 @@ func TestClickRateDistinctRecipientsIntegration(t *testing.T) {
 		`CREATE TEMP TABLE click_rate_scheduler_state (id smallint PRIMARY KEY, last_click_id bigint NOT NULL, backfill_target_id bigint NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`,
 		`INSERT INTO click_rate_scheduler_state (id, last_click_id) VALUES (1, 0)`,
 		`INSERT INTO campaigns (id) VALUES (1), (2)`,
-		`INSERT INTO short_link_clicks (id, campaign_id, uid, is_test, ip, user_agent) VALUES (1,1,'a',false,NULL,NULL),(2,1,'a',false,NULL,NULL),(3,1,NULL,false,NULL,NULL),(4,1,'a',false,NULL,NULL),(5,1,'b',false,NULL,NULL),(6,2,'a',false,NULL,NULL),(7,1,'test',true,NULL,NULL),(8,1,'bot-ip',false,'66.249.1.1',NULL),(9,1,'bot-ua',false,NULL,'Googlebot')`,
+		`INSERT INTO short_link_clicks (id, campaign_id, uid, is_test, ip, user_agent) VALUES (1,1,'a',false,NULL,NULL),(2,1,'a',false,NULL,NULL),(3,1,NULL,false,NULL,NULL),(4,1,'a',false,NULL,NULL),(5,1,'b',false,NULL,NULL),(6,2,'a',false,NULL,NULL),(7,1,'test',true,NULL,NULL),(8,1,'bot-ip',false,'66.249.1.1',NULL),(9,1,'bot-ua',false,NULL,'Googlebot'),(10,1,'',false,NULL,NULL),(11,2,'',false,NULL,NULL)`,
 		`CREATE FUNCTION pg_temp.fail_click_cursor() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected cursor failure'; END $$`,
 		`CREATE TRIGGER fail_cursor BEFORE INSERT OR UPDATE ON click_rate_scheduler_state FOR EACH ROW EXECUTE FUNCTION pg_temp.fail_click_cursor()`,
 	} {
@@ -75,7 +75,7 @@ func TestClickRateDistinctRecipientsIntegration(t *testing.T) {
 	if _, err := repo.ProcessClickBatch(ctx, 0, 3, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.ProcessClickBatch(ctx, 3, 9, time.Now()); err != nil {
+	if _, err := repo.ProcessClickBatch(ctx, 3, 11, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	var counts []int64
@@ -95,9 +95,45 @@ func TestClickRateDistinctRecipientsIntegration(t *testing.T) {
 		t.Fatalf("replayed count = %d, want 2", count)
 	}
 	cursor, err = repo.Cursor(ctx)
-	if err != nil || cursor != 9 {
+	if err != nil || cursor != 11 {
 		t.Fatalf("cursor after retry = %d, err = %v", cursor, err)
 	}
+	// Exercise the same live SQL used by local flushes and external imports,
+	// including a retry of the same events and a new legitimate recipient.
+	if err := db.Exec(`INSERT INTO short_link_clicks (id,campaign_id,uid,is_test) VALUES (12,1,'',false),(13,1,'c',false),(14,1,NULL,false)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	for retry := 0; retry < 2; retry++ {
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			return materializeClicks(tx, "clk.id > ?", 11)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Raw(`SELECT click_count FROM campaigns ORDER BY id`).Scan(&counts).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(counts) != 2 || counts[0] != 3 || counts[1] != 1 {
+		t.Fatalf("live counts = %v, want [3 1]", counts)
+	}
+	if err := db.Raw(`SELECT COUNT(*) FROM campaign_click_rate_recipients WHERE uid = ''`).Scan(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("empty recipients = %d, want 0", count)
+	}
+
+	exports := NewShortLinkClickRepository(db)
+	for index, campaignID := range []uint{1, 2} {
+		codes, err := exports.DistinctShortLinkUIDsByCampaignID(ctx, campaignID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if int64(len(codes)) != counts[index] {
+			t.Fatalf("campaign %d: materialized=%d exported=%d", campaignID, counts[index], len(codes))
+		}
+	}
+
 }
 
 func TestClickRateBufferedAndExternalTransactionsIntegration(t *testing.T) {

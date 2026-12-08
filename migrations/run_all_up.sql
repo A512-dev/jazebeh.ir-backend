@@ -532,5 +532,11 @@
 \echo 'Running 0174_make_bundle_campaign_titles_unique.sql...'
 \i migrations/0174_make_bundle_campaign_titles_unique.sql
 
+\echo 'Running 0175_optimize_campaign_listing.sql...'
+\i migrations/0175_optimize_campaign_listing.sql
+
+\echo 'Running 0176_exclude_empty_click_recipients.sql...'
+\i migrations/0176_exclude_empty_click_recipients.sql
+
 \echo 'All migrations completed successfully!'
 \echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.' 

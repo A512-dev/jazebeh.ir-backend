@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"context"
+	"gorm.io/gorm"
 	"strings"
 	"testing"
 
@@ -94,5 +96,61 @@ func assertCampaignTitleFilterSQL(t *testing.T, sql string) {
 		if !strings.Contains(sql, fragment) {
 			t.Errorf("campaign title filter query does not contain %q:\n%s", fragment, sql)
 		}
+	}
+}
+
+func TestCampaignClickRateOrderingIncludesPrimarySort(t *testing.T) {
+	for _, tc := range []struct{ order, primary string }{
+		{"highest_click_rate", "campaigns.click_rate DESC NULLS LAST"},
+		{"lowest_click_rate", "campaigns.click_rate ASC NULLS FIRST"},
+	} {
+		t.Run(tc.order, func(t *testing.T) {
+			db := newAudienceProfileDryRunDB(t)
+			repo := NewCampaignRepository(db).(*CampaignRepositoryImpl)
+			var rows []*models.Campaign
+			statement := repo.applyOrder(db.Model(&models.Campaign{}), tc.order).Limit(10).Find(&rows).Statement
+			if statement.Error != nil {
+				t.Fatal(statement.Error)
+			}
+			sql := statement.SQL.String()
+			if !strings.Contains(sql, "ORDER BY "+tc.primary+",") || !strings.Contains(sql, "campaigns.id ASC LIMIT") {
+				t.Fatalf("unexpected ordering: %s", sql)
+			}
+			if strings.Contains(sql, "short_link_clicks") {
+				t.Fatalf("sort scans raw clicks: %s", sql)
+			}
+		})
+	}
+}
+
+func TestCampaignDisplayListPreloadsOnlyBundle(t *testing.T) {
+	for _, display := range []bool{false, true} {
+		t.Run(map[bool]string{false: "full", true: "display"}[display], func(t *testing.T) {
+			db := newAudienceProfileDryRunDB(t)
+			var preloads map[string][]interface{}
+			if err := db.Callback().Query().After("gorm:query").Register("capture_list_preloads", func(query *gorm.DB) { preloads = query.Statement.Preloads }); err != nil {
+				t.Fatal(err)
+			}
+			repo := NewCampaignRepository(db)
+			var err error
+			if display {
+				_, err = repo.ByFilterForDisplay(context.Background(), models.CampaignFilter{}, "newest", 10, 0)
+			} else {
+				_, err = repo.ByFilter(context.Background(), models.CampaignFilter{}, "newest", 10, 0)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := preloads["Bundle"]; !ok {
+				t.Fatal("bundle title preload missing")
+			}
+			_, customer := preloads["Customer"]
+			if customer == display {
+				t.Fatalf("display=%v preloads=%v", display, preloads)
+			}
+			if display && len(preloads) != 1 {
+				t.Fatalf("unexpected display preloads=%v", preloads)
+			}
+		})
 	}
 }

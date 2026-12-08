@@ -11,7 +11,6 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // CampaignRepositoryImpl implements the CampaignRepository interface
@@ -466,6 +465,16 @@ func (r *CampaignRepositoryImpl) ByFilter(
 	orderBy string,
 	limit, offset int,
 ) ([]*models.Campaign, error) {
+	return r.byFilter(ctx, filter, orderBy, limit, offset, true)
+}
+
+// ByFilterForDisplay loads only the relationships used by customer list responses.
+// Other callers retain the full customer preloads provided by ByFilter.
+func (r *CampaignRepositoryImpl) ByFilterForDisplay(ctx context.Context, filter models.CampaignFilter, orderBy string, limit, offset int) ([]*models.Campaign, error) {
+	return r.byFilter(ctx, filter, orderBy, limit, offset, false)
+}
+
+func (r *CampaignRepositoryImpl) byFilter(ctx context.Context, filter models.CampaignFilter, orderBy string, limit, offset int, includeCustomer bool) ([]*models.Campaign, error) {
 	db := r.getDB(ctx)
 
 	var campaigns []*models.Campaign
@@ -486,10 +495,12 @@ func (r *CampaignRepositoryImpl) ByFilter(
 
 	// Preload relationships and exclude trackingResults from statistics
 	query = query.Select(statisticsWithoutTrackingResults).
-		Preload("Customer").
-		Preload("Customer.AccountType").
-		Preload("Customer.ReferrerAgency").
 		Preload("Bundle")
+	if includeCustomer {
+		query = query.Preload("Customer").
+			Preload("Customer.AccountType").
+			Preload("Customer.ReferrerAgency")
+	}
 
 	err := query.Find(&campaigns).Error
 	if err != nil {
@@ -516,11 +527,11 @@ const scheduleAtOrderExpr = `yamata_try_timestamptz(campaigns.spec->>'schedule_a
 func (r *CampaignRepositoryImpl) applyOrder(query *gorm.DB, orderBy string) *gorm.DB {
 	switch strings.TrimSpace(orderBy) {
 	case "default_schedule_at":
-		return query.Order(scheduleAtSecondaryOrder)
+		return query.Order(scheduleAtSecondaryOrder).Order("campaigns.id ASC")
 	case "oldest":
-		return query.Order("campaigns.updated_at ASC").Order(scheduleAtSecondaryOrder)
+		return query.Order("campaigns.updated_at ASC").Order(scheduleAtSecondaryOrder).Order("campaigns.id ASC")
 	case "newest":
-		return query.Order("campaigns.updated_at DESC").Order(scheduleAtSecondaryOrder)
+		return query.Order("campaigns.updated_at DESC").Order(scheduleAtSecondaryOrder).Order("campaigns.id ASC")
 	case "schedule_at_asc":
 		return query.Order(scheduleAtOrderExpr + " ASC NULLS LAST").Order("campaigns.id ASC")
 	case "schedule_at_desc":
@@ -531,14 +542,14 @@ func (r *CampaignRepositoryImpl) applyOrder(query *gorm.DB, orderBy string) *gor
 				WHEN 'test' THEN 0
 				WHEN 'execution' THEN 1
 				ELSE 2
-			END ASC`).Order(scheduleAtSecondaryOrder)
+			END ASC`).Order(scheduleAtSecondaryOrder).Order("campaigns.id ASC")
 	case "phase_execution_first":
 		return query.Order(`
 			CASE campaigns.phase
 				WHEN 'execution' THEN 0
 				WHEN 'test' THEN 1
 				ELSE 2
-			END ASC`).Order(scheduleAtSecondaryOrder)
+			END ASC`).Order(scheduleAtSecondaryOrder).Order("campaigns.id ASC")
 	case "highest_click_rate":
 		return r.withClickRateOrdering(query, true)
 	case "lowest_click_rate":
@@ -557,9 +568,8 @@ func (r *CampaignRepositoryImpl) withClickRateOrdering(query *gorm.DB, descendin
 	}
 	// Click rates are materialized by the ClickRateScheduler; the sort reads the
 	// generated campaigns.click_rate column instead of scanning short_link_clicks.
-	return query.Order(clause.Expr{
-		SQL: fmt.Sprintf("campaigns.click_rate %s %s", direction, nulls),
-	}).Order(scheduleAtSecondaryOrder)
+	return query.Order(fmt.Sprintf("campaigns.click_rate %s %s", direction, nulls)).
+		Order(scheduleAtSecondaryOrder).Order("campaigns.id ASC")
 }
 
 // Count returns the number of campaigns matching the filter

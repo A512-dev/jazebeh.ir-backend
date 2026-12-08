@@ -71,6 +71,12 @@ Both operations are read-only and enforce the customer/bundle relationship.
 
 Click totals sum materialized campaign click counts, avoiding a live scan of
 short-link clicks. Counts can lag while click processing or backfill is pending.
+The response calculates `statistics.click_rate` as total clicks divided by total
+deliveries across all targeting methods; it returns null for a zero denominator
+and always replaces a persisted rate. Delivery counts accept numbers and numeric
+strings, preferring `aggregatedTotalSent` and falling back to legacy `totalSent`
+only when the current field is missing, null, or blank. An explicit current zero
+wins over the legacy value. Missing and unsupported counts contribute zero.
 
 ### Business intent between the CRUD queries
 

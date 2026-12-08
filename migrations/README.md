@@ -4,10 +4,10 @@ This directory contains the ordered PostgreSQL schema history for Yamata no
 Orochi. The current schema head is:
 
 ```text
-0174_make_bundle_campaign_titles_unique.sql
+0176_exclude_empty_click_recipients.sql
 ```
 
-There are 176 numbered up files and 173 numbered down files. Both aggregate
+There are 178 numbered up files and 174 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -27,15 +27,15 @@ number—is the migration identity:
 - `0104_create_sent_rubika_messages`
 - `0104_create_splus_status_results`
 
-New changes should use the next unused ordinal (`0175` after the current head),
+New changes should use the next unused ordinal (`0177` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 176 up files.
-[`run_all_down.sql`](run_all_down.sql) includes all 173 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 178 up files.
+[`run_all_down.sql`](run_all_down.sql) includes all 174 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.
@@ -134,6 +134,23 @@ columns, constraints, indexes, and data representations while retaining the
 same table.
 
 ## Recent rollout notes
+
+### `0176`: exclude empty click recipients
+
+Removes empty-string UIDs from materialized recipients and subtracts one from
+only the affected campaigns (floored at zero). Generated click rates update with
+the corrected counts. The repair is atomic and idempotent, takes the shared click
+materialization advisory lock, and retains raw clicks and the backfill cursor.
+Deploy with the new empty-UID filters in both materialization paths. There is no
+down migration because restoring invalid counts would reintroduce the bug.
+
+### `0175`: campaign listing indexes
+
+Adds concurrent indexes for latest completed finalization metadata per campaign
+and customer-scoped click-rate and update-time ordering. Run outside a transaction.
+The down migration removes only these indexes. API optimizations work before the
+indexes are installed, but production query performance should be checked after
+rollout with representative filters and page sizes.
 
 ### `0173`: campaign click-rate materialization
 
@@ -312,6 +329,8 @@ every production change.
 | `0167` | Lease-scoped report staging and terminal-job purge indexing |
 | `0168` | Per-customer campaign audience-report submission limit index |
 | `0174` | Unique campaign titles per Bundle |
+| `0175` | Campaign listing and finalization metadata indexes |
+| `0176` | Remove materialized empty click recipients and correct counts |
 
 ## Current schema areas
 
