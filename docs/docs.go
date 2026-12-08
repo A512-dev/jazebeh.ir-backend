@@ -1792,7 +1792,7 @@ const docTemplate = `{
         },
         "/api/v1/admin/payments/deposit-receipts": {
             "get": {
-                "description": "Lists deposit receipts with optional filters and previews.",
+                "description": "Lists deposit receipts with optional filters, previews, and note (including an empty note).",
                 "produces": [
                     "application/json"
                 ],
@@ -7492,7 +7492,7 @@ const docTemplate = `{
         },
         "/api/v1/payments/deposit-receipts": {
             "get": {
-                "description": "Returns the user's submitted deposit receipts with status and metadata.",
+                "description": "Returns the user's submitted deposit receipts with status, metadata, and note (including an empty note).",
                 "produces": [
                     "application/json"
                 ],
@@ -7548,7 +7548,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Upload a bank deposit receipt file (base64) for finance review; balance is credited only after approval.",
+                "description": "Upload a bank deposit receipt file (base64) for finance review with an optional note of up to 2,000 Unicode characters; balance is credited only after approval.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12418,6 +12418,9 @@ const docTemplate = `{
                 "lang": {
                     "type": "string"
                 },
+                "note": {
+                    "type": "string"
+                },
                 "preview_base64": {
                     "type": "string"
                 },
@@ -13931,6 +13934,10 @@ const docTemplate = `{
                         "FA",
                         "EN"
                     ]
+                },
+                "note": {
+                    "type": "string",
+                    "maxLength": 2000
                 }
             }
         },

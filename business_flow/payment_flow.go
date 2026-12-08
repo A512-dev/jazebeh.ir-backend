@@ -1804,6 +1804,7 @@ func (p *PaymentFlowImpl) SubmitDepositReceipt(
 		rec := &models.DepositReceipt{
 			CustomerID:    customer.ID,
 			Amount:        req.Amount,
+			Note:          req.Note,
 			Currency:      utils.TomanCurrency,
 			Status:        models.DepositReceiptStatusPending,
 			FileName:      req.FileName,
@@ -1869,6 +1870,7 @@ func (p *PaymentFlowImpl) ListDepositReceipts(ctx context.Context, customerID ui
 			UUID:          r.UUID.String(),
 			CustomerID:    r.CustomerID,
 			Amount:        r.Amount,
+			Note:          r.Note,
 			Currency:      r.Currency,
 			Status:        string(r.Status),
 			StatusReason:  r.StatusReason,

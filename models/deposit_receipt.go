@@ -24,6 +24,7 @@ type DepositReceipt struct {
 	UUID          uuid.UUID            `gorm:"type:uuid;uniqueIndex;not null;default:gen_random_uuid()" json:"uuid"`
 	CustomerID    uint                 `gorm:"index;not null"                                           json:"customer_id"`
 	Amount        uint64               `gorm:"not null"                                                 json:"amount"`
+	Note          string               `gorm:"type:text;not null;default:''"                            json:"note"`
 	Currency      string               `gorm:"type:varchar(3);not null;default:'TMN'"                   json:"currency"`
 	Status        DepositReceiptStatus `gorm:"type:varchar(16);index;not null;default:'pending'"        json:"status"`
 	StatusReason  string               `gorm:"type:text"                                                json:"status_reason"`
