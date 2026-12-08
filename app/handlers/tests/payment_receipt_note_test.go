@@ -65,7 +65,7 @@ func TestSubmitDepositReceiptNote(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			flow := &receiptNoteFlow{}
-			handler := handlers.NewPaymentHandler(flow, false)
+			handler := handlers.NewPaymentHandler(flow, nil, nil, false)
 			app := fiber.New()
 			app.Post("/", func(c fiber.Ctx) error { c.Locals("customer_id", uint(42)); return handler.SubmitDepositReceipt(c) })
 			payload := map[string]any{"amount": 1000, "file_name": "receipt.pdf", "content_type": "application/pdf", "file_size": 1, "file_base64": "YQ=="}
@@ -117,7 +117,7 @@ func TestSubmitDepositReceiptNote(t *testing.T) {
 
 func TestListDepositReceiptsIncludesNote(t *testing.T) {
 	app := fiber.New()
-	handler := handlers.NewPaymentHandler(&receiptNoteFlow{}, false)
+	handler := handlers.NewPaymentHandler(&receiptNoteFlow{}, nil, nil, false)
 	app.Get("/", func(c fiber.Ctx) error { c.Locals("customer_id", uint(42)); return handler.ListDepositReceipts(c) })
 	assertReceiptNotes(t, app)
 }

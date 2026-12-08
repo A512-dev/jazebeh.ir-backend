@@ -36,3 +36,10 @@ func TestTransactionInvoiceRoutePermissions(t *testing.T) {
 		}
 	}
 }
+
+func TestInvoiceAssetRouteUsesInvoiceReadPermission(t *testing.T) {
+	permission, ok := PermissionForRoute("GET", "/api/v1/admin/payments/invoice-assets/logo")
+	if !ok || permission != PermissionPaymentInvoiceAttach {
+		t.Fatalf("invoice asset permission = %q, mapped=%t", permission, ok)
+	}
+}

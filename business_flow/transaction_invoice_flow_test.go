@@ -617,6 +617,46 @@ func TestTransactionInvoiceFlowPersistsThroughRepository(t *testing.T) {
 	}
 }
 
+func TestGetForCustomerByTransactionUUIDRejectsBeforeInvoiceRead(t *testing.T) {
+	active := true
+	ownerID := uint(7)
+	transaction := &models.Transaction{ID: 10, CustomerID: ownerID, UUID: uuid.New()}
+	cases := []struct {
+		name           string
+		uuid           string
+		customerID     uint
+		customer       *models.Customer
+		transaction    *models.Transaction
+		want           error
+		customerErr    error
+		transactionErr error
+	}{
+		{name: "malformed uuid", uuid: "bad", customerID: ownerID, want: ErrTransactionUUIDInvalid},
+		{name: "zero customer", uuid: transaction.UUID.String(), want: ErrCustomerNotFound},
+		{name: "missing customer", uuid: transaction.UUID.String(), customerID: ownerID, want: ErrCustomerNotFound},
+		{name: "inactive customer", uuid: transaction.UUID.String(), customerID: ownerID, customer: &models.Customer{ID: ownerID}, want: ErrAccountInactive},
+		{name: "missing transaction", uuid: transaction.UUID.String(), customerID: ownerID, customer: &models.Customer{ID: ownerID, IsActive: &active}, want: ErrTransactionNotFound},
+		{name: "foreign owner", uuid: transaction.UUID.String(), customerID: ownerID, customer: &models.Customer{ID: ownerID, IsActive: &active}, transaction: &models.Transaction{ID: 10, CustomerID: 99, UUID: transaction.UUID}, want: ErrTransactionInvoiceForbidden},
+		{name: "customer repository failure", uuid: transaction.UUID.String(), customerID: ownerID, customerErr: errors.New("customer db failed"), want: errors.New("customer db failed")},
+		{name: "transaction repository failure", uuid: transaction.UUID.String(), customerID: ownerID, customer: &models.Customer{ID: ownerID, IsActive: &active}, transactionErr: errors.New("transaction db failed"), want: errors.New("transaction db failed")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := &transactionInvoiceTestTransactionRepository{transaction: tc.transaction, err: tc.transactionErr}
+			cr := &transactionInvoiceTestCustomerRepository{customer: tc.customer, err: tc.customerErr}
+			ir := &transactionInvoiceTestRepository{}
+			flow := &TransactionInvoiceFlowImpl{transactionRepo: tr, customerRepo: cr, invoiceRepo: ir}
+			_, err := flow.GetForCustomerByTransactionUUID(context.Background(), tc.uuid, tc.customerID)
+			if err == nil || !strings.Contains(err.Error(), tc.want.Error()) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+			if ir.lookupCalls != 0 {
+				t.Fatalf("invoice repository called %d times on rejection", ir.lookupCalls)
+			}
+		})
+	}
+}
+
 func TestInvoiceIssueRequestChecksBothInvoiceTypesBeforeCooldown(t *testing.T) {
 	active := true
 	customerID := uint(7)

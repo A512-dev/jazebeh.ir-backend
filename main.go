@@ -452,6 +452,17 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	balanceSnapshotRepo := repository.NewBalanceSnapshotRepository(db)
 	transactionRepo := repository.NewTransactionRepository(db)
 	transactionInvoiceRepo := repository.NewTransactionInvoiceRepository(db)
+	transactionInvoicePDFRenderer, err := services.NewTransactionInvoicePDFService("")
+	if err != nil {
+		return nil, fmt.Errorf("initialize transaction invoice PDF renderer: %w", err)
+	}
+	rendererTransferred := false
+	defer func() {
+		if !rendererTransferred {
+			_ = transactionInvoicePDFRenderer.Close()
+		}
+	}()
+	stopFuncs = append(stopFuncs, func() { _ = transactionInvoicePDFRenderer.Close() })
 	agencyDiscountRepo := repository.NewAgencyDiscountRepository(db)
 	depositReceiptRepo := repository.NewDepositReceiptRepository(db)
 	adminRepo := repository.NewAdminRepository(db)
@@ -862,7 +873,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		bundleActionFlow,
 		campaignAudienceReportJobFlow,
 	)
-	paymentHandler := handlers.NewPaymentHandler(paymentFlow, cfg.MockExternal)
+	paymentHandler := handlers.NewPaymentHandler(paymentFlow, transactionInvoiceFlow, handlers.NewDirectTransactionInvoicePDFRenderer(transactionInvoicePDFRenderer), cfg.MockExternal)
 	paymentAdminHandler := handlers.NewPaymentAdminHandler(paymentAdminFlow, transactionInvoiceFlow)
 	cryptoPaymentHandler := handlers.NewCryptoPaymentHandler(cryptoPaymentFlow, cfg)
 	agencyHandler := handlers.NewAgencyHandler(agencyFlow)
@@ -1237,6 +1248,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		stopLocalClicks: stopLocalClickBuffer,
 	}
 
+	rendererTransferred = true
 	return application, nil
 }
 

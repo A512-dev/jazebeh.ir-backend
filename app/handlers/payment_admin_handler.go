@@ -35,6 +35,7 @@ type PaymentAdminHandlerInterface interface {
 	GetTransactionInvoice(c fiber.Ctx) error
 	UpdateTransactionInvoice(c fiber.Ctx) error
 	DeleteTransactionInvoice(c fiber.Ctx) error
+	GetInvoiceAsset(c fiber.Ctx) error
 }
 
 // PaymentAdminHandler handles admin payment HTTP requests.
