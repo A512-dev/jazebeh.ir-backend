@@ -86,7 +86,7 @@ func (r *ClickRateRepositoryImpl) getDB(ctx context.Context) *gorm.DB {
 }
 
 // Persist the distinct recipients first; only new pairs increment the count.
-// NULL UIDs are excluded, matching COUNT(DISTINCT uid).
+// NULL and empty UIDs are excluded, matching campaign click exports.
 const clickCountIncrementSQL = `
 WITH inserted AS (
     INSERT INTO campaign_click_rate_recipients (campaign_id, uid)
@@ -94,7 +94,7 @@ WITH inserted AS (
     FROM short_link_clicks AS clk
     JOIN campaigns AS campaign ON campaign.id = clk.campaign_id
     WHERE clk.id > ? AND clk.id <= ?
-      AND clk.uid IS NOT NULL
+      AND clk.uid IS NOT NULL AND clk.uid != ''
       AND %s
     ON CONFLICT (campaign_id, uid) DO NOTHING
     RETURNING campaign_id
@@ -154,7 +154,7 @@ WITH inserted AS (
     SELECT DISTINCT clk.campaign_id, clk.uid
     FROM short_link_clicks AS clk
     JOIN campaigns AS campaign ON campaign.id = clk.campaign_id
-    WHERE clk.uid IS NOT NULL AND %s AND %s
+    WHERE clk.uid IS NOT NULL AND clk.uid != '' AND %s AND %s
     ON CONFLICT (campaign_id, uid) DO NOTHING RETURNING campaign_id
 )
 UPDATE campaigns AS c SET click_count = c.click_count + batch.clicks
