@@ -490,11 +490,12 @@ def aggregate_statuses(statuses: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
 
     return {
         "aggregatedTotalRecords": len(rows),
-        # This deliberately mirrors the scheduler SQL, including 0 == 0.
+        # Match the scheduler: a fully delivered message has at least one part.
         "aggregatedTotalSent": sum(
             1
             for row in rows
             if row["total_parts"] is not None
+            and row["total_parts"] > 0
             and row["total_delivered_parts"] is not None
             and row["total_parts"] == row["total_delivered_parts"]
         ),

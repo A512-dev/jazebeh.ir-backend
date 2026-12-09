@@ -26,6 +26,11 @@ const (
 	// attempts: the original request and two requests with refreshed tokens.
 	payamStatusUnauthorizedMaxAttempts = 3
 	payamTokenRefreshSkew              = 30 * time.Second
+
+	// PayamSMS status requests with too many tracking IDs consistently time out
+	// (200 IDs have timed out under the previous 2-minute status-job deadline).
+	// Smaller batches allow progress to be persisted between provider calls.
+	payamStatusFetchBatchSize = 50
 )
 
 func payamRetryBackoffDelay(attempt int) time.Duration {
@@ -408,12 +413,35 @@ func (c *httpPayamSMSClient) getTokenOnce(ctx context.Context) (string, int, err
 }
 
 // FetchStatus retrieves delivery statuses for the given tracking IDs with
-// exponential backoff retries. When the provider rejects an expired access
-// token, it obtains a new one with the configured root token, retains it for
-// subsequent jobs, and retries the status request at most twice (three total
-// status attempts).
+// exponential backoff retries. Large ID sets are split into smaller batches so
+// each provider call finishes inside the status-job deadline. When the provider
+// rejects an expired access token, it obtains a new one with the configured
+// root token, retains it for subsequent jobs/batches, and retries the status
+// request at most twice (three total status attempts) per batch.
 func (c *httpPayamSMSClient) FetchStatus(ctx context.Context, token string, trackingIDs []string) (PayamStatusFetchResult, error) {
-	token = c.currentToken(token)
+	var aggregated PayamStatusFetchResult
+	for start := 0; start < len(trackingIDs); start += payamStatusFetchBatchSize {
+		end := start + payamStatusFetchBatchSize
+		if end > len(trackingIDs) {
+			end = len(trackingIDs)
+		}
+
+		batchResult, err := c.fetchStatusBatch(ctx, c.currentToken(token), trackingIDs[start:end])
+		aggregated.Items = append(aggregated.Items, batchResult.Items...)
+		if aggregated.RawResponse == nil {
+			aggregated.RawResponse = batchResult.RawResponse
+		} else if batchResult.RawResponse != nil {
+			combined := *aggregated.RawResponse + "\n" + *batchResult.RawResponse
+			aggregated.RawResponse = &combined
+		}
+		if err != nil {
+			return aggregated, err
+		}
+	}
+	return aggregated, nil
+}
+
+func (c *httpPayamSMSClient) fetchStatusBatch(ctx context.Context, token string, trackingIDs []string) (PayamStatusFetchResult, error) {
 	var out PayamStatusFetchResult
 	for attempt := 0; attempt < payamStatusUnauthorizedMaxAttempts; attempt++ {
 		var err error

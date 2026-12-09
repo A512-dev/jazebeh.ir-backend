@@ -532,6 +532,12 @@
 \echo 'Running 0174_make_bundle_campaign_titles_unique.sql...'
 \i migrations/0174_make_bundle_campaign_titles_unique.sql
 
+\echo 'Running 0175_optimize_campaign_listing.sql...'
+\i migrations/0175_optimize_campaign_listing.sql
+
+\echo 'Running 0176_exclude_empty_click_recipients.sql...'
+\i migrations/0176_exclude_empty_click_recipients.sql
+
 \echo 'Running 0177_add_note_to_deposit_receipts.sql...'
 \i migrations/0177_add_note_to_deposit_receipts.sql
 

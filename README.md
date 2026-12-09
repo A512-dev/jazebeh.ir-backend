@@ -256,8 +256,18 @@ When `CAMPAIGN_EXECUTION_ENABLED=true`, the app starts scheduler workers for:
 - Rubika
 - Soroush Plus
 - PayamSMS balance monitoring (when `PAYAM_BALANCE_MONITOR_ENABLED=true`)
+- Candoo balance monitoring (when `CANDOO_BALANCE_MONITOR_ENABLED=true`)
 
 Schedulers poll ready campaigns through the internal bot API, fetch audience data, send through the configured provider clients, create sent-message rows, enqueue status checks, update processed campaign statistics, and notify configured admins on notable failures.
+
+PayamSMS status jobs process at most 50 tracking IDs per request. Each successful
+batch requires exactly one result per requested ID and commits its status results
+and remaining IDs together; retries resume with the remaining IDs. An empty
+cursor can indicate that statistics publication is still pending. For these jobs,
+`campaign_status_jobs.tracking_ids` is a
+work cursor, not a complete historical list. Provider-status reports should keep
+the default inclusion of sent SMS rows; see
+[`docs/changes/payam-status-batch-progress.md`](docs/changes/payam-status-batch-progress.md).
 
 For local API development, set `CAMPAIGN_EXECUTION_ENABLED=false` unless you intentionally want the workers to call provider and bot endpoints.
 
@@ -268,6 +278,14 @@ The PayamSMS balance monitor runs immediately and then every
 `PAYAM_BALANCE_MONITOR_THRESHOLD_TOMANS` (default `100000000`). Repeated
 warnings double their delay up to `PAYAM_BALANCE_MONITOR_MAX_ALERT_INTERVAL`
 (default `1h`) and reset once the balance recovers.
+
+The Candoo balance monitor uses the same alerting behavior. It posts to
+`CANDOO_SMS_BASE_URL/api/v3.0.1/balance` with `CANDOO_SMS_API_KEY` and treats the
+plain integer response as Rials. `CANDOO_BALANCE_MONITOR_ENABLED` defaults to
+`CANDOO_SMS_ENABLED`; polling defaults to `5m`, the low-balance threshold to
+`100000000` Tomans, and the maximum alert delay to `1h`. Override these with
+`CANDOO_BALANCE_MONITOR_INTERVAL`, `CANDOO_BALANCE_MONITOR_THRESHOLD_TOMANS`,
+and `CANDOO_BALANCE_MONITOR_MAX_ALERT_INTERVAL`.
 
 Smart-tag evaluation is independent of campaign execution. When both `SMART_TAG_EVALUATION_ENABLED=true` and `SMART_TAG_EVALUATION_SCHEDULER_ENABLED=true`, a bounded-concurrency worker claims queued bundle evaluations and processes persona analysis and tag-score batches through the configured OpenAI-compatible Responses API.
 

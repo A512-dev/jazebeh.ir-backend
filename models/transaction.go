@@ -138,5 +138,6 @@ type TransactionFilter struct {
 	Operation *string `json:"operation,omitempty"`
 
 	// campaign filter
-	CampaignID *uint `json:"campaign_id,omitempty"`
+	CampaignID  *uint  `json:"campaign_id,omitempty"`
+	CampaignIDs []uint `json:"campaign_ids,omitempty"`
 }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/amirphl/Yamata-no-Orochi/models"
+	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -70,7 +70,9 @@ func (b *Buffer) recordDrop(reason string) {
 
 func (b *Buffer) logDrops() {
 	if n := b.dropped.Swap(0); n > 0 {
-		log.Printf("local click buffer: %d clicks dropped since last report", n)
+		utils.LogShortLinkEvent("warning", "short_link_click_buffer_drops", map[string]any{
+			"dropped_clicks": n,
+		})
 	}
 }
 
@@ -227,7 +229,9 @@ func (b *Buffer) start(ctx context.Context, shutdownTimeout, retryInterval time.
 				lastDropReport = time.Now()
 			}
 			if err := b.Flush(runCtx); err != nil && !errors.Is(err, context.Canceled) {
-				log.Printf("local click flush failed: %v", err)
+				utils.LogShortLinkEvent("error", "short_link_click_flush_failed", map[string]any{
+					"error": err.Error(),
+				})
 				// A full buffer can receive wakeups on every new request. Avoid a
 				// tight retry loop and excessive database load during an outage.
 				timer := time.NewTimer(Interval)
@@ -254,7 +258,9 @@ func (b *Buffer) start(ctx context.Context, shutdownTimeout, retryInterval time.
 				if err == nil {
 					break
 				}
-				log.Printf("local click final flush failed: %v", err)
+				utils.LogShortLinkEvent("error", "short_link_click_final_flush_failed", map[string]any{
+					"error": err.Error(),
+				})
 				if flushCtx.Err() != nil {
 					break
 				}
@@ -273,7 +279,9 @@ func (b *Buffer) start(ctx context.Context, shutdownTimeout, retryInterval time.
 			b.mu.Unlock()
 			if remaining > 0 {
 				shutdownLost.Add(float64(remaining))
-				log.Printf("local click buffer: %d unflushed events at shutdown", remaining)
+				utils.LogShortLinkEvent("error", "short_link_click_shutdown_unflushed", map[string]any{
+					"unflushed_clicks": remaining,
+				})
 			}
 			b.logDrops()
 		})

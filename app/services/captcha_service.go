@@ -25,7 +25,7 @@ import (
 // Flow:
 // - Generate: returns a challenge ID and two base64 images (master and thumb)
 // - Verify: validates a user-provided angle against the stored target angle with tolerance
-// - Challenges are stored in-memory with TTL and removed on success/expiry
+// - Challenges are stored in-memory with TTL and consumed on the first verification attempt
 //
 // Note: The frontend should render the images and capture the rotation angle that the user applies.
 // On submit, send the angle along with the challenge ID for verification.
@@ -110,18 +110,13 @@ func (s *captchaServiceImpl) GenerateRotate(ctx context.Context) (*RotateChallen
 }
 
 func (s *captchaServiceImpl) VerifyRotate(ctx context.Context, challengeID string, userAngle float64) bool {
-	entry, ok := s.store.Get(challengeID)
+	entry, ok := s.store.Consume(challengeID)
 	if !ok {
 		return false
 	}
 
-	// Round user-provided angle to integer degrees expected by validator
 	ua := int(math.Round(userAngle))
-	ok = rotate.Validate(ua, entry.targetAngle, s.padding)
-	// consume on success or failure
-	s.store.Delete(challengeID)
-
-	return ok
+	return rotate.Validate(ua, entry.targetAngle, s.padding)
 }
 
 // --- In-memory store with TTL ---
@@ -156,25 +151,18 @@ func (s *memoryStore) Set(id string, e storeEntry) {
 	s.m[id] = e
 }
 
-func (s *memoryStore) Get(id string) (storeEntry, bool) {
-	s.mu.RLock()
-	e, ok := s.m[id]
-	s.mu.RUnlock()
+func (s *memoryStore) Consume(id string) (storeEntry, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.m[id]
 	if !ok {
 		return storeEntry{}, false
 	}
-	if time.Now().After(e.expiresAt) {
-		// expired
-		s.Delete(id)
+	delete(s.m, id)
+	if time.Now().After(entry.expiresAt) {
 		return storeEntry{}, false
 	}
-	return e, true
-}
-
-func (s *memoryStore) Delete(id string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.m, id)
+	return entry, true
 }
 
 func (s *memoryStore) cleanupLoop() {

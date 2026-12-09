@@ -116,7 +116,7 @@ func (f *MultimediaAdminFlowImpl) DownloadMultimediaByAdmin(ctx context.Context,
 		return "", "", nil, err
 	}
 	if asset == nil {
-		return "", "", nil, NewBusinessError("MULTIMEDIA_NOT_FOUND", "multimedia not found", nil)
+		return generateWhiteImagePreview()
 	}
 
 	cleanPath, err := sanitizeMultimediaPath(asset.StoredPath)
@@ -151,7 +151,7 @@ func (f *MultimediaAdminFlowImpl) PreviewMultimediaByAdmin(ctx context.Context, 
 		return "", "", nil, err
 	}
 	if asset == nil {
-		return "", "", nil, NewBusinessError("MULTIMEDIA_NOT_FOUND", "multimedia not found", nil)
+		return generateWhiteImagePreview()
 	}
 
 	cleanPath, err := sanitizeMultimediaPath(asset.StoredPath)

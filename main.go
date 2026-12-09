@@ -1030,6 +1030,29 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			stopFuncs = append(stopFuncs, balanceScheduler.Start(context.Background()))
 		}
 
+		if cfg.Scheduler.CandooBalanceMonitorEnabled {
+			var balanceClient scheduler.CandooBalanceClient
+			if cfg.MockExternal {
+				balanceClient = scheduler.NewMockCandooBalanceClient()
+			} else {
+				balanceClient, err = scheduler.NewCandooBalanceClientWithHTTPSProxy(cfg.CandooSMS, cfg.IRHTTPSProxy)
+				if err != nil {
+					log.Printf("candoo balance monitor: proxy client setup failed, using direct connection: %v", err)
+					balanceClient = scheduler.NewCandooBalanceClient(cfg.CandooSMS)
+				}
+			}
+			balanceScheduler := scheduler.NewCandooBalanceScheduler(
+				balanceClient,
+				notificationService,
+				cfg.Admin,
+				log.Default(),
+				cfg.Scheduler.CandooBalanceMonitorInterval,
+				cfg.Scheduler.CandooBalanceMonitorThresholdTomans,
+				cfg.Scheduler.CandooBalanceMonitorMaxAlertInterval,
+			)
+			stopFuncs = append(stopFuncs, balanceScheduler.Start(context.Background()))
+		}
+
 		// Start SMS campaign scheduler.
 		smsSched := scheduler.NewCampaignScheduler(
 			audienceProfileRepo,

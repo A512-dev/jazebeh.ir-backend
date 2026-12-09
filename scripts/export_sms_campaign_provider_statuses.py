@@ -7,9 +7,10 @@ it reads the jobs and corresponding ``sent_sms`` rows from PostgreSQL, asks the
 original provider for the latest delivery state, and writes a local CSV or
 JSONL report.  It never updates database rows or sends messages.
 
-If no status jobs were created, --include-unjobbed-sent-sms (the default) also
-looks at the campaign's sent messages.  This is useful for diagnosing exactly
-the failure mode where a campaign was submitted but job creation never ran.
+By default, --include-unjobbed-sent-sms also includes submitted messages that
+cannot be associated with a current job or status-result row. Payam jobs use
+their tracking ID array as a remaining-work cursor, and later status checks can
+replace a result's job association; keep this option enabled for complete output.
 
 Required environment variables:
   DB_NAME, DB_USER, DB_PASSWORD
@@ -169,16 +170,21 @@ def fetch_messages(cur, campaign_id: int, include_unjobbed: bool) -> list[Messag
     cur.execute(
         """
         SELECT j.id, j.processed_campaign_id, COALESCE(j.provider, 'payamsms'),
-               j.executed_at, j.error, BTRIM(job_tracking_id),
+               j.executed_at, j.error, BTRIM(job_ids.tracking_id),
                BTRIM(s.tracking_id), s.provider, s.provider_customer_id
         FROM campaign_status_jobs AS j
         JOIN processed_campaigns AS pc ON pc.id = j.processed_campaign_id
-        CROSS JOIN LATERAL unnest(j.tracking_ids) AS job_tracking_id
+        CROSS JOIN LATERAL (
+            SELECT unnest(j.tracking_ids) AS tracking_id
+            UNION
+            SELECT r.tracking_id FROM sms_status_results AS r
+            WHERE r.job_id = j.id
+        ) AS job_ids
         LEFT JOIN sent_sms AS s
           ON s.processed_campaign_id = j.processed_campaign_id
-         AND s.tracking_id = job_tracking_id
+         AND s.tracking_id = job_ids.tracking_id
         WHERE pc.campaign_id = %s AND j.platform = 'sms'
-        ORDER BY j.id, job_tracking_id
+        ORDER BY j.id, job_ids.tracking_id
         """,
         (campaign_id,),
     )

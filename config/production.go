@@ -467,6 +467,10 @@ type SchedulerConfig struct {
 	PayamBalanceMonitorInterval                        time.Duration `json:"payam_balance_monitor_interval"`
 	PayamBalanceMonitorThresholdTomans                 int64         `json:"payam_balance_monitor_threshold_tomans"`
 	PayamBalanceMonitorMaxAlertInterval                time.Duration `json:"payam_balance_monitor_max_alert_interval"`
+	CandooBalanceMonitorEnabled                        bool          `json:"candoo_balance_monitor_enabled"`
+	CandooBalanceMonitorInterval                       time.Duration `json:"candoo_balance_monitor_interval"`
+	CandooBalanceMonitorThresholdTomans                int64         `json:"candoo_balance_monitor_threshold_tomans"`
+	CandooBalanceMonitorMaxAlertInterval               time.Duration `json:"candoo_balance_monitor_max_alert_interval"`
 }
 
 // ExternalShortLinkConfig controls outbound mapping publication and inbound click synchronization.
@@ -558,6 +562,10 @@ func loadSchedulerConfig() SchedulerConfig {
 		PayamBalanceMonitorInterval:                    getEnvDuration("PAYAM_BALANCE_MONITOR_INTERVAL", 5*time.Minute),
 		PayamBalanceMonitorThresholdTomans:             getEnvInt64("PAYAM_BALANCE_MONITOR_THRESHOLD_TOMANS", 100_000_000),
 		PayamBalanceMonitorMaxAlertInterval:            getEnvDuration("PAYAM_BALANCE_MONITOR_MAX_ALERT_INTERVAL", time.Hour),
+		CandooBalanceMonitorEnabled:                    getEnvBool("CANDOO_BALANCE_MONITOR_ENABLED", getEnvBool("CANDOO_SMS_ENABLED", false)),
+		CandooBalanceMonitorInterval:                   getEnvDuration("CANDOO_BALANCE_MONITOR_INTERVAL", 5*time.Minute),
+		CandooBalanceMonitorThresholdTomans:            getEnvInt64("CANDOO_BALANCE_MONITOR_THRESHOLD_TOMANS", 100_000_000),
+		CandooBalanceMonitorMaxAlertInterval:           getEnvDuration("CANDOO_BALANCE_MONITOR_MAX_ALERT_INTERVAL", time.Hour),
 	}
 }
 
@@ -1279,6 +1287,15 @@ func ValidateProductionConfig(cfg *ProductionConfig) error {
 		if cfg.Scheduler.PayamBalanceMonitorThresholdTomans <= 0 ||
 			cfg.Scheduler.PayamBalanceMonitorThresholdTomans > 922_337_203_685_477_580 {
 			errors = append(errors, "PAYAM_BALANCE_MONITOR_THRESHOLD_TOMANS must be between 1 and 922337203685477580")
+		}
+	}
+	if cfg.Scheduler.CampaignExecutionEnabled && cfg.Scheduler.CandooBalanceMonitorEnabled && !cfg.MockExternal {
+		if strings.TrimSpace(cfg.CandooSMS.APIKey) == "" {
+			errors = append(errors, "CANDOO_SMS_API_KEY is required when CANDOO_BALANCE_MONITOR_ENABLED is true")
+		}
+		if cfg.Scheduler.CandooBalanceMonitorThresholdTomans <= 0 ||
+			cfg.Scheduler.CandooBalanceMonitorThresholdTomans > 922_337_203_685_477_580 {
+			errors = append(errors, "CANDOO_BALANCE_MONITOR_THRESHOLD_TOMANS must be between 1 and 922337203685477580")
 		}
 	}
 	if cfg.Scheduler.SMSCampaignBatchSendConcurrency < 1 || cfg.Scheduler.SMSCampaignBatchSendConcurrency > 5 {

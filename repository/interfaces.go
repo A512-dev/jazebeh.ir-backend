@@ -140,6 +140,7 @@ type BundleRepository interface {
 
 // CampaignRepository defines the interface for campaign data access
 type CampaignRepository interface {
+	ByFilterForDisplay(ctx context.Context, filter models.CampaignFilter, orderBy string, limit, offset int) ([]*models.Campaign, error)
 	Repository[models.Campaign, models.CampaignFilter]
 	TitleExistsInBundle(ctx context.Context, bundleID uint, title string, excludeID uint) (bool, error)
 	ByID(ctx context.Context, id uint) (*models.Campaign, error)
@@ -177,6 +178,7 @@ type WalletRepository interface {
 
 // TransactionRepository defines the interface for transaction data access
 type TransactionRepository interface {
+	LatestCampaignFinalizations(ctx context.Context, campaignIDs []uint) ([]*models.Transaction, error)
 	Repository[models.Transaction, models.TransactionFilter]
 	HasCompletedCampaignPartialRefund(ctx context.Context, customerID, campaignID uint) (bool, error)
 	ByID(ctx context.Context, id uint) (*models.Transaction, error)
