@@ -16,7 +16,7 @@ returning an unexpected 5xx.
   `EXTERNAL_SERVICES_MODE=mock`, so `config.LoadProductionConfig` sets
   `cfg.Atipay.Mock = true` (`config/production.go:984`).
 - `LoadProductionConfig` rejects live mode outside production: development and staging
-  must use `EXTERNAL_SERVICES_MODE=mock` (`config/production.go:653-658`). Local dev
+  must use `EXTERNAL_SERVICES_MODE=mock` (`config/production.go:644-649`). Local dev
   therefore can never call the real gateway, even with credentials.
 - `ATIPAY_API_KEY` and `ATIPAY_TERMINAL` are empty in `.env`, `.env.beta` and
   `env.template`; the get-token URL is hard-coded to
