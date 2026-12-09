@@ -3162,6 +3162,12 @@ definitions:
     type: object
   dto.SmartTargetingTagItem:
     properties:
+      attributed_audience_count:
+        description: |-
+          AttributedAudienceCount counts persisted scheduler attributions for the
+          campaign, bundle, and tag across Test and Execution records. It remains
+          zero for selected tags that have not yet been attributed.
+        type: integer
       bundle_persona_fit_score:
         type: number
       click_count:
@@ -3186,11 +3192,15 @@ definitions:
       relation_type:
         type: string
       selected:
+        description: |-
+          Selected reports saved membership in the campaign supplying the current
+          list context and is false when that context is absent.
         type: boolean
       selected_count:
         description: |-
-          Campaign-specific fields are populated only by the campaign-scoped tag
-          endpoint and remain null before a report has been prepared.
+          Campaign-specific report fields are populated by the campaign-scoped tag
+          endpoint. They remain null before that Campaign's report has been
+          prepared.
         type: integer
       sent_count:
         type: integer
@@ -3236,6 +3246,11 @@ definitions:
           UsedInBundle reports whether the scheduler has actually attributed this
           tag to at least one audience in a running, interrupted, executed, or
           expired campaign for this bundle. Both Test and Execution phases count.
+        type: boolean
+      used_in_campaign:
+        description: |-
+          UsedInCampaign matches Selected: both derive from saved selection
+          membership. It does not imply scheduler attribution.
         type: boolean
     type: object
   dto.SmartTargetingTestSamplingCalculationResponse:
@@ -6726,6 +6741,17 @@ paths:
         name: id
         required: true
         type: integer
+      - description: Owned campaign UUID that scopes selection state, attribution
+          counts, and the used_in_campaign filter
+        format: uuid
+        in: query
+        name: selected_campaign_uuid
+        type: string
+      - description: Return only tags saved in the selected campaign's selection;
+          requires selected_campaign_uuid
+        in: query
+        name: used_in_campaign
+        type: boolean
       - description: Case-insensitive tag name or display-title search (maximum 200
           characters)
         in: query
@@ -6772,7 +6798,7 @@ paths:
       - application/json
       responses:
         "200":
-          description: Available tag page
+          description: Tag page and selection state for the optional campaign
           schema:
             allOf:
             - $ref: '#/definitions/dto.APIResponse'
@@ -6781,8 +6807,9 @@ paths:
                   $ref: '#/definitions/dto.ListSmartTargetingTagsResponse'
               type: object
         "400":
-          description: Invalid bundle ID, capacity, pagination, search, or sort; persona
-            score unavailable
+          description: Invalid bundle ID, campaign UUID, used_in_campaign, capacity,
+            pagination, search, or sort; campaign from another bundle; persona score
+            unavailable
           schema:
             $ref: '#/definitions/dto.APIResponse'
         "401":
@@ -6790,15 +6817,15 @@ paths:
           schema:
             $ref: '#/definitions/dto.APIResponse'
         "403":
-          description: Bundle belongs to another customer
+          description: Bundle or selected campaign belongs to another customer
           schema:
             $ref: '#/definitions/dto.APIResponse'
         "404":
-          description: Bundle not found
+          description: Bundle or selected campaign not found
           schema:
             $ref: '#/definitions/dto.APIResponse'
         "500":
-          description: Tag or evaluation lookup failed
+          description: Tag, evaluation, or selection lookup failed
           schema:
             $ref: '#/definitions/dto.APIResponse'
       security:

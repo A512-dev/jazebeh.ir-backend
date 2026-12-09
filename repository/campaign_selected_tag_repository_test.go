@@ -241,7 +241,7 @@ func TestListAvailableProjectsSchedulerRuntimeUsedInBundleFlag(t *testing.T) {
 	repo := &CampaignSelectedTagRepositoryImpl{db: db}
 
 	var rows []*models.SmartTargetingTagRow
-	statement := repo.listAvailableRowsQuery(t.Context(), 42, 77, "", nil, "available_tags.tag_id ASC").
+	statement := repo.listAvailableRowsQuery(t.Context(), 42, 77, "", nil, "available_tags.tag_id ASC", false).
 		Limit(20).
 		Find(&rows).Statement
 	if statement.Error != nil {
@@ -339,5 +339,136 @@ func TestSameOrderedCampaignSelectedTags(t *testing.T) {
 	current[1].SelectionOrder = 7
 	if sameOrderedCampaignSelectedTags(current, []uint{9, 2, 5}) {
 		t.Fatal("invalid persisted positions must not bypass replacement")
+	}
+}
+
+func TestListAvailableRowsQueryProjectsCampaignSelectionState(t *testing.T) {
+	db, err := gorm.Open(postgres.New(postgres.Config{
+		DSN: "host=localhost user=test dbname=test sslmode=disable",
+	}), &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	if err != nil {
+		t.Fatalf("open dry-run database: %v", err)
+	}
+	repo := &CampaignSelectedTagRepositoryImpl{db: db}
+
+	var rows []*models.SmartTargetingTagRow
+	statement := repo.listAvailableRowsQuery(t.Context(), 42, 77, "", nil, "available_tags.tag_id ASC", false).
+		Find(&rows).Statement
+	if statement.Error != nil {
+		t.Fatalf("build campaign-aware available-tag query: %v", statement.Error)
+	}
+	sql := statement.SQL.String()
+	for _, fragment := range []string{
+		"FROM campaign_selected_tags AS campaign_selection",
+		"campaign_selection.campaign_id = $2",
+		"campaign_selection.bundle_id = $3",
+		") AS selected,",
+		") AS used_in_campaign,",
+		"campaign_attribution.campaign_id = $6",
+		"campaign_attribution.bundle_id = $7",
+		"campaign_attribution.assigned_tag_id = available_tags.tag_id",
+		") AS attributed_audience_count",
+	} {
+		if !strings.Contains(sql, fragment) {
+			t.Fatalf("campaign-aware projection does not contain %q:\n%s", fragment, sql)
+		}
+	}
+	if strings.Contains(sql, "campaign_attribution.phase_type") {
+		t.Fatalf("attribution count must include both Test and Execution phases:\n%s", sql)
+	}
+	if strings.Contains(sql, "WHERE EXISTS") {
+		t.Fatalf("selection filter was applied without used_in_campaign:\n%s", sql)
+	}
+}
+
+func TestListAvailableRowsQueryFiltersSelectionBeforePagination(t *testing.T) {
+	db, err := gorm.Open(postgres.New(postgres.Config{
+		DSN: "host=localhost user=test dbname=test sslmode=disable",
+	}), &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	if err != nil {
+		t.Fatalf("open dry-run database: %v", err)
+	}
+	repo := &CampaignSelectedTagRepositoryImpl{db: db}
+
+	var rows []*models.SmartTargetingTagRow
+	statement := repo.listAvailableRowsQuery(t.Context(), 42, 77, "", nil, "available_tags.tag_id ASC", true).
+		Limit(20).
+		Offset(40).
+		Find(&rows).Statement
+	if statement.Error != nil {
+		t.Fatalf("build campaign-filtered available-tag query: %v", statement.Error)
+	}
+	sql := statement.SQL.String()
+	for _, fragment := range []string{
+		"WHERE EXISTS (",
+		"campaign_selection.campaign_id = $15",
+		"campaign_selection.bundle_id = $16",
+	} {
+		if !strings.Contains(sql, fragment) {
+			t.Fatalf("campaign-filtered query does not contain %q:\n%s", fragment, sql)
+		}
+	}
+	filterIndex := strings.Index(sql, "WHERE EXISTS")
+	if orderIndex := strings.Index(sql, "ORDER BY"); orderIndex < filterIndex {
+		t.Fatalf("selection filter must apply before ordering and pagination:\n%s", sql)
+	}
+	if limitIndex := strings.Index(sql, "LIMIT $17"); limitIndex < filterIndex {
+		t.Fatalf("selection filter must apply before LIMIT:\n%s", sql)
+	}
+	wantVars := []any{
+		uint(42), uint(77),
+		uint(42), uint(77),
+		uint(42), uint(77),
+		uint(42), uint(42), uint(42), uint(42), uint(42),
+		uint(77), uint(42),
+		uint(42),
+		uint(77), uint(42),
+		20, 40,
+	}
+	if !reflect.DeepEqual(statement.Vars, wantVars) {
+		t.Fatalf("campaign-filtered binds = %#v, want %#v", statement.Vars, wantVars)
+	}
+}
+
+func TestApplyCampaignSelectionFilterSkipsCountQueryWithoutFlag(t *testing.T) {
+	db, err := gorm.Open(postgres.New(postgres.Config{
+		DSN: "host=localhost user=test dbname=test sslmode=disable",
+	}), &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	if err != nil {
+		t.Fatalf("open dry-run database: %v", err)
+	}
+	repo := &CampaignSelectedTagRepositoryImpl{db: db}
+
+	var total int64
+	unfiltered := applyCampaignSelectionFilter(repo.baseAvailableQuery(t.Context(), 42, "", nil), 77, 42, false).
+		Count(&total).Statement
+	if unfiltered.Error != nil {
+		t.Fatalf("build unfiltered count query: %v", unfiltered.Error)
+	}
+	if strings.Contains(unfiltered.SQL.String(), "campaign_selected_tags") {
+		t.Fatalf("count query applied the selection filter without used_in_campaign:\n%s", unfiltered.SQL.String())
+	}
+	if want := []any{uint(42), uint(42), uint(42), uint(42)}; !reflect.DeepEqual(unfiltered.Vars, want) {
+		t.Fatalf("unfiltered count binds = %#v, want %#v", unfiltered.Vars, want)
+	}
+
+	filtered := applyCampaignSelectionFilter(repo.baseAvailableQuery(t.Context(), 42, "", nil), 77, 42, true).
+		Count(&total).Statement
+	if filtered.Error != nil {
+		t.Fatalf("build filtered count query: %v", filtered.Error)
+	}
+	sql := filtered.SQL.String()
+	for _, fragment := range []string{
+		"FROM campaign_selected_tags AS campaign_selection",
+		"campaign_selection.campaign_id = $5",
+		"campaign_selection.bundle_id = $6",
+		"campaign_selection.tag_id = available_tags.tag_id",
+	} {
+		if !strings.Contains(sql, fragment) {
+			t.Fatalf("filtered count query does not contain %q:\n%s", fragment, sql)
+		}
+	}
+	if want := []any{uint(42), uint(42), uint(42), uint(42), uint(77), uint(42)}; !reflect.DeepEqual(filtered.Vars, want) {
+		t.Fatalf("filtered count binds = %#v, want %#v", filtered.Vars, want)
 	}
 }

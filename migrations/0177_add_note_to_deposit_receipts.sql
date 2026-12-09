@@ -1,4 +1,4 @@
--- Migration: 0175_add_note_to_deposit_receipts.sql
+-- Migration: 0177_add_note_to_deposit_receipts.sql
 -- Description: Add optional customer notes to deposit receipts.
 
 BEGIN;

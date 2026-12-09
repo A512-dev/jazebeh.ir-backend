@@ -1,4 +1,4 @@
--- Migration: 0175_add_note_to_deposit_receipts_down.sql
+-- Migration: 0177_add_note_to_deposit_receipts_down.sql
 -- Description: Remove customer notes from deposit receipts.(rollback migration)
 
 BEGIN;

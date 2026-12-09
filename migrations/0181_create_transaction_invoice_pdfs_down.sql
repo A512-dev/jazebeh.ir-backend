@@ -1,4 +1,4 @@
--- Migration: 0179_create_transaction_invoice_pdfs_down.sql
+-- Migration: 0181_create_transaction_invoice_pdfs_down.sql
 -- Description: Remove transaction invoice PDF metadata.
 
 BEGIN;

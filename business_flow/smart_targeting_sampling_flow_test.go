@@ -36,9 +36,12 @@ func TestSmartTargetingLineColorsAreIndependentOfProvider(t *testing.T) {
 }
 
 type samplingSelectedTagRepositoryStub struct {
-	selected    []*models.CampaignSelectedTag
-	validateErr error
-	capacity    *int64
+	selected           []*models.CampaignSelectedTag
+	validateErr        error
+	capacity           *int64
+	bundleID           uint
+	campaignID         uint
+	usedInCampaignOnly bool
 }
 
 type samplingCostCampaignRepo struct {
@@ -129,16 +132,20 @@ func (s *smartTargetingLineNumberRepositoryStub) ByValue(_ context.Context, valu
 
 func (s *samplingSelectedTagRepositoryStub) ListAvailable(
 	_ context.Context,
-	_ uint,
-	_ uint,
+	bundleID uint,
+	campaignID uint,
 	_ string,
 	capacity *int64,
+	usedInCampaignOnly bool,
 	_ string,
 	_ string,
 	_ int,
 	_ int,
 ) ([]*models.SmartTargetingTagRow, int64, error) {
 	s.capacity = capacity
+	s.bundleID = bundleID
+	s.campaignID = campaignID
+	s.usedInCampaignOnly = usedInCampaignOnly
 	return nil, 0, nil
 }
 

@@ -1,4 +1,4 @@
--- Migration: 0179_create_transaction_invoice_pdfs.sql
+-- Migration: 0181_create_transaction_invoice_pdfs.sql
 -- Description: Track privately stored rendered transaction invoice PDFs.
 
 BEGIN;

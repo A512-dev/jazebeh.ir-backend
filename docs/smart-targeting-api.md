@@ -8,7 +8,7 @@ Bundle ownership. Routes use the `/api/v1` prefix and return the common
 
 | Method and path | Purpose |
 |---|---|
-| `GET /bundles/{id}/smart-targeting/tags` | Browse a Bundle’s selectable tags before a campaign exists. |
+| `GET /bundles/{id}/smart-targeting/tags` | Browse a Bundle’s selectable tags before a campaign exists, optionally with campaign selection state. |
 | `GET /campaigns/{uuid}/smart-targeting/tags` | Browse tags plus the campaign’s complete selection state. |
 | `GET /campaigns/{uuid}/smart-targeting/selection` | Read the ordered persisted selection. |
 | `PUT /campaigns/{uuid}/smart-targeting/selection` | Atomically replace the complete ordered selection. |
@@ -38,6 +38,24 @@ Both tag-list endpoints accept:
 - `page_size`: 1–100, default 20; `limit` is a compatibility alias and is
   ignored when `page_size` is supplied.
 
+The Bundle-scoped list additionally accepts:
+
+- `selected_campaign_uuid`: optional UUID of a campaign that belongs to the
+  authenticated customer and to the same Bundle. Supplying it adds that
+  campaign’s saved selection and scheduler attribution to the response but does
+  not filter the table by itself;
+- `used_in_campaign`: optional `true`/`false` filter; `true` returns only tags
+  saved in the `selected_campaign_uuid` selection. Omitted or `false` lists
+  every available tag. Only `true` and `false` are accepted
+  (case-insensitive); other values fail with `INVALID_USED_IN_CAMPAIGN`.
+
+Filtering requires campaign context: `used_in_campaign=true` without a campaign
+UUID fails with `MISSING_SELECTED_CAMPAIGN_UUID`, and a campaign belonging to
+another Bundle fails with `CAMPAIGN_BUNDLE_MISMATCH`; both are HTTP 400.
+Unknown or non-owned campaigns keep the existing campaign lookup behavior.
+`used_in_campaign` and `capacity` are applied before pagination, so
+`pagination.total` counts the filtered rows.
+
 `bundle_persona_fit_score` requires a completed Bundle evaluation.
 `test_phase_avg_ctr` reads the last materialized Bundle/tag Test result and is
 null until at least one attributed delivery exists. Sorting by that field uses
@@ -63,13 +81,29 @@ The campaign-scoped list returns `selected_tag_ids` for the entire selection,
 not just the current page, plus `selected_tag_count` and
 `selected_raw_capacity`. The ID array retains the customer’s selection order
 independently of the table’s current search, sort, and pagination. The Bundle
-endpoint has no campaign selection and returns an empty selection summary.
+endpoint returns the same three fields whenever `selected_campaign_uuid` is
+supplied; without campaign context it returns an empty selection summary.
 
 Each tag row also exposes materialized aggregate fields:
 
 - `total_test_selected_count`, `total_test_sent_count`,
   `total_test_delivered_count`, and `total_test_click_count`;
 - `test_phase_avg_ctr`, calculated as total clicks divided by total deliveries.
+
+Rows also report selection and attribution state:
+
+- `used_in_bundle` is true only when the scheduler materialized an audience
+  attribution for that Bundle/tag in a running, interrupted, executed, or
+  expired campaign; Test and Execution phases both count. Saved selection alone
+  does not set it;
+- `selected` and `used_in_campaign` are true when the tag is saved in the
+  campaign supplying the current list context, and are false when that context
+  is absent. The pair is intentionally redundant so both names stay meaningful
+  for clients and for the `used_in_campaign` filter;
+- `attributed_audience_count` counts persisted scheduler attributions for the
+  context campaign, Bundle, and tag across Test and Execution records, so it is
+  zero for a selected tag the scheduler has not reached yet and zero without
+  campaign context. It is not limited to a phase or campaign status.
 
 The campaign-scoped endpoint additionally exposes `selected_count`,
 `sent_count`, `delivered_count`, `click_count`, and `test_campaign_ctr`. These
@@ -302,8 +336,11 @@ Bundle's Test Campaigns. Overall CTR is scoped to the same Bundle across both
 eligible phases; both divide clicking audiences by delivered audiences and
 remain null when the delivery denominator is zero.
 
-The Execution tag table's default order is materialized Test CTR descending,
-then Bundle persona-fit score descending for tags without Test CTR, then tag ID
-as the stable database-order fallback. Selecting tags snapshots the current
-display title, capacity, persona-fit score, Test CTR, and overall CTR for
-historical reports.
+The campaign-scoped tag table for an Execution campaign defaults to materialized
+Test CTR descending, then Bundle persona-fit score descending for tags without
+Test CTR, then tag ID as the stable database-order fallback. The Bundle-scoped
+list keeps its own default order (tag ID ascending for an unevaluated Bundle,
+persona-fit score descending otherwise) even when the supplied campaign is in
+the Execution phase, so browser state stays stable across campaigns. Selecting
+tags snapshots the current display title, capacity, persona-fit score, Test CTR,
+and overall CTR for historical reports.

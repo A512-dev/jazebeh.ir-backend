@@ -1,52 +1,29 @@
-# 02 — Deposit receipt notes
+# 02 Deposit receipt notes
 
-## Contract
+Commit 1: `Add notes to deposit receipts`.
 
-Deposit receipt submission accepts an optional `note` string. Missing and empty notes mean an empty string; whitespace, line breaks, and Unicode are preserved. The existing validator accepts at most 2,000 Unicode code points and rejects longer values with HTTP 400 `VALIDATION_ERROR`. Invalid JSON types return `INVALID_REQUEST`. Customer and admin receipt list items always include `note`, even when empty. Upload and status acknowledgments remain unchanged.
+## Behavior
 
-Notes are set on creation and must survive file replacement, file deletion, and admin review. Note editing, filtering, transaction metadata, and proforma changes are outside this work.
+Customers can submit an optional `note` with a deposit receipt. Missing and empty values become an empty string; Unicode, whitespace, and line breaks are preserved. Notes accept at most 2,000 Unicode code points. Longer values return HTTP 400 `VALIDATION_ERROR`; invalid JSON types return `INVALID_REQUEST`.
 
-Example submission (the `note` field is optional):
+Customer and admin receipt lists always include the saved note, including empty notes. The note is set during creation and retained by existing file replacement/deletion and review operations. This feature does not add note editing or filtering.
 
-```json
-{
-  "amount": 1000,
-  "file_name": "receipt.pdf",
-  "content_type": "application/pdf",
-  "file_size": 1,
-  "file_base64": "YQ==",
-  "note": "پرداخت\nبابت سفارش"
-}
-```
+## Changes in this commit
 
-## Batch 1
+- Add the note to `app/dto/payment_dto.go` and `models/deposit_receipt.go`.
+- Copy notes into persisted receipts in `business_flow/payment_flow.go` and into customer/admin list responses in both payment flows.
+- Update endpoint annotations and `docs/docs.go`, `docs/swagger.json`, and `docs/swagger.yaml`.
+- Include `app/handlers/tests/payment_receipt_note_test.go` and `business_flow/tests/payment_receipt_note_test.go`, with only constructor adaptations needed at this point.
+- Register migration `0177_add_note_to_deposit_receipts.sql` and its down file in the aggregate manifests.
 
-Added request and response DTO fields and the receipt model field. Handler tests use flow stubs to verify binding, validation, customer identity, and response serialization. Existing routes invoke the handlers directly; the submit handler binds JSON and validates the DTO before invoking the flow.
+Migration 0177 adds non-null text with an empty-string default for existing rows and omitted inserts. Apply it before the application. Rollback drops saved notes and requires restoring the preceding application first.
 
-At this checkpoint, flow mapping, the database migration, and persistence verification were pending.
+## Recorded verification
 
-Validation: `go test -race ./app/handlers -run 'Test.*DepositReceipt|TestPaymentAmountValidation'` passed; `git diff --check` passed.
+The original implementation notes record passing focused receipt handler/flow tests, `make ci-test-unit`, `make build`, and whitespace/manifest checks. Tests cover Unicode/empty notes, validation, list mapping, pagination/filter forwarding, and failures. Repository inspection showed that file/review operations preserve the loaded note; real receipt persistence and preservation through those updates were not established by the recorded focused tests.
 
-The receipt handler tests now live in `app/handlers/tests` and exercise the exported handlers from a separate package. After the move, `go test -race ./app/handlers/... -run 'Test.*DepositReceipt|TestPaymentAmountValidation'` passed for both handler packages.
+These are historical results. Consolidating this note did not rerun application tests; verify the regrouped commit before committing it.
 
-## Batch 2
+## Verification on the regrouped branch
 
-Submission copies the note into the receipt model, and both customer and admin list flows copy it into response items without normalization. Focused flow tests cover empty and Unicode notes, repository filters and pagination, and list failures. Inspection confirms the repository creates, loads, and updates full models; file replacement, deletion, and admin review update loaded receipts without changing the note. Real persistence and update preservation remain unverified.
-
-Validation passed: `go test -race ./business_flow -run 'Test.*DepositReceipt'` and `go test -race ./app/handlers/... -run 'Test.*DepositReceipt|TestPaymentAmountValidation'`. The latter includes the relocated handler tests.
-
-## Batch 3
-
-Migration `0175` adds `deposit_receipts.note` as non-null text with an empty default for existing rows and inserts that omit the column. The up and down manifests include their respective files exactly once. Apply the migration before deploying the updated application. Rollback requires restoring the old application before dropping the column and permanently discards stored notes.
-
-## Batch 4
-
-The flow and handler tests cover note mapping, validation, list serialization, filters, and failures without a database. They cannot verify submission persistence, note preservation through updates, database defaults, or migration behavior.
-
-`go test -race ./business_flow/... -run 'Test.*DepositReceipt'` and `go test -race ./app/handlers/... -run 'Test.*DepositReceipt|TestPaymentAmountValidation'` passed.
-
-## Batch 5
-
-Updated endpoint descriptions and regenerated Swagger with the project's pinned `swag` version. Reviewed and excluded unrelated generator changes. The request schema specifies an optional string note with `maxLength: 2000`; the receipt item schema specifies a string note. JSON and YAML schemas agree.
-
-Final checks passed: `go test -race ./app/handlers/... -run 'Test.*DepositReceipt|TestPaymentAmountValidation'`, `make ci-test-unit`, `make build`, and `git diff --check`. The handler command includes the tests in its `tests` subdirectory. Manifest verification confirmed all 177 up and 174 down files are referenced exactly once. PostgreSQL persistence and migration assertions were not run; Graphify refresh remains blocked because the Python installation lacks `ensurepip`.
+`go build ./...` and `go test ./app/handlers/... ./business_flow/... -run 'DepositReceipt|PaymentAmountValidation' -count=1` passed. The generated receipt-note API documentation is preserved from the original feature checkpoint.

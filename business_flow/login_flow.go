@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
-	"os"
 	"strings"
 	"time"
 
@@ -489,23 +488,6 @@ func (lf *LoginFlowImpl) createSession(ctx context.Context, customerID uint, met
 }
 
 func generateOTP() (string, error) {
-	// Local mock environments can use a stable OTP so demo signups and logins
-	// are usable without copying a generated code from the mock SMS outbox.
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("EXTERNAL_SERVICES_MODE")), "mock") {
-		code := strings.TrimSpace(os.Getenv("MOCK_OTP_CODE"))
-		if code == "" {
-			code = "123456"
-		}
-		if len(code) != 6 {
-			return "", fmt.Errorf("MOCK_OTP_CODE must contain exactly six digits")
-		}
-		for _, digit := range code {
-			if digit < '0' || digit > '9' {
-				return "", fmt.Errorf("MOCK_OTP_CODE must contain exactly six digits")
-			}
-		}
-		return code, nil
-	}
 	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
 	if err != nil {
 		return "", err

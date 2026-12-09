@@ -62,7 +62,17 @@ type SmartTargetingTagRow struct {
 	// at least one audience to this tag in an operational campaign for the
 	// same bundle. It deliberately does not treat an editable selection as use.
 	UsedInBundle bool `gorm:"column:used_in_bundle"`
-	Selected     bool `gorm:"column:selected"`
+	// Selected reports saved membership in the campaign supplied as the
+	// current list context. It is false when the read has no campaign context.
+	Selected bool `gorm:"column:selected"`
+	// UsedInCampaign derives from the same saved selection membership as
+	// Selected. Selection and scheduler attribution are separate facts: a tag
+	// can be selected here while AttributedAudienceCount remains zero.
+	UsedInCampaign bool `gorm:"column:used_in_campaign"`
+	// AttributedAudienceCount counts persisted scheduler attributions for the
+	// same campaign, bundle, and tag across Test and Execution records. It is
+	// zero without campaign context or when no attribution exists.
+	AttributedAudienceCount int64 `gorm:"column:attributed_audience_count"`
 }
 
 type CampaignSelectedTagSummary struct {

@@ -532,20 +532,20 @@
 \echo 'Running 0174_make_bundle_campaign_titles_unique.sql...'
 \i migrations/0174_make_bundle_campaign_titles_unique.sql
 
-\echo 'Running 0175_add_note_to_deposit_receipts.sql...'
-\i migrations/0175_add_note_to_deposit_receipts.sql
+\echo 'Running 0177_add_note_to_deposit_receipts.sql...'
+\i migrations/0177_add_note_to_deposit_receipts.sql
 
-\echo 'Running 0176_create_transaction_invoices.sql...'
-\i migrations/0176_create_transaction_invoices.sql
+\echo 'Running 0178_create_transaction_invoices.sql...'
+\i migrations/0178_create_transaction_invoices.sql
 
-\echo 'Running 0177_add_admin_detach_invoice_audit_action.sql...'
-\i migrations/0177_add_admin_detach_invoice_audit_action.sql
+\echo 'Running 0179_add_admin_detach_invoice_audit_action.sql...'
+\i migrations/0179_add_admin_detach_invoice_audit_action.sql
 
-\echo 'Running 0178_add_invoice_item_total.sql...'
-\i migrations/0178_add_invoice_item_total.sql
+\echo 'Running 0180_add_invoice_item_total.sql...'
+\i migrations/0180_add_invoice_item_total.sql
 
-\echo 'Running 0179_create_transaction_invoice_pdfs.sql...'
-\i migrations/0179_create_transaction_invoice_pdfs.sql
+\echo 'Running 0181_create_transaction_invoice_pdfs.sql...'
+\i migrations/0181_create_transaction_invoice_pdfs.sql
 
 \echo 'All migrations completed successfully!'
 \echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.' 

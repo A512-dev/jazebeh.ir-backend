@@ -97,6 +97,8 @@ var (
 	ErrSmartTargetingSortInvalid                  = errors.New("smart targeting sort field or direction is invalid")
 	ErrSmartTargetingScoreUnavailable             = errors.New("bundle persona fit score is unavailable")
 	ErrSmartTargetingSearchTooLong                = errors.New("smart targeting search must not exceed 200 characters")
+	ErrSelectedCampaignUUIDRequired               = errors.New("selected campaign UUID is required when used_in_campaign is true")
+	ErrCampaignBundleMismatch                     = errors.New("campaign does not belong to the requested bundle")
 	ErrSmartTargetingCountInvalid                 = errors.New("automatic selection count must be between 1 and 10000")
 	ErrSmartTargetingSampleSizeRequired           = errors.New("sample_size_per_tag is required for Smart Targeting Test campaigns")
 	ErrSmartTargetingSampleSizeInvalid            = errors.New("sample_size_per_tag must be a positive integer")

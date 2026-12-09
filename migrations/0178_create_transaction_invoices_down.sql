@@ -1,4 +1,4 @@
--- Migration: 0176_create_transaction_invoices_down.sql
+-- Migration: 0178_create_transaction_invoices_down.sql
 -- Description: Remove editable transaction invoices and ordered line items.
 
 BEGIN;
