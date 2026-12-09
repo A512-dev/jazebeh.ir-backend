@@ -156,6 +156,23 @@ Smart-tag evaluation is off by default. When enabling it:
 
 The scheduler poll interval, maximum parallel runs, tag batch size, validation strictness, model, reasoning effort, token limit, timeout, retry count, temperature, and optional proxy are configurable through `env.template`.
 
+## Campaign Review
+
+Campaign review scoring is not configured yet, so every finalized campaign still
+needs manual admin approval:
+
+- Leave `CAMPAIGN_REVIEW_AI_ENABLED=false` (the default). The AI stage then
+  reports `unconfigured` and makes no provider call.
+- If the stage is enabled, put the prompt text in the file named by
+  `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` and configure
+  `CAMPAIGN_REVIEW_OPENAI_MODEL` and the rest of `CAMPAIGN_REVIEW_OPENAI_*`
+  through `env.template`.
+- Set the environment variable named by `CAMPAIGN_REVIEW_OPENAI_API_KEY_ENV`
+  (defaults to `OPENAI_API_KEY`) with the credential itself.
+
+Enabling the AI stage still cannot approve a campaign: both review stages must
+pass before the platform approves automatically.
+
 ## Production Deployment Stack
 
 `docker-compose.beta.yml` currently defines PostgreSQL 15, Redis 8, the Go application, nginx, a PostgreSQL backup container, hardened pgAdmin behind a separate Nginx proxy, GlitchTip with its PostgreSQL/Redis dependencies, an nginx Sentry forwarder, certificate monitoring, Prometheus, Grafana, PostgreSQL exporter, node exporter, cAdvisor, and the frontend image. The public edge publishes ports `80` and `443`; the separate pgAdmin proxy publishes `14433` only on the explicit `PGADMIN_LISTEN_BIND_IP` host interface.

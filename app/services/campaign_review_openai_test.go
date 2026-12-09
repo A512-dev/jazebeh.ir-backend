@@ -26,19 +26,10 @@ func (c *recordingCampaignReviewClient) CallResponsesAPI(_ context.Context, payl
 // stubCampaignReviewPolicy is a policy double. A nil parse function returns an
 // empty result with parseErr.
 type stubCampaignReviewPolicy struct {
-	version  string
 	payload  map[string]any
 	buildErr error
 	parse    func(*SmartTagOpenAIResult) (models.CampaignReviewAIResult, error)
 	parseErr error
-}
-
-func (p stubCampaignReviewPolicy) PolicyVersion() *string {
-	if p.version == "" {
-		return nil
-	}
-	version := p.version
-	return &version
 }
 
 func (p stubCampaignReviewPolicy) BuildPayload(_ models.CampaignReviewInput) (map[string]any, error) {
@@ -78,9 +69,6 @@ func TestCampaignReviewOpenAIReviewerUnconfiguredPolicyMakesNoProviderCall(t *te
 	if result.Error != nil {
 		t.Fatalf("Error = %v, want nil", result.Error)
 	}
-	if result.PolicyVersion != nil {
-		t.Fatalf("PolicyVersion = %v, want nil", *result.PolicyVersion)
-	}
 }
 
 func TestCampaignReviewOpenAIReviewerWithoutPolicyReportsUnconfigured(t *testing.T) {
@@ -103,7 +91,6 @@ func TestCampaignReviewOpenAIReviewerForwardsPayloadAndParsesResponse(t *testing
 	providerID := "resp-123"
 	client := &recordingCampaignReviewClient{response: &SmartTagOpenAIResult{ModelName: "provider-model", ProviderResponseID: &providerID}}
 	policy := stubCampaignReviewPolicy{
-		version: "policy-v1",
 		payload: map[string]any{"marker": "campaign-review", "input": "payload"},
 		parse: func(result *SmartTagOpenAIResult) (models.CampaignReviewAIResult, error) {
 			if result == nil || result.ProviderResponseID != &providerID {
@@ -129,9 +116,6 @@ func TestCampaignReviewOpenAIReviewerForwardsPayloadAndParsesResponse(t *testing
 	}
 	if result.Classification != models.CampaignReviewClassificationNotSuspicious {
 		t.Fatalf("Classification = %q, want %q", result.Classification, models.CampaignReviewClassificationNotSuspicious)
-	}
-	if result.PolicyVersion == nil || *result.PolicyVersion != "policy-v1" {
-		t.Fatalf("PolicyVersion = %v, want policy-v1", result.PolicyVersion)
 	}
 	if result.ModelName != "provider-model" {
 		t.Fatalf("ModelName = %q, want provider-model", result.ModelName)
@@ -271,9 +255,6 @@ func TestCampaignReviewOpenAIReviewerRejectsInvalidDecision(t *testing.T) {
 func TestUnconfiguredCampaignReviewPolicyAdapterNeverBuildsPayload(t *testing.T) {
 	policy := NewUnconfiguredCampaignReviewPolicyAdapter()
 
-	if policy.PolicyVersion() != nil {
-		t.Fatalf("PolicyVersion() = %v, want nil", *policy.PolicyVersion())
-	}
 	payload, err := policy.BuildPayload(models.CampaignReviewInput{})
 	if !errors.Is(err, ErrCampaignReviewPolicyUnconfigured) {
 		t.Fatalf("BuildPayload() error = %v, want %v", err, ErrCampaignReviewPolicyUnconfigured)

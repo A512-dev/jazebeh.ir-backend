@@ -278,13 +278,11 @@ func TestNewCampaignReviewFreezesInput(t *testing.T) {
 func TestCampaignReviewRecordAlgorithmicResult(t *testing.T) {
 	review := &CampaignReview{}
 	at := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
-	policyVersion := "rules-v1"
 
 	result := CampaignReviewAlgorithmicResult{
 		Decision:            ReviewSuspicious,
 		SuspiciousnessScore: nil,
 		Explanation:         "matched keyword rule",
-		PolicyVersion:       &policyVersion,
 		RuleContributions: []CampaignReviewRuleContribution{
 			{RuleCode: "keyword-match", Decision: ReviewSuspicious},
 		},
@@ -300,9 +298,6 @@ func TestCampaignReviewRecordAlgorithmicResult(t *testing.T) {
 	}
 	if review.AlgorithmicExplanation == nil || *review.AlgorithmicExplanation != result.Explanation {
 		t.Fatalf("AlgorithmicExplanation = %v, want %q", review.AlgorithmicExplanation, result.Explanation)
-	}
-	if review.AlgorithmicPolicyVersion == nil || *review.AlgorithmicPolicyVersion != policyVersion {
-		t.Fatalf("AlgorithmicPolicyVersion = %v, want %q", review.AlgorithmicPolicyVersion, policyVersion)
 	}
 	if len(review.AlgorithmicRuleContributions) == 0 {
 		t.Fatal("rule contributions were not persisted")
@@ -339,7 +334,6 @@ func TestCampaignReviewRecordAlgorithmicResult(t *testing.T) {
 func TestCampaignReviewRecordAIResult(t *testing.T) {
 	review := &CampaignReview{}
 	at := time.Date(2026, 4, 5, 6, 7, 8, 0, time.UTC)
-	policyVersion := "ai-policy-v1"
 	responseID := "resp_123"
 	score := 0.82
 
@@ -347,7 +341,6 @@ func TestCampaignReviewRecordAIResult(t *testing.T) {
 		Decision:            ReviewPass,
 		SuspiciousnessScore: &score,
 		Explanation:         "content looks legitimate",
-		PolicyVersion:       &policyVersion,
 		ModelName:           "gpt-4o-mini",
 		ProviderResponseID:  &responseID,
 	}

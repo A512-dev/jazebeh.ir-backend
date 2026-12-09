@@ -39,9 +39,6 @@ type CampaignReviewAIReviewer interface {
 // here, so the campaign review can reuse the existing OpenAI client without
 // borrowing bundle tag evaluation prompts or response shapes.
 type CampaignReviewPolicyAdapter interface {
-	// PolicyVersion identifies the policy that produced a decision. It stays
-	// optional until real policies exist.
-	PolicyVersion() *string
 	// BuildPayload returns the provider payload for one campaign review.
 	BuildPayload(input models.CampaignReviewInput) (map[string]any, error)
 	// ParseResponse turns a provider response into a typed AI result.
@@ -57,9 +54,6 @@ type UnconfiguredCampaignReviewPolicyAdapter struct{}
 func NewUnconfiguredCampaignReviewPolicyAdapter() CampaignReviewPolicyAdapter {
 	return UnconfiguredCampaignReviewPolicyAdapter{}
 }
-
-// PolicyVersion reports no version because no policy is deployed.
-func (UnconfiguredCampaignReviewPolicyAdapter) PolicyVersion() *string { return nil }
 
 // BuildPayload always reports the policy as unconfigured.
 func (UnconfiguredCampaignReviewPolicyAdapter) BuildPayload(_ models.CampaignReviewInput) (map[string]any, error) {
@@ -100,12 +94,12 @@ func NewCampaignReviewOpenAIReviewer(client SmartTagOpenAIClient, policy Campaig
 // record it separately from a suspicious decision.
 func (r *CampaignReviewOpenAIReviewer) Review(ctx context.Context, input models.CampaignReviewInput) (models.CampaignReviewAIResult, error) {
 	if r == nil || r.policy == nil {
-		return campaignReviewUnconfiguredAIResult(nil), nil
+		return campaignReviewUnconfiguredAIResult(), nil
 	}
 
 	payload, err := r.policy.BuildPayload(input)
 	if errors.Is(err, ErrCampaignReviewPolicyUnconfigured) {
-		return campaignReviewUnconfiguredAIResult(r.policy.PolicyVersion()), nil
+		return campaignReviewUnconfiguredAIResult(), nil
 	}
 	if err != nil {
 		return campaignReviewFailedAIResult(campaignReviewInvalidDecisionCode, err), err
@@ -135,9 +129,6 @@ func (r *CampaignReviewOpenAIReviewer) Review(ctx context.Context, input models.
 	if result.Classification == "" {
 		result.Classification = result.Decision.Classification()
 	}
-	if result.PolicyVersion == nil {
-		result.PolicyVersion = r.policy.PolicyVersion()
-	}
 	if response != nil {
 		if result.ModelName == "" {
 			result.ModelName = response.ModelName
@@ -149,12 +140,11 @@ func (r *CampaignReviewOpenAIReviewer) Review(ctx context.Context, input models.
 	return result, nil
 }
 
-func campaignReviewUnconfiguredAIResult(policyVersion *string) models.CampaignReviewAIResult {
+func campaignReviewUnconfiguredAIResult() models.CampaignReviewAIResult {
 	return models.CampaignReviewAIResult{
 		Decision:       models.ReviewUnconfigured,
 		Classification: models.ReviewUnconfigured.Classification(),
 		Explanation:    campaignReviewUnconfiguredExplanation,
-		PolicyVersion:  policyVersion,
 	}
 }
 

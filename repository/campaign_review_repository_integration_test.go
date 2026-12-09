@@ -138,11 +138,9 @@ func TestCampaignReviewRepositoryIntegration(t *testing.T) {
 
 		second := first.Add(time.Hour)
 		score := 0.5
-		policyVersion := "rules-v1"
 		passed := models.CampaignReviewAlgorithmicResult{
 			Decision:            models.ReviewPass,
 			SuspiciousnessScore: &score,
-			PolicyVersion:       &policyVersion,
 			Explanation:         "no rule matched",
 		}
 		if err := review.RecordAlgorithmicResult(passed, second); err != nil {

@@ -600,6 +600,51 @@ func TestValidateProductionConfigRejectsNonpositiveSmartTagDailyLimit(t *testing
 	}
 }
 
+func TestValidateProductionConfigRejectsIncompleteCampaignReviewAI(t *testing.T) {
+	cfg := &ProductionConfig{CampaignReview: CampaignReviewConfig{AI: CampaignReviewAIConfig{Enabled: true}}}
+
+	err := ValidateProductionConfig(cfg)
+	if err == nil {
+		t.Fatal("validation error = nil, want campaign review validation failures")
+	}
+	for _, want := range []string{
+		"CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT",
+		"CAMPAIGN_REVIEW_OPENAI_MODEL",
+		"CAMPAIGN_REVIEW_OPENAI_TIMEOUT",
+		"CAMPAIGN_REVIEW_OPENAI_MAX_OUTPUT_TOKENS",
+		"CAMPAIGN_REVIEW_AI_MAX_EXPLANATION_CHARS",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("validation error %q does not include %q", err, want)
+		}
+	}
+}
+
+func TestValidateProductionConfigAcceptsConfiguredCampaignReviewAI(t *testing.T) {
+	cfg := &ProductionConfig{CampaignReview: CampaignReviewConfig{AI: CampaignReviewAIConfig{
+		Enabled:             true,
+		SystemPrompt:        "Review this campaign.",
+		MaxExplanationChars: 500,
+		OpenAI: SmartTagOpenAIConfig{
+			Model:           "review-model",
+			Timeout:         time.Minute,
+			MaxOutputTokens: 500,
+		},
+	}}}
+
+	err := ValidateProductionConfig(cfg)
+	if err != nil && strings.Contains(err.Error(), "CAMPAIGN_REVIEW") {
+		t.Fatalf("validation error = %v, want no campaign review failures", err)
+	}
+}
+
+func TestValidateProductionConfigSkipsDisabledCampaignReviewAI(t *testing.T) {
+	err := ValidateProductionConfig(&ProductionConfig{})
+	if err != nil && strings.Contains(err.Error(), "CAMPAIGN_REVIEW") {
+		t.Fatalf("validation error = %v, want the disabled stage to skip validation", err)
+	}
+}
+
 func TestValidateProductionConfigRejectsInvalidCandooStatusCodeMap(t *testing.T) {
 	cfg := &ProductionConfig{CandooSMS: CandooSMSConfig{
 		Enabled:              true,

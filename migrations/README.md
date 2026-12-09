@@ -376,8 +376,8 @@ rolling this migration back.
 
 Stores exactly one review per campaign (`uk_campaign_reviews_campaign_id`), so
 repeated finalization attempts cannot start a second evaluation. The row keeps
-only the latest outcome of each stage with its score, explanation, policy
-version, and sanitized error, plus a frozen `input_snapshot`/`input_hash` pair
+only the latest outcome of each stage with its score, explanation, and sanitized
+error, plus a frozen `input_snapshot`/`input_hash` pair
 that a later automatic approval must re-verify. It deliberately stores no
 attempt history, no model prompt, and no raw provider body. Progress is
 constrained to `processing`, `manual_review`, `approved`, and `superseded`, and

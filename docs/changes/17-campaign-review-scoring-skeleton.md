@@ -7,10 +7,12 @@ skeleton deliberately ships **unconfigured** placeholders, so every real
 campaign still routes to manual admin review while the rules, prompt, and
 response contract are decided later.
 
-This note tracks the milestone-by-milestone work. Milestones 1 and 2 are
+This note tracks the milestone-by-milestone work. Milestones 1, 2, and 3 are
 complete so far.
 
 ## Milestone 1 — Types and placeholder scoring services (complete)
+
+Commit: `72ec8942` (Add campaign review scoring skeleton types and placeholders).
 
 ### Types (`models/campaign_review.go`)
 
@@ -35,9 +37,9 @@ complete so far.
 - `CampaignReviewRuleContribution` carries a rule code, optional rule version,
   decision, nullable score delta, and explanation.
 - `CampaignReviewAlgorithmicResult` and `CampaignReviewAIResult` carry a typed
-  decision, classification, **nullable** suspiciousness score, explanation,
-  optional policy version, and (AI only) model name and provider response ID.
-  A nil score stays distinguishable from a zero score.
+  decision, classification, **nullable** suspiciousness score, explanation, and
+  (AI only) model name and provider response ID. A nil score stays
+  distinguishable from a zero score.
 
 ### Algorithmic placeholder (`app/services/campaign_rating_engine.go`)
 
@@ -53,8 +55,7 @@ complete so far.
 - `CampaignReviewAIReviewer` is the narrow one-method interface
   (`Review(ctx, input) (result, error)`).
 - `CampaignReviewPolicyAdapter` isolates prompt building, payload construction,
-  and response parsing from transport (`PolicyVersion`, `BuildPayload`,
-  `ParseResponse`).
+  and response parsing from transport (`BuildPayload`, `ParseResponse`).
 - `UnconfiguredCampaignReviewPolicyAdapter` refuses to build a payload and
   returns `ErrCampaignReviewPolicyUnconfigured`, so **no provider call can
   happen** while the prompt and response contract are undecided.
@@ -112,6 +113,8 @@ suspicious, or error.
 
 ## Milestone 2 — one persisted review per campaign (complete)
 
+Commit: `ed0fa8fe` (Persist one campaign review row per campaign).
+
 ### Schema (`migrations/0182_create_campaign_reviews.sql`)
 
 - One row per campaign: `uk_campaign_reviews_campaign_id` is the only
@@ -125,10 +128,10 @@ suspicious, or error.
 - `input_snapshot` (`jsonb`) plus `input_hash` (`char(64)`) freeze the reviewed
   facts; a later automatic approval must recompute the hash first, which is why
   the snapshot is `NOT NULL` from the first insert.
-- Every stage keeps decision, nullable score, explanation, sanitized error code
-  and message, policy version, and evaluated-at. The AI stage additionally keeps
-  the model name and provider response ID. No prompt, raw provider body, or
-  request payload is stored.
+- Every stage keeps decision, nullable score, explanation, and sanitized error
+  code and message, plus evaluated-at. The AI stage additionally keeps the model
+  name and provider response ID. No prompt, raw provider body, or request payload
+  is stored.
 - `idx_campaign_reviews_progress_updated_at` serves admin lists filtered by
   lifecycle state and ordered by recency.
 - `0182_create_campaign_reviews_down.sql` drops the table; reviews are derived
@@ -197,6 +200,97 @@ status, budget, cost, or `updated_at`.
 - The `campaigns` columns referenced by the integration test are a minimal
   stand-in, not the real table shape.
 
-**Next milestone:** Milestone 3 — wire the existing OpenAI transport
-(`SmartTagOpenAIClient`) so the AI review stage can run against a configured
-policy adapter, still without approving anything.
+**Next milestone:** Milestone 2 — persist one review per campaign.
+
+## Milestone 3 — configured AI policy over the shared transport (complete)
+
+### Configuration (`config/production.go`)
+
+- `ProductionConfig.CampaignReview` nests `AI CampaignReviewAIConfig`, so the
+  algorithmic rules in a later milestone get a sibling field instead of a second
+  top-level block.
+- `CampaignReviewAIConfig.Enabled` defaults to `false`. The deployed value stays
+  false, so the AI stage is still the unconfigured placeholder and every real
+  campaign continues to manual admin review.
+- The transport reuses `SmartTagOpenAIConfig` and the existing
+  `ExternalFactory.OpenAI` constructor: one Responses API client, one proxy and
+  timeout handling, and one mock switch. Only the env names differ
+  (`CAMPAIGN_REVIEW_OPENAI_*`).
+- `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` follows the smart-tag convention: the value
+  is a file path read verbatim at startup, and it is only required when the
+  stage is enabled outside mock mode.
+- `ValidateProductionConfig` rejects an enabled stage without a prompt, model, or
+  positive timeout, token limit, and explanation cap. Mock mode also flips
+  `CampaignReview.AI.OpenAI.Mock`, matching the smart-tag switch.
+- `env.template` and `docker-compose.beta.yml` list every new variable, which the
+  existing configuration-completeness tests enforce.
+
+### Policy (`app/services/campaign_review_policy.go`)
+
+- `ConfiguredCampaignReviewPolicy` implements `CampaignReviewPolicyAdapter`.
+  `BuildPayload` serializes the frozen `CampaignReviewInput`, appends its hash,
+  and sends it with the configured system prompt, `max_output_tokens`, and the
+  optional `temperature`/`reasoning.effort` settings. The hash travels with the
+  request so the model reasons over the exact facts that will be persisted.
+- `ParseResponse` accepts only `pass` and `suspicious`. `unconfigured` and any
+  unknown decision are rejected with `ErrCampaignReviewDecisionInvalid`, because
+  a model may not declare its own stage unconfigured. A missing score stays nil;
+  a score outside `[0,1]`, unreadable text, or a body without assistant text is
+  `ErrCampaignReviewResponseInvalid`. Explanations are trimmed and capped by
+  characters (`CAMPAIGN_REVIEW_AI_MAX_EXPLANATION_CHARS`, default 1000).
+- Response text extraction (`output_text` or `output[].content[].text`) and the
+  fenced-code cleanup are local copies: `business_flow` already imports
+  `services`, so the shared helper cannot move down without reversing the
+  dependency.
+- `NewConfiguredCampaignReviewPolicy` fails with
+  `ErrCampaignReviewPolicyIncomplete` before any request when the prompt or model
+  is missing.
+- `NewCampaignReviewAIReviewerFromConfig` is the only entry point a caller needs:
+  a disabled stage returns the placeholder reviewer with a nil client (no
+  provider call is possible), and an enabled stage builds the policy and the
+  shared client, failing at boot if the credential or base configuration is
+  unusable.
+
+### Checks performed
+
+- `go build ./...`
+- `go vet ./app/services/ ./config/`
+- `gofmt -l` on both new Go files (clean)
+- `go test ./app/services/ ./config/`
+- `go test ./app/services/ -run
+  'TestConfiguredCampaignReviewPolicy|TestNewCampaignReviewAIReviewerFromConfig'
+  -v`
+
+The new tests prove: the payload carries the model, the system/user messages,
+the serialized input with its hash, and the optional sampling settings; the
+policy refuses an incomplete configuration; pass, suspicious, nested
+`output[]`, and fenced JSON bodies parse into typed decisions with the derived
+classification; unknown decisions, a model-declared `unconfigured`, out-of-range
+scores, and unreadable bodies are rejected without a decision; the explanation
+cap is applied by characters; a disabled stage returns unconfigured with no
+provider call; an enabled stage with the mock transport actually calls the
+client and records the parse failure as a stage error instead of a decision; and
+an enabled stage without a credential fails to wire. The configuration tests
+also assert that the development template keeps the stage disabled and switches
+its client to mock mode when external services are mocked.
+
+### Remaining work
+
+- `NewCampaignReviewAIReviewerFromConfig` is not called from `main.go` yet: no
+  finalization path consumes a reviewer, and an unused wired value would be dead
+  code. Wiring arrives with the orchestrator in the next milestone, together
+  with `CampaignReviewRepository` registration.
+- The mock OpenAI client still simulates bundle tag scoring only, so enabling
+  the stage in mock mode records a parse failure rather than a decision. The
+  orchestrator milestone will use a reviewer double for tests rather than
+  teaching the shared mock a second response shape.
+- No prompt file is shipped: enabling the stage requires a deliberate prompt from
+  the deployment.
+- Campaign reviews track no policy version. The prompts and the response contract
+  are configuration, not a stored schema dimension, so both result types and the
+  `campaign_reviews` table were trimmed before the feature shipped.
+
+**Next milestone:** Milestone 4 — the review orchestrator, which creates the
+review row, runs the stages in order, records results through the repository,
+and decides whether the campaign may be approved automatically.
+

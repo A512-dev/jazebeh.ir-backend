@@ -75,6 +75,8 @@ Smart-tag evaluation system prompts are not environment variables. Put their mul
 
 The files are read verbatim at startup. Both must exist when `SMART_TAG_EVALUATION_ENABLED=true`.
 
+Campaign review AI works the same way: it ships disabled (`CAMPAIGN_REVIEW_AI_ENABLED=false`), and when enabled it reads the prompt text from a file named `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` at the repository root. See `docs/PRODUCTION_CONFIGURATION.md` for the related settings.
+
 Common local values:
 
 ```bash
