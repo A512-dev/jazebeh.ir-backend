@@ -162,7 +162,7 @@ func (h *MultimediaAdminHandler) Download(c fiber.Ctx) error {
 	if contentType != "" {
 		c.Set("Content-Type", contentType)
 	}
-	c.Set("Content-Disposition", "attachment; filename="+filename)
+	c.Set("Content-Disposition", attachmentContentDisposition(filename))
 	return c.Send(data)
 }
 
