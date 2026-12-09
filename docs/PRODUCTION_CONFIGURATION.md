@@ -175,6 +175,12 @@ Only `pass` and `suspicious` are accepted from the provider. A missing,
 unparseable, or out-of-range answer is recorded as a stage error and never as an
 accusation, so an enabled stage cannot approve a campaign on its own.
 
+The pipeline runs for every campaign finalized through the customer update
+endpoint: one review row is written after the budget transaction commits, and a
+review failure is logged instead of failing finalization. With the stage
+disabled the row stays in manual review, so the approval queue behaves exactly as
+it did before the pipeline existed.
+
 ## Runtime caveats
 
 - TLS terminates at nginx in the production stack; `TLS_ENABLED=false` is appropriate

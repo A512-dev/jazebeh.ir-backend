@@ -7,12 +7,16 @@ skeleton deliberately ships **unconfigured** placeholders, so every real
 campaign still routes to manual admin review while the rules, prompt, and
 response contract are decided later.
 
-This note tracks the milestone-by-milestone work. Milestones 1, 2, and 3 are
-complete so far.
+This note tracks the milestone-by-milestone work. Milestones 1 through 5 are
+complete so far. Commit subjects carry the milestone number, and each section
+below starts with the short SHA of the commit that shipped it. The Milestone 5
+section ships with the commit that updates this note, so it is identified by its
+subject instead of its own SHA.
 
 ## Milestone 1 — Types and placeholder scoring services (complete)
 
-Commit: `72ec8942` (Add campaign review scoring skeleton types and placeholders).
+Commit: `1abef06b` (Milestone 1: Add campaign review scoring skeleton types and
+placeholders).
 
 ### Types (`models/campaign_review.go`)
 
@@ -113,7 +117,7 @@ suspicious, or error.
 
 ## Milestone 2 — one persisted review per campaign (complete)
 
-Commit: `ed0fa8fe` (Persist one campaign review row per campaign).
+Commit: `83118402` (Milestone 2: Persist one campaign review row per campaign).
 
 ### Schema (`migrations/0182_create_campaign_reviews.sql`)
 
@@ -204,6 +208,9 @@ status, budget, cost, or `updated_at`.
 
 ## Milestone 3 — configured AI policy over the shared transport (complete)
 
+Commit: `e5dbc363` (Milestone 3: Configure the campaign review AI policy behind a
+disabled flag).
+
 ### Configuration (`config/production.go`)
 
 - `ProductionConfig.CampaignReview` nests `AI CampaignReviewAIConfig`, so the
@@ -282,7 +289,7 @@ its client to mock mode when external services are mocked.
   with `CampaignReviewRepository` registration. (Milestone 4 left the contract
   where it already lived and only added a compile-time assertion that pins the
   implementation to it; the wiring itself is still open — see the remaining work
-  under Milestone 4.)
+  under Milestone 4. Milestone 5 closed both items.)
 - The mock OpenAI client still simulates bundle tag scoring only, so enabling
   the stage in mock mode records a parse failure rather than a decision. The
   orchestrator milestone will use a reviewer double for tests rather than
@@ -297,8 +304,10 @@ its client to mock mode when external services are mocked.
 review row, runs the stages in order, records results through the repository,
 and decides whether the campaign may be approved automatically.
 
-
 ## Milestone 4 — review orchestrator (complete)
+
+Commit: `aab9c1d1` (Milestone 4: Orchestrate campaign reviews behind a guarded
+approval gate).
 
 The pipeline that turns a finalized campaign into one persisted review now exists
 in `business_flow/campaign_review_flow.go`. It only records what the stages
@@ -390,30 +399,108 @@ type with a hash that matches the stored `input_hash`.
 
 ### Remaining work
 
-- Nothing constructs the flow yet. `main.go` will build
-  `repository.NewCampaignReviewRepository(db)`, wire
+- ~~Nothing constructs the flow yet.~~ Milestone 5 now builds
+  `repository.NewCampaignReviewRepository(db)`, wires
   `services.NewCampaignReviewAIReviewerFromConfig` into
-  `NewCampaignReviewFlow`, and hand the flow to the finalization path. That step
-  is deliberately left to the next milestone: wiring a value that no caller reads
-  would be dead code, and the finalization hook has to be audited together with
-  the approval transition.
-- The finalization path still leaves a campaign in `waiting-for-approval` without
-  a review row, and the admin approval screen does not show
-  `SummariesByCampaignIDs` yet.
+  `NewCampaignReviewFlow`, and hands the flow to the finalization path, which
+  also settles the error policy: a review error is logged and never blocks
+  finalization.
+- The admin approval screen still does not show
+  `SummariesByCampaignIDs`; the repository method exists but no caller reads it
+  yet.
 - An interrupted review is not resumed: a duplicate create returns the existing
   row as-is, whatever progress it recorded. A resume path has to decide whether
   the frozen snapshot still matches before it continues a stage.
 - Missing or inactive customers, an unreadable campaign, and repository failures
   are returned to the caller before or after the row exists; the finalization
-  path (next milestone) still has to decide whether such a review error should
-  block finalization or only be logged.
+  hook records them as a log line only.
 - Automatic approval needs a real `CampaignReviewApprover` (status transition plus
   wallet/audience bookkeeping) that re-checks the frozen inputs itself.
 - The mock OpenAI client still simulates bundle tag scoring only; the reviewer
   double in `business_flow/campaign_review_flow_test.go` stands in for it.
 - No prompt file is shipped and reviews still track no policy version.
 
-**Next milestone:** Milestone 5 — wire the repository, the reviewer, and the
-orchestrator into `main.go`, call the flow from the campaign finalization path,
-and surface the review summary to the administrator who decides the campaign.
+## Milestone 5 — finalization wiring (complete)
+
+Every finalized campaign is now handed to the review pipeline. The milestone adds
+a `CampaignReviewFlow` dependency to `CampaignFlowImpl` and dispatches it once,
+right after the finalization transaction commits.
+
+### Wiring (`main.go`)
+
+- `campaignReviewRepo := repository.NewCampaignReviewRepository(db)` joins the
+  other repositories.
+- `services.NewCampaignReviewAIReviewerFromConfig(cfg.CampaignReview.AI, services.ExternalFactory{Mock: cfg.MockExternal})`
+  builds the AI stage. A disabled stage returns the placeholder reviewer with a
+  nil client, so the shipped default still makes no provider call and reviews
+  nothing. An enabled stage that cannot be wired aborts boot with
+  `initialize campaign review AI reviewer: ...` instead of silently reviewing
+  nothing.
+- `businessflow.NewCampaignReviewFlow(campaignRepo, customerRepo, campaignReviewRepo, nil, reviewer)`
+  is handed to `(*CampaignFlowImpl).SetCampaignReviewFlow`. The `nil` algorithmic
+  engine is deliberate: no ruleset exists yet, so the constructor substitutes
+  `services.NewUnconfiguredCampaignRatingEngine()`. No `CampaignReviewApprover` is
+  wired either, so even an eligible review still ends in manual admin review.
+- The setter sits beside `SetMockExternalServices` and follows the same rule: it
+  must be called before the flow is used.
+
+### Trigger (`business_flow/campaign_flow_review.go`)
+
+- `dispatchFinalizedCampaignReview(campaign, cost.TotalCost)` is called at the end
+  of `UpdateCampaign`'s finalize path: after the budget transaction commits, the
+  campaign is persisted as `waiting-for-approval`, and the cost log is written.
+  `cost.TotalCost` is passed explicitly because campaigns persist the audience and
+  budget but not the finalized cost.
+- The review runs in a detached goroutine with a 2 minute deadline
+  (`campaignReviewFinalizationTimeout`), mirroring the admin-notification
+  dispatch. The deadline is deliberately longer than one AI provider call
+  (`CAMPAIGN_REVIEW_OPENAI_TIMEOUT`, default 60s) because the AI stage may only
+  start after the algorithmic stage passes, yet a stuck provider still cannot keep
+  the goroutine alive forever.
+- **Error policy: a review failure never fails finalization.** The campaign is
+  already persisted with its budget reserved and the customer has been told it is
+  waiting for approval, so the hook only logs
+  `campaign review failed for campaign <id>: <err>`. The administrator still
+  resolves the campaign manually; a campaign whose review failed looks exactly
+  like one that was never reviewed, because both have no review row.
+- Duplicate dispatch is safe: the unique `campaign_id` makes
+  `ReviewFinalizedCampaign` reuse the existing row instead of scoring the campaign
+  twice. A successful finalization dispatches exactly once, because the hook sits
+  after the single post-commit point of the finalize path.
+- With no wired flow (`SetCampaignReviewFlow` never called, as in the existing
+  `UpdateCampaign` unit tests) the hook is a no-op, so the previous behaviour is
+  preserved for any caller that builds `CampaignFlowImpl` directly.
+
+
+### Checks performed
+
+- `go build ./...`
+- `go vet ./business_flow/`
+- `gofmt -l business_flow/ main.go` (clean)
+- `go test ./business_flow/ -run 'TestDispatchFinalizedCampaignReview' -race -count=3 -v`
+- `make ci-test-unit` (race detection; `app/dto`, `app/middleware`,
+  `app/scheduler`, `business_flow`)
+
+The new tests prove: a dispatched review receives the finalized campaign, its
+`waiting-for-approval` status, and the exact reserved cost, with a bounded
+context that is not the request context; a stage failure is logged and never
+propagates to the finalization caller; and a flow without a wired pipeline
+(including a nil receiver) dispatches nothing and panics nothing. The finalize
+path itself stays covered by the existing `UpdateCampaign` tests, which keep
+running with `reviewFlow == nil`.
+
+### Remaining work
+
+- The hook has no retry or backfill. A campaign whose dispatch was lost (process
+  exit between the commit and the goroutine) keeps no review row, and a failed
+  review is only visible in the logs.
+- The admin approval screen still needs `SummariesByCampaignIDs`.
+- Automatic approval still needs a real `CampaignReviewApprover`.
+- An interrupted review still has no resume path.
+- The mock OpenAI client still simulates bundle tag scoring only, and no prompt
+  file ships with the repository.
+
+**Next milestone:** Milestone 6 — surface the review summary on the admin approval
+screen (`SummariesByCampaignIDs`) so an administrator sees the stage decisions
+before deciding the campaign, and add a resume path for an interrupted review.
 
