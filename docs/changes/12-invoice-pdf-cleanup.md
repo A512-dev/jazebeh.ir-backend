@@ -12,7 +12,7 @@ Skip held locks. File or metadata errors leave the row available for retry and d
 
 ## Recorded release verification
 
-The implementation notes record passing cleanup/service/repository/scheduler/business-flow/root checks. A focused cleanup test verified invalid paths retain metadata, held locks skip removal, and a later pass removes files and metadata. An isolated PostgreSQL 18 cluster verified migration 0179 up/down, uniqueness, promotion, cleanup, and admin invalidation/deletion.
+The implementation notes record passing cleanup/service/repository/scheduler/business-flow/root checks. A focused cleanup test verified invalid paths retain metadata, held locks skip removal, and a later pass removes files and metadata. An isolated PostgreSQL 18 cluster verified migration 0181 up/down, uniqueness, promotion, cleanup, and admin invalidation/deletion.
 
 The later release checkpoint recorded passing Swagger generation, focused invoice tests with race detection, `make ci-test-unit`, `make build`, and `git diff --check`, plus Graphify refresh. Tests needing local HTTP listeners passed after local socket access was available. Production-image setup, rendering, and download/restart verification is summarized in [note 07](07-invoice-pdf-environments.md), [note 08](08-persian-invoice-pdf-renderer.md), and [note 11](11-invoice-pdf-reuse-invalidation.md).
 

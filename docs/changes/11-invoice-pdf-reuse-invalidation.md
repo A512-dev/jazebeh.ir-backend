@@ -32,4 +32,4 @@ Startup browser validation was counted separately. These are single observations
 
 ## Verification on the regrouped branch
 
-`go build ./...` and focused saved-PDF/handler/service/template checks passed with the isolated PostgreSQL DSN. The run exposed a pre-existing fixture gap: the repository-backed lifecycle test lacked the PDF metadata table now used by invalidation. This commit fixes that test fixture by applying migration 0179 into its connection-local temporary schema. Production code remains identical to the reviewed branch; publication, reuse, queue bounds, and atomic admin retirement checks pass.
+`go build ./...` and focused saved-PDF/handler/service/template checks passed with the isolated PostgreSQL DSN. The run exposed a pre-existing fixture gap: the repository-backed lifecycle test lacked the PDF metadata table now used by invalidation. This commit fixes that test fixture by applying migration 0181 into its connection-local temporary schema. Production code remains identical to the reviewed branch; publication, reuse, queue bounds, and atomic admin retirement checks pass.

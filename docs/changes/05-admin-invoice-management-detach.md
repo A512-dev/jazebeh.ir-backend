@@ -22,7 +22,7 @@ Admin transaction lists expose active `transaction_invoice_id` or null, alongsid
 
 Detach identifies only the transaction; it needs no body or invoice UUID. Remove only `customer_invoice_uuid`, preserving its uploaded file, unrelated JSON metadata, and financial values. Empty associations succeed with `detached: false`; structured invoices conflict and malformed stored associations fail. The implementation locks and rechecks the transaction before changing metadata.
 
-Each attempt reaching the flow emits one best-effort audit outcome. `models/audit_log.go` adds the action constant; `business_flow/audit_logging.go` returns serialization/save errors. Detach logs audit persistence failures without changing the operation result. Migration 0177, supplied by the schema commit, must already be applied.
+Each attempt reaching the flow emits one best-effort audit outcome. `models/audit_log.go` adds the action constant; `business_flow/audit_logging.go` returns serialization/save errors. Detach logs audit persistence failures without changing the operation result. Migration 0179, supplied by the schema commit, must already be applied.
 
 Previously, `logAdminAction` discarded JSON serialization and audit repository save errors. It now returns serialization errors without attempting a save, and returns the repository's save error to its caller. The detach flow reports either error in the application log while retaining the detach operation's result. Other existing callers continue to ignore the returned error, and a nil audit repository still returns nil without saving. Audit logging therefore remains best effort; a successful detach does not guarantee a saved audit record.
 

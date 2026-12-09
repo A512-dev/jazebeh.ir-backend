@@ -4,8 +4,8 @@ This directory contains the ordered PostgreSQL schema history for Yamata no
 Orochi. The current schema head is:
 
 ```text
-0178_add_invoice_item_total.sql
-0179_create_transaction_invoice_pdfs.sql
+0180_add_invoice_item_total.sql
+0181_create_transaction_invoice_pdfs.sql
 ```
 
 There are 181 numbered up files and 178 numbered down files. Both aggregate
@@ -28,7 +28,7 @@ number—is the migration identity:
 - `0104_create_sent_rubika_messages`
 - `0104_create_splus_status_results`
 
-New changes should use the next unused ordinal (`0179` after the current head),
+New changes should use the next unused ordinal (`0182` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
@@ -136,7 +136,7 @@ same table.
 
 ## Recent rollout notes
 
-### `0175`: deposit receipt notes
+### `0177`: deposit receipt notes
 
 Adds a non-null text note with an empty-string default for existing receipts
 and future inserts that omit it. Apply this migration before deploying the
@@ -320,7 +320,7 @@ every production change.
 | `0167` | Lease-scoped report staging and terminal-job purge indexing |
 | `0168` | Per-customer campaign audience-report submission limit index |
 | `0174` | Unique campaign titles per Bundle |
-| `0175` | Customer notes on deposit receipts |
+| `0177` | Customer notes on deposit receipts |
 
 ## Current schema areas
 
@@ -359,11 +359,11 @@ At head, the schema supports:
    `ON_ERROR_STOP=1`, including realistic data volume and failure recovery.
 10. Run affected application tests and update schema/API/operations docs.
 
-### `0177`: detach invoice audit action
+### `0179`: detach invoice audit action
 
 Adds `admin_detach_invoice_from_transaction` to the audit action enum. Apply before deploying the corresponding backend. The down migration is a no-op.
 
-### `0179`: transaction invoice PDF metadata
+### `0181`: transaction invoice PDF metadata
 
 Tracks staged, ready, and cleanup-pending private PDF files by invoice row and
 printable revision. The partial unique index permits one live record per

@@ -18,21 +18,21 @@ Reproduce the inventory with `git diff --name-status b19986cb 4f07fa20` and the 
 
 | Area | Final behavior | Main dependencies |
 |---|---|---|
-| Receipt notes | Customers can submit an optional note of up to 2,000 characters; customer/admin lists return saved notes, including empty notes. | DTO, receipt model, payment flows/handlers, migration 0175, focused tests and API docs. |
-| Structured admin invoices | Admins can create, read, edit, and soft-delete an invoice associated with a transaction. Saved headers/items preserve null versus omitted values. Dates default to the current Jalali date in Tehran. | Invoice DTOs/models/repository, calculation and mapping helpers, admin handlers/routes/permissions, migration 0176. |
-| Invoice amounts | Item `total` is editable and defaults from quantity × unit price when available. `line_total` is calculated after discount, and subtotal sums line totals. Supplied subtotal/line-total fields do not override these calculations. Tax defaults to 10%; explicit tax/payable overrides follow request and dependency rules. | Calculation flow, DTO compatibility, tests, migration 0178. |
-| Invoice exclusivity and detach | Uploaded external invoices and active structured invoices exclude each other. Parent transaction locks serialize writes. Admins can detach an uploaded association without deleting the file; structured invoices use their own deletion flow. Detach is audited. | Shared payment/admin flow changes, transaction locks/repository, audit helper/model, migration 0177. |
+| Receipt notes | Customers can submit an optional note of up to 2,000 characters; customer/admin lists return saved notes, including empty notes. | DTO, receipt model, payment flows/handlers, migration 0177, focused tests and API docs. |
+| Structured admin invoices | Admins can create, read, edit, and soft-delete an invoice associated with a transaction. Saved headers/items preserve null versus omitted values. Dates default to the current Jalali date in Tehran. | Invoice DTOs/models/repository, calculation and mapping helpers, admin handlers/routes/permissions, migration 0178. |
+| Invoice amounts | Item `total` is editable and defaults from quantity × unit price when available. `line_total` is calculated after discount, and subtotal sums line totals. Supplied subtotal/line-total fields do not override these calculations. Tax defaults to 10%; explicit tax/payable overrides follow request and dependency rules. | Calculation flow, DTO compatibility, tests, migration 0180. |
+| Invoice exclusivity and detach | Uploaded external invoices and active structured invoices exclude each other. Parent transaction locks serialize writes. Admins can detach an uploaded association without deleting the file; structured invoices use their own deletion flow. Detach is audited. | Shared payment/admin flow changes, transaction locks/repository, audit helper/model, migration 0179. |
 | Proforma previews | Receipt-based and amount-based previews share construction and language validation, include unit/unit price/decimal-string quantity, and use updated Persian service wording. | Existing payment flow and invoice default constants. |
 | Customer access and discovery | History and admin lists expose the active structured invoice ID. Only the active transaction owner can download its invoice. Issuance requests reject either existing invoice type before cooldown processing. | Authorized snapshot flow, shared read locks, history joins/mapping, handler/router tests. |
 | PDF rendering | Customer success responses are Persian PDF attachments; admin invoice APIs keep JSON. Embedded assets, an RTL template, and Chromium render saved values. No-store applies before customer authentication; CORS exposes the download filename. | Templates/assets, chromedp dependencies, renderer, protected admin assets, runtime wiring, production image. |
-| Saved PDF revisions | Authorized downloads reuse a verified PDF for the same printable revision. Misses use filesystem locks and bounded rendering; publication rechecks authorization/revision. Edits/deletion retire old PDFs. Cleanup runs at startup and every minute. | PDF model/repository, private store, locks, publication flow, cleanup scheduler, migration 0179 and persistent storage configuration. |
+| Saved PDF revisions | Authorized downloads reuse a verified PDF for the same printable revision. Misses use filesystem locks and bounded rendering; publication rechecks authorization/revision. Edits/deletion retire old PDFs. Cleanup runs at startup and every minute. | PDF model/repository, private store, locks, publication flow, cleanup scheduler, migration 0181 and persistent storage configuration. |
 
 ## Changes that supersede earlier work
 
 These are confirmed examples of changed decisions, rather than a claim that every historical hunk has been audited:
 
 1. **Customer JSON becomes customer PDF.** `67e11acd` introduced a JSON invoice response. `09e56b39` replaced customer success responses with PDF attachments. The customer lookup/ownership checks remain useful; the intermediate JSON response and its examples should not define the final customer contract. Admin invoice JSON remains current.
-2. **Manually entered line totals become derived amounts.** The earlier implementation and original part 3 note describe editable `line_total` and explicit subtotal overrides. `bbbbca62` establishes editable pre-discount `total`, calculated `line_total`, server-calculated subtotal, and migration 0178. The final rules are consolidated in [note 04](04-transaction-invoice-calculations-lifecycle.md). Preserve omitted/null/update handling while grouping the final amount behavior.
+2. **Manually entered line totals become derived amounts.** The earlier implementation and original part 3 note describe editable `line_total` and explicit subtotal overrides. `bbbbca62` establishes editable pre-discount `total`, calculated `line_total`, server-calculated subtotal, and migration 0180. The final rules are consolidated in [note 04](04-transaction-invoice-calculations-lifecycle.md). Preserve omitted/null/update handling while grouping the final amount behavior.
 3. **Rendering every download becomes revision reuse.** Later PDF milestones add ready-file reuse, coordinated misses, staging/promotion, retirement, and cleanup. A final commit sequence can introduce rendering and then persistence deliberately without retaining all the intermediate checkpoint commits.
 4. **Chromium sandbox configuration changes.** `329f49f1` explicitly kept Chromium's sandbox enabled. `07602829` switches to `--no-sandbox` for the target production container and sets its home to `/tmp`. The Dockerfile still installs/verifies the sandbox helper. `TODO.md` records restoring stronger renderer isolation as unfinished deployment work; older sandbox-enabled statements do not describe the current renderer setting.
 5. **A temporary documentation filename disappears through a rename.** History touches 105 distinct paths. `docs/changes/04-transaction-invoice-part-2-database-models.md` was added in `2299a23f`, then renamed to `docs/changes/03.1-transaction-invoice-part-2-database-models.md` in `b08018e5`. Both branches lack the old path, so it contributes no net file change. The resulting note is included below.
@@ -127,19 +127,19 @@ The original 15 change notes included intermediate contracts, pending markers, a
 
 | Status | File | Lines | Change |
 |---|---|---|---|
-| A | [migrations/0175_add_note_to_deposit_receipts.sql](../../migrations/0175_add_note_to_deposit_receipts.sql) | +9 / −0 | Add non-null receipt note text with an empty-string default. |
-| A | [migrations/0175_add_note_to_deposit_receipts_down.sql](../../migrations/0175_add_note_to_deposit_receipts_down.sql) | +9 / −0 | Remove receipt note column on rollback. |
-| A | [migrations/0176_create_transaction_invoices.sql](../../migrations/0176_create_transaction_invoices.sql) | +89 / −0 | Create invoice numbering sequence, soft-deletable invoice headers, ordered items, and one-active-invoice-per-transaction index. |
-| A | [migrations/0176_create_transaction_invoices_down.sql](../../migrations/0176_create_transaction_invoices_down.sql) | +10 / −0 | Drop invoice tables and numbering sequence. |
-| A | [migrations/0177_add_admin_detach_invoice_audit_action.sql](../../migrations/0177_add_admin_detach_invoice_audit_action.sql) | +2 / −0 | Add the uploaded-invoice detach action to the audit enum. |
-| A | [migrations/0177_add_admin_detach_invoice_audit_action_down.sql](../../migrations/0177_add_admin_detach_invoice_audit_action_down.sql) | +1 / −0 | Document intentional no-op rollback for the PostgreSQL enum value. |
-| A | [migrations/0178_add_invoice_item_total.sql](../../migrations/0178_add_invoice_item_total.sql) | +7 / −0 | Add editable item total and backfill from existing line total plus discount. |
-| A | [migrations/0178_add_invoice_item_total_down.sql](../../migrations/0178_add_invoice_item_total_down.sql) | +4 / −0 | Remove item total and restore the preceding schema comment. |
-| A | [migrations/0179_create_transaction_invoice_pdfs.sql](../../migrations/0179_create_transaction_invoice_pdfs.sql) | +27 / −0 | Create PDF revision metadata, lifecycle status constraint, live-revision uniqueness, and cleanup index. |
-| A | [migrations/0179_create_transaction_invoice_pdfs_down.sql](../../migrations/0179_create_transaction_invoice_pdfs_down.sql) | +8 / −0 | Drop PDF metadata; generated files need separate removal. |
-| M | [migrations/README.md](../../migrations/README.md) | +27 / −5 | Update schema reference and ordered migration inventory through 0179. |
+| A | [migrations/0177_add_note_to_deposit_receipts.sql](../../migrations/0177_add_note_to_deposit_receipts.sql) | +9 / −0 | Add non-null receipt note text with an empty-string default. |
+| A | [migrations/0177_add_note_to_deposit_receipts_down.sql](../../migrations/0177_add_note_to_deposit_receipts_down.sql) | +9 / −0 | Remove receipt note column on rollback. |
+| A | [migrations/0178_create_transaction_invoices.sql](../../migrations/0178_create_transaction_invoices.sql) | +89 / −0 | Create invoice numbering sequence, soft-deletable invoice headers, ordered items, and one-active-invoice-per-transaction index. |
+| A | [migrations/0178_create_transaction_invoices_down.sql](../../migrations/0178_create_transaction_invoices_down.sql) | +10 / −0 | Drop invoice tables and numbering sequence. |
+| A | [migrations/0179_add_admin_detach_invoice_audit_action.sql](../../migrations/0179_add_admin_detach_invoice_audit_action.sql) | +2 / −0 | Add the uploaded-invoice detach action to the audit enum. |
+| A | [migrations/0179_add_admin_detach_invoice_audit_action_down.sql](../../migrations/0179_add_admin_detach_invoice_audit_action_down.sql) | +1 / −0 | Document intentional no-op rollback for the PostgreSQL enum value. |
+| A | [migrations/0180_add_invoice_item_total.sql](../../migrations/0180_add_invoice_item_total.sql) | +7 / −0 | Add editable item total and backfill from existing line total plus discount. |
+| A | [migrations/0180_add_invoice_item_total_down.sql](../../migrations/0180_add_invoice_item_total_down.sql) | +4 / −0 | Remove item total and restore the preceding schema comment. |
+| A | [migrations/0181_create_transaction_invoice_pdfs.sql](../../migrations/0181_create_transaction_invoice_pdfs.sql) | +27 / −0 | Create PDF revision metadata, lifecycle status constraint, live-revision uniqueness, and cleanup index. |
+| A | [migrations/0181_create_transaction_invoice_pdfs_down.sql](../../migrations/0181_create_transaction_invoice_pdfs_down.sql) | +8 / −0 | Drop PDF metadata; generated files need separate removal. |
+| M | [migrations/README.md](../../migrations/README.md) | +27 / −5 | Update schema reference and ordered migration inventory through 0181. |
 | M | [migrations/run_all_down.sql](../../migrations/run_all_down.sql) | +15 / −0 | Register rollback migrations in reverse dependency order. |
-| M | [migrations/run_all_up.sql](../../migrations/run_all_up.sql) | +15 / −0 | Register migrations 0175 through 0179 in deployment order. |
+| M | [migrations/run_all_up.sql](../../migrations/run_all_up.sql) | +15 / −0 | Register migrations 0177 through 0181 in deployment order. |
 
 ### Templates and date utilities
 
@@ -188,10 +188,10 @@ The original 15 change notes included intermediate contracts, pending markers, a
 | A | `docs/changes/06-transaction-invoice-part-6-verification.md` → [05](05-admin-invoice-management-detach.md), [12](12-invoice-pdf-cleanup.md) | +27 / −0 | Record invoice verification work and its scope at that stage. |
 | A | `docs/changes/07-transaction-invoice-schema-router-verification.md` → [05](05-admin-invoice-management-detach.md), [09](09-customer-invoice-pdf-downloads.md) | +11 / −0 | Record schema, generated API documentation, and router checks. |
 | A | `docs/changes/08-transaction-invoice-detach.md` → [05](05-admin-invoice-management-detach.md) | +13 / −0 | Record uploaded-invoice detach behavior and admin list discovery IDs. |
-| A | `docs/changes/09-invoice-detach-audit.md` → [03](03-transaction-invoice-models-repositories.md), [05](05-admin-invoice-management-detach.md) | +5 / −0 | Record detach audit error handling and migration 0177. |
+| A | `docs/changes/09-invoice-detach-audit.md` → [03](03-transaction-invoice-models-repositories.md), [05](05-admin-invoice-management-detach.md) | +5 / −0 | Record detach audit error handling and migration 0179. |
 | A | `docs/changes/10-changes until proforma and invoice are done.md` → [06](06-proforma-unit-pricing-quantity.md) | +8 / −0 | Record shared proforma construction, localized units, and Persian service wording. |
 | A | `docs/changes/11-proforma-quantity.md` → [06](06-proforma-unit-pricing-quantity.md) | +5 / −0 | Record proforma unit price and decimal-string quantity. |
-| A | `docs/changes/12-invoice-line-totals.md` → [03](03-transaction-invoice-models-repositories.md), [04](04-transaction-invoice-calculations-lifecycle.md) | +7 / −0 | Record final editable total/calculated line total semantics, subtotal authority, and migration 0178. |
+| A | `docs/changes/12-invoice-line-totals.md` → [03](03-transaction-invoice-models-repositories.md), [04](04-transaction-invoice-calculations-lifecycle.md) | +7 / −0 | Record final editable total/calculated line total semantics, subtotal authority, and migration 0180. |
 | A | `docs/changes/13-buyer-transaction-invoices.md` → [04](04-transaction-invoice-calculations-lifecycle.md), [09](09-customer-invoice-pdf-downloads.md) | +80 / −0 | Record buyer access, discovery, issuance guards, and verification; its original JSON success contract is superseded by the PDF contract now in note 09. |
 | A | `docs/changes/14-transaction-invoice-pdf.md` → [07](07-invoice-pdf-environments.md), [08](08-persian-invoice-pdf-renderer.md), [09](09-customer-invoice-pdf-downloads.md), [10](10-invoice-pdf-storage-metadata.md), [11](11-invoice-pdf-reuse-invalidation.md), [12](12-invoice-pdf-cleanup.md) | +411 / −0 | Record customer PDF contract, templates/runtime, persistent revisions, cleanup, production verification, and deployment follow-ups. |
 | M | [docs/docs.go](../../docs/docs.go) | +701 / −7 | Regenerate Go-embedded Swagger for receipt notes, invoice APIs, PDF downloads, detach, assets, and discovery IDs. |
@@ -228,17 +228,17 @@ Each commit includes the tests relevant to its own changes and an update to a re
 
 | Order | Commit subject | Included changes |
 |---|---|---|
-| 1 | `Add notes to deposit receipts` | Migration 0175 up/down and manifest entries; receipt model and payment DTO fields; submit/list mapping and validation; handler/flow tests; receipt-note Swagger changes; [note 02](02-deposit-receipt-notes.md). |
+| 1 | `Add notes to deposit receipts` | Migration 0177 up/down and manifest entries; receipt model and payment DTO fields; submit/list mapping and validation; handler/flow tests; receipt-note Swagger changes; [note 02](02-deposit-receipt-notes.md). |
 
 ### Feature 2 Admin transaction invoice management
 
 | Order | Commit subject | Included changes |
 |---|---|---|
-| 2 | `Add transaction invoice models and repositories` | Invoice/header/item models; request/response DTOs and optional-field support; invoice repository contract/implementation; transaction lock helpers; migrations 0176–0178 up/down and manifests, including the detach audit enum; structural and optional-field tests; schema documentation and [note 03](03-transaction-invoice-models-repositories.md). |
+| 2 | `Add transaction invoice models and repositories` | Invoice/header/item models; request/response DTOs and optional-field support; invoice repository contract/implementation; transaction lock helpers; migrations 0178–0180 up/down and manifests, including the detach audit enum; structural and optional-field tests; schema documentation and [note 03](03-transaction-invoice-models-repositories.md). |
 | 3 | `Implement transaction invoice calculations and lifecycle rules` | Creation defaults, Jalali utilities, final total/discount/tax/payable calculations, mapping and update semantics, CRUD business flow, transaction locking, external/structured exclusivity, existing issuance-request conflict checks, constructor dependencies, and focused lifecycle/calculation tests; [note 04](04-transaction-invoice-calculations-lifecycle.md). |
 | 4 | `Expose admin invoice management and audited detach` | Admin CRUD handlers/routes/permissions and runtime wiring; admin list invoice-ID projection; uploaded-invoice detach flow/handler; audit action/model/helper error handling; handler, authorization, router and PostgreSQL integration assertions available at this point; generated API docs; [note 05](05-admin-invoice-management-detach.md). |
 
-The structure commit adds the new invoice types and data-access code within the existing package layout. It does not introduce an unrelated repository-wide reorganization. It includes the final DTO/schema shape, so the logic commit can implement the final calculation rules directly. Audit enum migration 0177 is prepared with the schema; detach behavior arrives in commit 4.
+The structure commit adds the new invoice types and data-access code within the existing package layout. It does not introduce an unrelated repository-wide reorganization. It includes the final DTO/schema shape, so the logic commit can implement the final calculation rules directly. Audit enum migration 0179 is prepared with the schema; detach behavior arrives in commit 4.
 
 ### Feature 3 Proforma preview improvements
 
@@ -260,7 +260,7 @@ Commit 6 prepares both development and production before startup begins to requi
 
 | Order | Commit subject | Included changes |
 |---|---|---|
-| 9 | `Add private PDF storage and revision metadata` | Migration 0179 up/down and manifest entries; PDF metadata model/repository; printable revision digest; storage-root validation, atomic publication, checksum checks and persistent filesystem locks; focused metadata/store/lock/digest tests; [note 10](10-invoice-pdf-storage-metadata.md). |
+| 9 | `Add private PDF storage and revision metadata` | Migration 0181 up/down and manifest entries; PDF metadata model/repository; printable revision digest; storage-root validation, atomic publication, checksum checks and persistent filesystem locks; focused metadata/store/lock/digest tests; [note 10](10-invoice-pdf-storage-metadata.md). |
 | 10 | `Reuse and invalidate saved invoice PDF revisions` | Ready-file reuse, bounded misses, authorized revision rechecks, staging/promotion and changed-revision retry; retirement on admin edit/deletion; PDF runtime owner and main/handler wiring to the persistence flow; publication/invalidation tests and [note 11](11-invoice-pdf-reuse-invalidation.md). |
 | 11 | `Clean up obsolete invoice PDF files` | Cleanup flow, stale staging and retired revision removal, retry/recheck tests, startup/minute scheduler, shutdown cancellation and main wiring, remaining PostgreSQL lifecycle checks, and [note 12](12-invoice-pdf-cleanup.md). |
 
@@ -276,9 +276,9 @@ Each commit includes its matching note, numbered 02–12 after the pre-existing 
 
 ### Migration and deployment order
 
-Preserve the existing migration filenames and SQL. The production initializer uses a last-applied filename tracker, so introducing an earlier migration after deploying a commit with a later one can skip the earlier migration. Commit 1 introduces 0175; commit 2 introduces 0176–0178 together in order; commit 9 introduces 0179. Keeping the schema migrations together also avoids separate commits with schema shapes already superseded by the final calculation design.
+Preserve the existing migration filenames and SQL. The production initializer uses a last-applied filename tracker, so introducing an earlier migration after deploying a commit with a later one can skip the earlier migration. Commit 1 introduces 0177; commit 2 introduces 0178–0180 together in order; commit 9 introduces 0181. Keeping the schema migrations together also avoids separate commits with schema shapes already superseded by the final calculation design.
 
-The 0177 down migration intentionally leaves its enum value in place; rolling back 0179 removes metadata but leaves PDF files on disk. Beginning with commit 8, API startup requires working Chromium. Commit 10 additionally requires writable private PDF storage. The current `--no-sandbox` setting and the separate frontend/deployment coordination recorded in note 07 belong with the PDF download feature's deployment documentation.
+The 0179 down migration intentionally leaves its enum value in place; rolling back 0181 removes metadata but leaves PDF files on disk. Beginning with commit 8, API startup requires working Chromium. Commit 10 additionally requires writable private PDF storage. The current `--no-sandbox` setting and the separate frontend/deployment coordination recorded in note 07 belong with the PDF download feature's deployment documentation.
 
 ### Constructed review branch
 

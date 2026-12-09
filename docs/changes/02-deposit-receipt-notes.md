@@ -14,9 +14,9 @@ Customer and admin receipt lists always include the saved note, including empty 
 - Copy notes into persisted receipts in `business_flow/payment_flow.go` and into customer/admin list responses in both payment flows.
 - Update endpoint annotations and `docs/docs.go`, `docs/swagger.json`, and `docs/swagger.yaml`.
 - Include `app/handlers/tests/payment_receipt_note_test.go` and `business_flow/tests/payment_receipt_note_test.go`, with only constructor adaptations needed at this point.
-- Register migration `0175_add_note_to_deposit_receipts.sql` and its down file in the aggregate manifests.
+- Register migration `0177_add_note_to_deposit_receipts.sql` and its down file in the aggregate manifests.
 
-Migration 0175 adds non-null text with an empty-string default for existing rows and omitted inserts. Apply it before the application. Rollback drops saved notes and requires restoring the preceding application first.
+Migration 0177 adds non-null text with an empty-string default for existing rows and omitted inserts. Apply it before the application. Rollback drops saved notes and requires restoring the preceding application first.
 
 ## Recorded verification
 

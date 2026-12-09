@@ -3,20 +3,20 @@
 
 \set ON_ERROR_STOP on
 
-\echo 'Running 0179_create_transaction_invoice_pdfs_down.sql...'
-\i migrations/0179_create_transaction_invoice_pdfs_down.sql
+\echo 'Running 0181_create_transaction_invoice_pdfs_down.sql...'
+\i migrations/0181_create_transaction_invoice_pdfs_down.sql
 
-\echo 'Running 0178_add_invoice_item_total_down.sql...'
-\i migrations/0178_add_invoice_item_total_down.sql
+\echo 'Running 0180_add_invoice_item_total_down.sql...'
+\i migrations/0180_add_invoice_item_total_down.sql
 
-\echo 'Running 0177_add_admin_detach_invoice_audit_action_down.sql...'
-\i migrations/0177_add_admin_detach_invoice_audit_action_down.sql
+\echo 'Running 0179_add_admin_detach_invoice_audit_action_down.sql...'
+\i migrations/0179_add_admin_detach_invoice_audit_action_down.sql
 
-\echo 'Running 0176_create_transaction_invoices_down.sql...'
-\i migrations/0176_create_transaction_invoices_down.sql
+\echo 'Running 0178_create_transaction_invoices_down.sql...'
+\i migrations/0178_create_transaction_invoices_down.sql
 
-\echo 'Running 0175_add_note_to_deposit_receipts_down.sql...'
-\i migrations/0175_add_note_to_deposit_receipts_down.sql
+\echo 'Running 0177_add_note_to_deposit_receipts_down.sql...'
+\i migrations/0177_add_note_to_deposit_receipts_down.sql
 
 \echo 'Running 0173_create_campaign_click_rate_materialization_down.sql...'
 \i migrations/0173_create_campaign_click_rate_materialization_down.sql

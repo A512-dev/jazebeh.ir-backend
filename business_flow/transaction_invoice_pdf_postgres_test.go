@@ -47,7 +47,7 @@ func TestTransactionInvoicePDFMigrationAndCleanupPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sqlDB.Close()
-	up, err := os.ReadFile("../migrations/0179_create_transaction_invoice_pdfs.sql")
+	up, err := os.ReadFile("../migrations/0181_create_transaction_invoice_pdfs.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestTransactionInvoicePDFMigrationAndCleanupPostgres(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(path))); !os.IsNotExist(err) {
 		t.Fatalf("PDF remains after cleanup: %v", err)
 	}
-	down, err := os.ReadFile("../migrations/0179_create_transaction_invoice_pdfs_down.sql")
+	down, err := os.ReadFile("../migrations/0181_create_transaction_invoice_pdfs_down.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

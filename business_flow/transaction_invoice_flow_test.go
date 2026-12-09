@@ -552,7 +552,7 @@ func TestTransactionInvoiceFlowPersistsThroughRepository(t *testing.T) {
 	}
 	// Updates and deletion retire PDF metadata through the real repository.
 	// Use the migration in this connection's temporary schema for isolation.
-	pdfMigration, err := os.ReadFile("../migrations/0179_create_transaction_invoice_pdfs.sql")
+	pdfMigration, err := os.ReadFile("../migrations/0181_create_transaction_invoice_pdfs.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

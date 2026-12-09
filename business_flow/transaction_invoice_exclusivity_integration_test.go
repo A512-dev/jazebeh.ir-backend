@@ -66,21 +66,21 @@ func TestTransactionInvoiceExclusivityPostgres(t *testing.T) {
 	if err := db.Exec(`CREATE TABLE transactions (id BIGSERIAL PRIMARY KEY, uuid UUID NOT NULL, customer_id BIGINT NOT NULL, wallet_id BIGINT, type TEXT, status TEXT, amount BIGINT NOT NULL, metadata JSONB, created_at TIMESTAMPTZ DEFAULT now(), updated_at TIMESTAMPTZ, deleted_at TIMESTAMPTZ)`).Error; err != nil {
 		t.Fatal(err)
 	}
-	migration, err := os.ReadFile("../migrations/0176_create_transaction_invoices.sql")
+	migration, err := os.ReadFile("../migrations/0178_create_transaction_invoices.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec(string(migration)).Error; err != nil {
 		t.Fatal(err)
 	}
-	itemsMigration, err := os.ReadFile("../migrations/0178_add_invoice_item_total.sql")
+	itemsMigration, err := os.ReadFile("../migrations/0180_add_invoice_item_total.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec(string(itemsMigration)).Error; err != nil {
 		t.Fatal(err)
 	}
-	pdfMigration, err := os.ReadFile("../migrations/0179_create_transaction_invoice_pdfs.sql")
+	pdfMigration, err := os.ReadFile("../migrations/0181_create_transaction_invoice_pdfs.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
