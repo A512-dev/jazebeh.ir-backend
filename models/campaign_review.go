@@ -5,8 +5,22 @@ import (
 	"database/sql/driver"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
+)
+
+// Review lifecycle errors are typed so a caller can tell an outcome it lost a
+// race for (the row already reached a terminal state) apart from a programming
+// error and from a stage that simply did not pass.
+var (
+	// ErrCampaignReviewClosed reports that the review already reached a
+	// terminal outcome. A closed review is never rewritten: a new evaluation
+	// needs a deliberate decision, not a silent overwrite.
+	ErrCampaignReviewClosed = errors.New("campaign review is already closed")
+	// ErrCampaignReviewIdentityMismatch reports that the supplied inputs
+	// belong to a different campaign than the review row.
+	ErrCampaignReviewIdentityMismatch = errors.New("campaign review input belongs to another campaign")
 )
 
 // ReviewDecision is the typed outcome of a single campaign review stage. A
@@ -411,6 +425,99 @@ func (r *CampaignReview) RecordAIResult(result CampaignReviewAIResult, at time.T
 	evaluatedAt := at.UTC()
 	r.AIEvaluatedAt = &evaluatedAt
 	return nil
+}
+
+// MarkStageRunning records which stage is executing. The row keeps the
+// processing progress until a stage fails or both stages pass, so a crash in the
+// middle of the pipeline leaves a resumable record instead of a decision nobody
+// made.
+func (r *CampaignReview) MarkStageRunning(stage CampaignReviewStage, at time.Time) error {
+	if r == nil {
+		return errors.New("campaign review is nil")
+	}
+	if !stage.Valid() {
+		return fmt.Errorf("invalid campaign review stage %q", stage)
+	}
+	if r.Progress.Terminal() {
+		return fmt.Errorf("%w: progress %s", ErrCampaignReviewClosed, r.Progress)
+	}
+	running := stage
+	r.CurrentStage = &running
+	r.Progress = CampaignReviewProgressProcessing
+	r.UpdatedAt = at.UTC()
+	return nil
+}
+
+// RequireManualReview ends the pipeline without approving the campaign. Every
+// stage that does not explicitly pass lands here, so an unconfigured, failing,
+// or suspicious stage can never be read as an approval.
+func (r *CampaignReview) RequireManualReview(at time.Time) error {
+	return r.complete(CampaignReviewProgressManualReview, at)
+}
+
+// MarkApproved records an automatic approval. Callers must first run the shared
+// gate (ApprovalEligible) against freshly read inputs; the row itself only
+// records the outcome and never decides eligibility.
+func (r *CampaignReview) MarkApproved(at time.Time) error {
+	return r.complete(CampaignReviewProgressApproved, at)
+}
+
+func (r *CampaignReview) complete(progress CampaignReviewProgress, at time.Time) error {
+	if r == nil {
+		return errors.New("campaign review is nil")
+	}
+	if !progress.Valid() {
+		return fmt.Errorf("invalid campaign review progress %q", progress)
+	}
+	if r.Progress.Terminal() {
+		return fmt.Errorf("%w: progress %s", ErrCampaignReviewClosed, r.Progress)
+	}
+	r.Progress = progress
+	r.CurrentStage = nil
+	completedAt := at.UTC()
+	r.CompletedAt = &completedAt
+	r.UpdatedAt = completedAt
+	return nil
+}
+
+// ApprovalEligible is the shared auto-approval gate. It reports whether the
+// recorded outcome permits an automatic approval for the supplied inputs: both
+// stages must have explicitly passed, the review must still be running, and the
+// input hash must match the frozen snapshot, so a campaign edited while the
+// stages were running is never approved from stale facts. A review that is
+// simply not eligible is a normal outcome and reports no error; only a closed
+// row or inputs from another campaign report one.
+func (r CampaignReview) ApprovalEligible(input CampaignReviewInput) (bool, error) {
+	if r.Progress.Terminal() {
+		return false, fmt.Errorf("%w: progress %s", ErrCampaignReviewClosed, r.Progress)
+	}
+	if r.Progress != CampaignReviewProgressProcessing {
+		// A review already handed to an administrator stays with them: the
+		// pipeline never upgrades manual review into an automatic approval.
+		return false, nil
+	}
+	if input.CampaignID != r.CampaignID {
+		return false, fmt.Errorf(
+			"%w: review %d, input %d",
+			ErrCampaignReviewIdentityMismatch,
+			r.CampaignID,
+			input.CampaignID,
+		)
+	}
+	if r.AlgorithmicDecision == nil || !r.AlgorithmicDecision.Passed() {
+		return false, nil
+	}
+	if r.AIDecision == nil || !r.AIDecision.Passed() {
+		return false, nil
+	}
+	hash, err := input.Hash()
+	if err != nil {
+		return false, err
+	}
+	if hash != r.InputHash {
+		return false, nil
+	}
+	return true, nil
 }
 
 func nilIfEmpty(value string) *string {

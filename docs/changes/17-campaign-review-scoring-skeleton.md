@@ -279,7 +279,10 @@ its client to mock mode when external services are mocked.
 - `NewCampaignReviewAIReviewerFromConfig` is not called from `main.go` yet: no
   finalization path consumes a reviewer, and an unused wired value would be dead
   code. Wiring arrives with the orchestrator in the next milestone, together
-  with `CampaignReviewRepository` registration.
+  with `CampaignReviewRepository` registration. (Milestone 4 left the contract
+  where it already lived and only added a compile-time assertion that pins the
+  implementation to it; the wiring itself is still open — see the remaining work
+  under Milestone 4.)
 - The mock OpenAI client still simulates bundle tag scoring only, so enabling
   the stage in mock mode records a parse failure rather than a decision. The
   orchestrator milestone will use a reviewer double for tests rather than
@@ -293,4 +296,124 @@ its client to mock mode when external services are mocked.
 **Next milestone:** Milestone 4 — the review orchestrator, which creates the
 review row, runs the stages in order, records results through the repository,
 and decides whether the campaign may be approved automatically.
+
+
+## Milestone 4 — review orchestrator (complete)
+
+The pipeline that turns a finalized campaign into one persisted review now exists
+in `business_flow/campaign_review_flow.go`. It only records what the stages
+actually decided: it never approves a campaign on its own.
+
+### Model lifecycle (`models/campaign_review.go`)
+
+- `MarkStageRunning(stage, at)` sets `current_stage` and keeps `progress` at
+  `processing`, so a crash mid-pipeline leaves a resumable record instead of a
+  decision nobody made.
+- `RequireManualReview(at)` and `MarkApproved(at)` are the two ways to close a
+  running review. Both clear `current_stage` and stamp `completed_at`.
+  `manual_review` stays unresolved on purpose (an administrator still has to
+  decide it), so only `approved` and `superseded` reject further transitions
+  with `ErrCampaignReviewClosed`.
+- `ApprovalEligible(input)` is the shared auto-approval gate: the review must
+  still be `processing`, both stages must have explicitly passed, and the input
+  hash must match the frozen snapshot. A review that is merely not eligible
+  returns `false, nil` (a normal outcome); a closed review or inputs from another
+  campaign returns a typed error (`ErrCampaignReviewClosed`,
+  `ErrCampaignReviewIdentityMismatch`).
+
+### Orchestrator (`business_flow/campaign_review_flow.go`)
+
+`CampaignReviewFlow.ReviewFinalizedCampaign(ctx, campaign, totalCost)`:
+
+1. Rejects a nil/zero campaign (`ErrCampaignNotFound`), a campaign that is not
+   waiting for approval (`ErrCampaignNotWaitingForApproval`), and an unwired flow
+   (`ErrCampaignReviewUnavailable`) before touching any row.
+2. Freezes `models.CampaignReviewInput` from the campaign plus the customer's
+   account type. `totalCost` is supplied by the caller because campaigns persist
+   the audience and budget but not the finalized cost.
+3. Creates the row through the repository. The unique `campaign_id` is the
+   concurrency guard: a duplicate returns the existing row instead of scoring the
+   campaign twice.
+4. Runs the algorithmic stage. A stage that does not explicitly pass (including
+   the shipped unconfigured placeholder) ends the review in `manual_review` and
+   the AI stage is never called.
+5. Runs the AI stage only after an algorithmic pass, with the same rule.
+6. Applies the gate against **freshly read** campaign facts: it reloads the
+   campaign, refuses if its status left `waiting-for-approval`, re-freezes the
+   input, and lets `ApprovalEligible` compare hashes. An edit made while the
+   stages ran therefore lands in manual review instead of an approval.
+7. Approves only through the optional `CampaignReviewApprover` seam. Without it
+   (the shipped default) an eligible review still ends in `manual_review`; an
+   approver error is returned after the row is safely recorded as manual review.
+
+Stage results are normalized before they are recorded: a stage that returns a
+result together with an error can never record a pass or an accusation — the
+decision becomes `unconfigured`, the score is cleared, and the reason is stored as
+`ALGORITHMIC_ERROR` / `AI_ERROR`. Every stage start, stage result, and outcome is
+persisted, so `current_stage` identifies where an interrupted run stopped
+(resuming one is still open work). `NewCampaignReviewFlow` substitutes the
+unconfigured engine/reviewer for a nil dependency, so a partially configured
+deployment routes campaigns to manual review instead of failing finalization.
+
+### Registration
+
+- `repository.CampaignReviewRepository` stays with its implementation in
+  `repository/campaign_review_repository.go`, next to the
+  `ErrCampaignReviewNotFound` / `ErrCampaignReviewAlreadyExists` sentinels; only
+  the older shared interfaces remain in `repository/interfaces.go`. No contract
+  moved, so the milestone adds no churn to the shared interface file.
+- `ErrCampaignReviewUnavailable` was added to `business_flow/errors.go`.
+
+### Checks performed
+
+- `go build ./...`
+- `go vet ./business_flow/ ./models/ ./repository/`
+- `gofmt -l` on every touched file (clean)
+- `go test ./models/ -run 'TestCampaignReview|TestNewCampaignReview|TestReviewDecision'`
+- `go test ./business_flow/ -run TestCampaignReviewFlow`
+- `make ci-test-unit` (race detection; `app/dto`, `app/middleware`,
+  `app/scheduler`, `business_flow`, `business_flow/tests`)
+- `go test ./models/ ./repository/ ./app/services/ ./config/`
+
+The new tests prove: a stage miss ends in manual review and the AI stage is not
+called; a suspicious AI result never reaches the approver; an eligible review
+without an approver stays in manual review; a configured approver approves once
+with the review it resolved; an approver failure is returned while the row is
+persisted as manual review; an edited campaign and a campaign that left
+`waiting-for-approval` both fall back to manual review without calling the
+approver; a stage error is recorded as an unconfigured decision with a stage error
+code (never a pass, never a suspicion); a duplicate create reuses the existing
+row without running the stages; nil campaign, wrong status, missing customer, and
+unwired flow are rejected without creating a row; and the frozen snapshot carries
+the campaign identity, content, targeting, schedule, audience, cost, and account
+type with a hash that matches the stored `input_hash`.
+
+### Remaining work
+
+- Nothing constructs the flow yet. `main.go` will build
+  `repository.NewCampaignReviewRepository(db)`, wire
+  `services.NewCampaignReviewAIReviewerFromConfig` into
+  `NewCampaignReviewFlow`, and hand the flow to the finalization path. That step
+  is deliberately left to the next milestone: wiring a value that no caller reads
+  would be dead code, and the finalization hook has to be audited together with
+  the approval transition.
+- The finalization path still leaves a campaign in `waiting-for-approval` without
+  a review row, and the admin approval screen does not show
+  `SummariesByCampaignIDs` yet.
+- An interrupted review is not resumed: a duplicate create returns the existing
+  row as-is, whatever progress it recorded. A resume path has to decide whether
+  the frozen snapshot still matches before it continues a stage.
+- Missing or inactive customers, an unreadable campaign, and repository failures
+  are returned to the caller before or after the row exists; the finalization
+  path (next milestone) still has to decide whether such a review error should
+  block finalization or only be logged.
+- Automatic approval needs a real `CampaignReviewApprover` (status transition plus
+  wallet/audience bookkeeping) that re-checks the frozen inputs itself.
+- The mock OpenAI client still simulates bundle tag scoring only; the reviewer
+  double in `business_flow/campaign_review_flow_test.go` stands in for it.
+- No prompt file is shipped and reviews still track no policy version.
+
+**Next milestone:** Milestone 5 — wire the repository, the reviewer, and the
+orchestrator into `main.go`, call the flow from the campaign finalization path,
+and surface the review summary to the administrator who decides the campaign.
 
