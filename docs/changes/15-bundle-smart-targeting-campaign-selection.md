@@ -41,3 +41,8 @@ attribution counts without switching to the campaign-scoped endpoint.
    and document the new query parameters in the Swagger annotations. Added
    handler tests for query forwarding, defaults, rejected input, flow error
    mapping, and missing authentication.
+4. Repository SQL shape: dry-run tests pin the campaign-scoped projection
+   (`selected`, `used_in_campaign`, `attributed_audience_count`), the
+   pre-pagination `EXISTS` filter and its bind order for both the count query
+   and the paginated page query, the no-filter path, and the absence of a
+   phase predicate on the attribution count.
