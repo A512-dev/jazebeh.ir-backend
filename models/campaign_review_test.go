@@ -2,6 +2,7 @@ package models
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -388,4 +389,284 @@ func TestCampaignReviewRecordAIResult(t *testing.T) {
 	if err := review.RecordAIResult(CampaignReviewAIResult{Decision: "ok"}, at); err == nil {
 		t.Fatal("RecordAIResult() should reject an unknown decision")
 	}
+}
+
+func TestCampaignReviewLifecycleTransitions(t *testing.T) {
+	started := time.Date(2026, 5, 6, 7, 8, 9, 0, time.FixedZone("Tehran", 3*60*60))
+
+	t.Run("a running stage keeps the review processing", func(t *testing.T) {
+		review := &CampaignReview{Progress: CampaignReviewProgressProcessing}
+		if err := review.MarkStageRunning(CampaignReviewStageAI, started); err != nil {
+			t.Fatalf("MarkStageRunning() error = %v", err)
+		}
+		if review.CurrentStage == nil || *review.CurrentStage != CampaignReviewStageAI {
+			t.Fatalf("CurrentStage = %v, want %q", review.CurrentStage, CampaignReviewStageAI)
+		}
+		if review.Progress != CampaignReviewProgressProcessing {
+			t.Fatalf("Progress = %q, want %q", review.Progress, CampaignReviewProgressProcessing)
+		}
+		if !review.UpdatedAt.Equal(started.UTC()) {
+			t.Fatalf("UpdatedAt = %v, want %v", review.UpdatedAt, started.UTC())
+		}
+		if err := review.MarkStageRunning(CampaignReviewStage("manual"), started); err == nil {
+			t.Fatal("MarkStageRunning() should reject an unknown stage")
+		}
+	})
+
+	t.Run("manual review clears the running stage", func(t *testing.T) {
+		running := CampaignReviewStageAI
+		review := &CampaignReview{Progress: CampaignReviewProgressProcessing, CurrentStage: &running}
+		if err := review.RequireManualReview(started); err != nil {
+			t.Fatalf("RequireManualReview() error = %v", err)
+		}
+		if review.Progress != CampaignReviewProgressManualReview {
+			t.Fatalf("Progress = %q, want %q", review.Progress, CampaignReviewProgressManualReview)
+		}
+		if review.CurrentStage != nil {
+			t.Fatalf("CurrentStage = %v, want nil", review.CurrentStage)
+		}
+		if review.CompletedAt == nil || !review.CompletedAt.Equal(started.UTC()) {
+			t.Fatalf("CompletedAt = %v, want %v", review.CompletedAt, started.UTC())
+		}
+		if !review.UpdatedAt.Equal(started.UTC()) {
+			t.Fatalf("UpdatedAt = %v, want %v", review.UpdatedAt, started.UTC())
+		}
+	})
+
+	t.Run("approval records completion", func(t *testing.T) {
+		review := &CampaignReview{Progress: CampaignReviewProgressProcessing}
+		if err := review.MarkApproved(started); err != nil {
+			t.Fatalf("MarkApproved() error = %v", err)
+		}
+		if review.Progress != CampaignReviewProgressApproved {
+			t.Fatalf("Progress = %q, want %q", review.Progress, CampaignReviewProgressApproved)
+		}
+		if review.CompletedAt == nil || !review.CompletedAt.Equal(started.UTC()) {
+			t.Fatalf("CompletedAt = %v, want %v", review.CompletedAt, started.UTC())
+		}
+	})
+
+	t.Run("a closed review is never rewritten", func(t *testing.T) {
+		transitions := []struct {
+			name string
+			run  func(*CampaignReview) error
+		}{
+			{"stage", func(r *CampaignReview) error { return r.MarkStageRunning(CampaignReviewStageAI, started) }},
+			{"manual", func(r *CampaignReview) error { return r.RequireManualReview(started) }},
+			{"approved", func(r *CampaignReview) error { return r.MarkApproved(started) }},
+		}
+		// manual_review is unresolved on purpose: an administrator still has to
+		// decide it, so only the two resolved outcomes reject transitions.
+		for _, closed := range []CampaignReviewProgress{
+			CampaignReviewProgressApproved,
+			CampaignReviewProgressSuperseded,
+		} {
+			for _, transition := range transitions {
+				review := &CampaignReview{Progress: closed}
+				err := transition.run(review)
+				if !errors.Is(err, ErrCampaignReviewClosed) {
+					t.Fatalf("%s on %q error = %v, want ErrCampaignReviewClosed", transition.name, closed, err)
+				}
+				if review.Progress != closed {
+					t.Fatalf("%s rewrote progress %q to %q", transition.name, closed, review.Progress)
+				}
+			}
+		}
+	})
+
+	t.Run("a manual review can still be resolved", func(t *testing.T) {
+		review := &CampaignReview{Progress: CampaignReviewProgressManualReview}
+		if err := review.MarkApproved(started); err != nil {
+			t.Fatalf("MarkApproved() error = %v", err)
+		}
+		if review.Progress != CampaignReviewProgressApproved {
+			t.Fatalf("Progress = %q, want %q", review.Progress, CampaignReviewProgressApproved)
+		}
+	})
+
+	t.Run("a nil review does not panic", func(t *testing.T) {
+		var review *CampaignReview
+		if err := review.MarkStageRunning(CampaignReviewStageAI, started); err == nil {
+			t.Fatal("MarkStageRunning() on a nil review should fail")
+		}
+		if err := review.RequireManualReview(started); err == nil {
+			t.Fatal("RequireManualReview() on a nil review should fail")
+		}
+		if err := review.MarkApproved(started); err == nil {
+			t.Fatal("MarkApproved() on a nil review should fail")
+		}
+	})
+}
+
+func TestCampaignReviewApprovalEligible(t *testing.T) {
+	now := time.Date(2026, 6, 7, 8, 9, 10, 0, time.UTC)
+	input := CampaignReviewInput{
+		CampaignID:   21,
+		CampaignUUID: "1f0f5e1c-0000-0000-0000-000000000021",
+		CustomerID:   6,
+		Platform:     CampaignPlatformSMS,
+		Phase:        CampaignPhaseExecution,
+		Title:        "Campaign title",
+		Content:      "Campaign content",
+		TotalCost:    900,
+	}
+	freshReview := func(t *testing.T) *CampaignReview {
+		t.Helper()
+		review, err := NewCampaignReview(input, now)
+		if err != nil {
+			t.Fatalf("NewCampaignReview() error = %v", err)
+		}
+		return review
+	}
+	recordStages := func(t *testing.T, review *CampaignReview, algorithmic, ai ReviewDecision) {
+		t.Helper()
+		if err := review.RecordAlgorithmicResult(CampaignReviewAlgorithmicResult{Decision: algorithmic}, now); err != nil {
+			t.Fatalf("RecordAlgorithmicResult() error = %v", err)
+		}
+		if err := review.RecordAIResult(CampaignReviewAIResult{Decision: ai}, now); err != nil {
+			t.Fatalf("RecordAIResult() error = %v", err)
+		}
+	}
+
+	t.Run("both stages passing on the frozen input is eligible", func(t *testing.T) {
+		review := freshReview(t)
+		recordStages(t, review, ReviewPass, ReviewPass)
+		eligible, err := review.ApprovalEligible(input)
+		if err != nil {
+			t.Fatalf("ApprovalEligible() error = %v", err)
+		}
+		if !eligible {
+			t.Fatal("ApprovalEligible() = false, want true")
+		}
+	})
+
+	t.Run("a missing stage blocks approval", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			algorithmic *ReviewDecision
+			ai          *ReviewDecision
+		}{
+			{"no stage ran", nil, nil},
+			{"only the algorithmic stage ran", reviewDecisionPtr(ReviewPass), nil},
+			{"only the AI stage ran", nil, reviewDecisionPtr(ReviewPass)},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				review := freshReview(t)
+				if tc.algorithmic != nil {
+					if err := review.RecordAlgorithmicResult(
+						CampaignReviewAlgorithmicResult{Decision: *tc.algorithmic},
+						now,
+					); err != nil {
+						t.Fatalf("RecordAlgorithmicResult() error = %v", err)
+					}
+				}
+				if tc.ai != nil {
+					if err := review.RecordAIResult(CampaignReviewAIResult{Decision: *tc.ai}, now); err != nil {
+						t.Fatalf("RecordAIResult() error = %v", err)
+					}
+				}
+				eligible, err := review.ApprovalEligible(input)
+				if err != nil {
+					t.Fatalf("ApprovalEligible() error = %v", err)
+				}
+				if eligible {
+					t.Fatal("ApprovalEligible() = true, want false")
+				}
+			})
+		}
+	})
+
+	t.Run("a stage that did not explicitly pass blocks approval", func(t *testing.T) {
+		blocking := []ReviewDecision{ReviewUnconfigured, ReviewSuspicious}
+		for _, decision := range blocking {
+			t.Run("algorithmic "+string(decision), func(t *testing.T) {
+				review := freshReview(t)
+				recordStages(t, review, decision, ReviewPass)
+				eligible, err := review.ApprovalEligible(input)
+				if err != nil {
+					t.Fatalf("ApprovalEligible() error = %v", err)
+				}
+				if eligible {
+					t.Fatal("ApprovalEligible() = true, want false")
+				}
+			})
+			t.Run("ai "+string(decision), func(t *testing.T) {
+				review := freshReview(t)
+				recordStages(t, review, ReviewPass, decision)
+				eligible, err := review.ApprovalEligible(input)
+				if err != nil {
+					t.Fatalf("ApprovalEligible() error = %v", err)
+				}
+				if eligible {
+					t.Fatal("ApprovalEligible() = true, want false")
+				}
+			})
+		}
+	})
+
+	t.Run("an edited campaign invalidates the approval", func(t *testing.T) {
+		review := freshReview(t)
+		recordStages(t, review, ReviewPass, ReviewPass)
+
+		edited := input
+		edited.Title = "Edited after the review started"
+		edited.TotalCost = 1200
+		eligible, err := review.ApprovalEligible(edited)
+		if err != nil {
+			t.Fatalf("ApprovalEligible() error = %v", err)
+		}
+		if eligible {
+			t.Fatal("ApprovalEligible() = true for an edited campaign, want false")
+		}
+	})
+
+	t.Run("a closed review is never eligible", func(t *testing.T) {
+		review := freshReview(t)
+		recordStages(t, review, ReviewPass, ReviewPass)
+		if err := review.MarkApproved(now); err != nil {
+			t.Fatalf("MarkApproved() error = %v", err)
+		}
+		eligible, err := review.ApprovalEligible(input)
+		if !errors.Is(err, ErrCampaignReviewClosed) {
+			t.Fatalf("ApprovalEligible() error = %v, want ErrCampaignReviewClosed", err)
+		}
+		if eligible {
+			t.Fatal("ApprovalEligible() = true for a closed review, want false")
+		}
+	})
+
+	t.Run("a manual review is never upgraded automatically", func(t *testing.T) {
+		review := freshReview(t)
+		recordStages(t, review, ReviewPass, ReviewPass)
+		if err := review.RequireManualReview(now); err != nil {
+			t.Fatalf("RequireManualReview() error = %v", err)
+		}
+		eligible, err := review.ApprovalEligible(input)
+		if err != nil {
+			t.Fatalf("ApprovalEligible() error = %v", err)
+		}
+		if eligible {
+			t.Fatal("ApprovalEligible() = true for a manual review, want false")
+		}
+	})
+
+	t.Run("inputs from another campaign are rejected", func(t *testing.T) {
+		review := freshReview(t)
+		recordStages(t, review, ReviewPass, ReviewPass)
+
+		other := input
+		other.CampaignID = input.CampaignID + 1
+		eligible, err := review.ApprovalEligible(other)
+		if !errors.Is(err, ErrCampaignReviewIdentityMismatch) {
+			t.Fatalf("ApprovalEligible() error = %v, want ErrCampaignReviewIdentityMismatch", err)
+		}
+		if eligible {
+			t.Fatal("ApprovalEligible() = true for another campaign, want false")
+		}
+	})
+}
+
+func reviewDecisionPtr(decision ReviewDecision) *ReviewDecision {
+	return &decision
 }

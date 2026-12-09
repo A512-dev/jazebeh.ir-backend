@@ -43,6 +43,10 @@ type CampaignReviewRepository interface {
 	SummariesByCampaignIDs(ctx context.Context, campaignIDs []uint) (map[uint]models.CampaignReviewSummary, error)
 }
 
+// campaignReviewRepository implements CampaignReviewRepository. It owns the
+// single persisted review per campaign and never writes campaign status,
+// budgets, or financial rows: automatic approval is a separate, guarded step
+// that verifies the frozen input hash first.
 type campaignReviewRepository struct{ db *gorm.DB }
 
 // NewCampaignReviewRepository creates a campaign review repository.

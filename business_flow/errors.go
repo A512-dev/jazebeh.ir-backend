@@ -111,6 +111,7 @@ var (
 
 	ErrCampaignNotWaitingForApproval           = errors.New("campaign is not waiting for approval")
 	ErrCampaignNotApproved                     = errors.New("campaign is not approved")
+	ErrCampaignReviewUnavailable               = errors.New("campaign review repository is not configured")
 	ErrCampaignNotRunning                      = errors.New("campaign is not running")
 	ErrFreezeTransactionNotFound               = errors.New("freeze transaction not found for campaign")
 	ErrMultipleFreezeTransactionsFound         = errors.New("multiple freeze transactions found for campaign")
