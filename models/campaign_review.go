@@ -170,7 +170,6 @@ type CampaignReviewAlgorithmicResult struct {
 	SuspiciousnessScore *float64                         `json:"suspiciousness_score,omitempty"`
 	RuleContributions   []CampaignReviewRuleContribution `json:"rule_contributions,omitempty"`
 	Explanation         string                           `json:"explanation,omitempty"`
-	PolicyVersion       *string                          `json:"policy_version,omitempty"`
 	Error               *CampaignReviewStageError        `json:"error,omitempty"`
 }
 
@@ -182,7 +181,6 @@ type CampaignReviewAIResult struct {
 	Classification      string                    `json:"classification"`
 	SuspiciousnessScore *float64                  `json:"suspiciousness_score,omitempty"`
 	Explanation         string                    `json:"explanation,omitempty"`
-	PolicyVersion       *string                   `json:"policy_version,omitempty"`
 	ModelName           string                    `json:"model_name,omitempty"`
 	ProviderResponseID  *string                   `json:"provider_response_id,omitempty"`
 	Error               *CampaignReviewStageError `json:"error,omitempty"`
@@ -276,7 +274,6 @@ type CampaignReview struct {
 	AlgorithmicExplanation       *string         `gorm:"column:algorithmic_explanation;type:text"        json:"algorithmic_explanation,omitempty"`
 	AlgorithmicErrorCode         *string         `gorm:"column:algorithmic_error_code;type:text"         json:"algorithmic_error_code,omitempty"`
 	AlgorithmicErrorMessage      *string         `gorm:"column:algorithmic_error_message;type:text"      json:"algorithmic_error_message,omitempty"`
-	AlgorithmicPolicyVersion     *string         `gorm:"column:algorithmic_policy_version;type:text"     json:"algorithmic_policy_version,omitempty"`
 	AlgorithmicRuleContributions json.RawMessage `gorm:"column:algorithmic_rule_contributions;type:jsonb" json:"algorithmic_rule_contributions,omitempty"`
 	AlgorithmicEvaluatedAt       *time.Time      `gorm:"column:algorithmic_evaluated_at"                  json:"algorithmic_evaluated_at,omitempty"`
 
@@ -285,7 +282,6 @@ type CampaignReview struct {
 	AIExplanation      *string         `gorm:"column:ai_explanation;type:text"           json:"ai_explanation,omitempty"`
 	AIErrorCode        *string         `gorm:"column:ai_error_code;type:text"            json:"ai_error_code,omitempty"`
 	AIErrorMessage     *string         `gorm:"column:ai_error_message;type:text"         json:"ai_error_message,omitempty"`
-	AIPolicyVersion    *string         `gorm:"column:ai_policy_version;type:text"        json:"ai_policy_version,omitempty"`
 	AIModelName        *string         `gorm:"column:ai_model_name;type:text"            json:"ai_model_name,omitempty"`
 	AIProviderResponse *string         `gorm:"column:ai_provider_response_id;type:text"  json:"ai_provider_response_id,omitempty"`
 	AIEvaluatedAt      *time.Time      `gorm:"column:ai_evaluated_at"                    json:"ai_evaluated_at,omitempty"`
@@ -375,7 +371,6 @@ func (r *CampaignReview) RecordAlgorithmicResult(result CampaignReviewAlgorithmi
 	r.AlgorithmicDecision = &decision
 	r.AlgorithmicScore = cloneFloat64(result.SuspiciousnessScore)
 	r.AlgorithmicExplanation = nilIfEmpty(result.Explanation)
-	r.AlgorithmicPolicyVersion = cloneString(result.PolicyVersion)
 	r.AlgorithmicErrorCode = nil
 	r.AlgorithmicErrorMessage = nil
 	if result.Error != nil {
@@ -405,7 +400,6 @@ func (r *CampaignReview) RecordAIResult(result CampaignReviewAIResult, at time.T
 	r.AIDecision = &decision
 	r.AIScore = cloneFloat64(result.SuspiciousnessScore)
 	r.AIExplanation = nilIfEmpty(result.Explanation)
-	r.AIPolicyVersion = cloneString(result.PolicyVersion)
 	r.AIModelName = nilIfEmpty(result.ModelName)
 	r.AIProviderResponse = cloneString(result.ProviderResponseID)
 	r.AIErrorCode = nil

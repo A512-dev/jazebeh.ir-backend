@@ -24,7 +24,6 @@ CREATE TABLE campaign_reviews (
     algorithmic_explanation TEXT,
     algorithmic_error_code TEXT,
     algorithmic_error_message TEXT,
-    algorithmic_policy_version TEXT,
     algorithmic_rule_contributions JSONB,
     algorithmic_evaluated_at TIMESTAMP WITH TIME ZONE,
 
@@ -33,7 +32,6 @@ CREATE TABLE campaign_reviews (
     ai_explanation TEXT,
     ai_error_code TEXT,
     ai_error_message TEXT,
-    ai_policy_version TEXT,
     ai_model_name TEXT,
     ai_provider_response_id TEXT,
     ai_evaluated_at TIMESTAMP WITH TIME ZONE,

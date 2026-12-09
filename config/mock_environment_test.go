@@ -25,8 +25,11 @@ func TestDevelopmentTemplateLoadsWithMissingProviderCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.MockExternal || !cfg.Scheduler.MessageSendMockEnabled || !cfg.ExternalShortLink.Mock || !cfg.SmartTagEvaluation.OpenAI.Mock || !cfg.Atipay.Mock {
+	if !cfg.MockExternal || !cfg.Scheduler.MessageSendMockEnabled || !cfg.ExternalShortLink.Mock || !cfg.SmartTagEvaluation.OpenAI.Mock || !cfg.CampaignReview.AI.OpenAI.Mock || !cfg.Atipay.Mock {
 		t.Fatal("mock integrations not selected")
+	}
+	if cfg.CampaignReview.AI.Enabled {
+		t.Fatal("campaign review AI must stay disabled in the development template")
 	}
 	t.Setenv("EXTERNAL_SERVICES_MODE", "live")
 	if _, err := LoadProductionConfig(); err == nil {

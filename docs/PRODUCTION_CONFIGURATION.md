@@ -161,6 +161,20 @@ SMART_TAG_EVALUATION_TAG_SCORING_SYSTEM_PROMPT
 contains the API key and defaults to `OPENAI_API_KEY`. Configure the named
 variable, not the prompt files, with the credential.
 
+## Campaign review AI prompt handling
+
+Campaign review AI ships disabled (`CAMPAIGN_REVIEW_AI_ENABLED=false`), so no
+prompt file is needed and every finalized campaign continues to manual admin
+review. When the stage is enabled in production, the file named by
+`CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` must exist in the container (mount it
+read-only, like the smart-tag prompt files); startup fails otherwise.
+`CAMPAIGN_REVIEW_OPENAI_API_KEY_ENV` names the variable that holds the
+credential and defaults to `OPENAI_API_KEY`.
+
+Only `pass` and `suspicious` are accepted from the provider. A missing,
+unparseable, or out-of-range answer is recorded as a stage error and never as an
+accusation, so an enabled stage cannot approve a campaign on its own.
+
 ## Runtime caveats
 
 - TLS terminates at nginx in the production stack; `TLS_ENABLED=false` is appropriate
