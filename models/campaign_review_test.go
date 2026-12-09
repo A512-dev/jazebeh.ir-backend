@@ -1,6 +1,7 @@
 package models
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -125,5 +126,273 @@ func TestCampaignReviewStageErrorMessage(t *testing.T) {
 	var missing *CampaignReviewStageError
 	if got := missing.Error(); got != "" {
 		t.Fatalf("nil Error() = %q, want empty string", got)
+	}
+}
+
+func TestClassifyCampaignReview(t *testing.T) {
+	decision := func(value ReviewDecision) *ReviewDecision { return &value }
+
+	cases := []struct {
+		name        string
+		algorithmic *ReviewDecision
+		ai          *ReviewDecision
+		want        string
+	}{
+		{"both pass", decision(ReviewPass), decision(ReviewPass), CampaignReviewClassificationNotSuspicious},
+		{"algorithmic suspicious", decision(ReviewSuspicious), decision(ReviewPass), CampaignReviewClassificationSuspicious},
+		{"ai suspicious", decision(ReviewPass), decision(ReviewSuspicious), CampaignReviewClassificationSuspicious},
+		{"both suspicious", decision(ReviewSuspicious), decision(ReviewSuspicious), CampaignReviewClassificationSuspicious},
+		{"algorithmic unconfigured", decision(ReviewUnconfigured), decision(ReviewPass), CampaignReviewClassificationUnclassified},
+		{"ai unconfigured", decision(ReviewPass), decision(ReviewUnconfigured), CampaignReviewClassificationUnclassified},
+		{"both unconfigured", decision(ReviewUnconfigured), decision(ReviewUnconfigured), CampaignReviewClassificationUnclassified},
+		{"algorithmic missing", nil, decision(ReviewPass), CampaignReviewClassificationUnclassified},
+		{"ai missing", decision(ReviewPass), nil, CampaignReviewClassificationUnclassified},
+		{"both missing", nil, nil, CampaignReviewClassificationUnclassified},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ClassifyCampaignReview(tc.algorithmic, tc.ai); got != tc.want {
+				t.Fatalf("ClassifyCampaignReview() = %q, want %q", got, tc.want)
+			}
+			review := CampaignReview{AlgorithmicDecision: tc.algorithmic, AIDecision: tc.ai}
+			if got := review.Classification(); got != tc.want {
+				t.Fatalf("CampaignReview.Classification() = %q, want %q", got, tc.want)
+			}
+			summary := CampaignReviewSummary{AlgorithmicDecision: tc.algorithmic, AIDecision: tc.ai}
+			if got := summary.Classification(); got != tc.want {
+				t.Fatalf("CampaignReviewSummary.Classification() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCampaignReviewProgressValidAndTerminal(t *testing.T) {
+	for _, progress := range []CampaignReviewProgress{
+		CampaignReviewProgressProcessing,
+		CampaignReviewProgressManualReview,
+		CampaignReviewProgressApproved,
+		CampaignReviewProgressSuperseded,
+	} {
+		if !progress.Valid() {
+			t.Fatalf("progress %q should be valid", progress)
+		}
+	}
+	for _, progress := range []CampaignReviewProgress{"", "done", "APPROVED"} {
+		if progress.Valid() {
+			t.Fatalf("progress %q should be invalid", progress)
+		}
+		if _, err := progress.Value(); err == nil {
+			t.Fatalf("Value() should reject invalid progress %q", progress)
+		}
+	}
+	if !CampaignReviewProgressApproved.Terminal() || !CampaignReviewProgressSuperseded.Terminal() {
+		t.Fatal("resolved reviews should be terminal")
+	}
+	if CampaignReviewProgressProcessing.Terminal() || CampaignReviewProgressManualReview.Terminal() {
+		t.Fatal("unresolved reviews must not be terminal")
+	}
+
+	var scanned CampaignReviewProgress
+	if err := scanned.Scan("manual_review"); err != nil {
+		t.Fatalf("Scan(string) error = %v", err)
+	}
+	if scanned != CampaignReviewProgressManualReview {
+		t.Fatalf("Scan(string) = %q, want %q", scanned, CampaignReviewProgressManualReview)
+	}
+	if err := scanned.Scan([]byte("approved")); err != nil {
+		t.Fatalf("Scan([]byte) error = %v", err)
+	}
+	if scanned != CampaignReviewProgressApproved {
+		t.Fatalf("Scan([]byte) = %q, want %q", scanned, CampaignReviewProgressApproved)
+	}
+	if err := scanned.Scan(nil); err != nil {
+		t.Fatalf("Scan(nil) error = %v", err)
+	}
+	if scanned != "" {
+		t.Fatalf("Scan(nil) = %q, want empty", scanned)
+	}
+	if err := scanned.Scan(42); err == nil {
+		t.Fatal("Scan(int) should fail")
+	}
+}
+
+func TestNewCampaignReviewFreezesInput(t *testing.T) {
+	input := CampaignReviewInput{
+		CampaignID:   12,
+		CampaignUUID: "1f0f5e1c-0000-0000-0000-000000000012",
+		CustomerID:   4,
+		Platform:     CampaignPlatformSMS,
+		Phase:        CampaignPhaseExecution,
+		Title:        "Frozen title",
+		Content:      "Frozen content",
+		TotalCost:    2500,
+	}
+	at := time.Date(2026, 2, 3, 4, 5, 6, 0, time.FixedZone("Tehran", 3*60*60))
+
+	review, err := NewCampaignReview(input, at)
+	if err != nil {
+		t.Fatalf("NewCampaignReview() error = %v", err)
+	}
+	if review.CampaignID != input.CampaignID {
+		t.Fatalf("CampaignID = %d, want %d", review.CampaignID, input.CampaignID)
+	}
+	if review.Progress != CampaignReviewProgressProcessing {
+		t.Fatalf("Progress = %q, want %q", review.Progress, CampaignReviewProgressProcessing)
+	}
+	if review.CurrentStage == nil || *review.CurrentStage != CampaignReviewStageAlgorithmic {
+		t.Fatalf("CurrentStage = %v, want algorithmic", review.CurrentStage)
+	}
+	if review.AlgorithmicDecision != nil || review.AIDecision != nil {
+		t.Fatal("a fresh review must not record a decision for any stage")
+	}
+	if review.Classification() != CampaignReviewClassificationUnclassified {
+		t.Fatalf("fresh review classification = %q, want unclassified", review.Classification())
+	}
+	if !review.CreatedAt.Equal(at.UTC()) || !review.UpdatedAt.Equal(at.UTC()) {
+		t.Fatalf("timestamps = %v/%v, want %v", review.CreatedAt, review.UpdatedAt, at.UTC())
+	}
+
+	wantHash, err := input.Hash()
+	if err != nil {
+		t.Fatalf("Hash() error = %v", err)
+	}
+	if review.InputHash != wantHash {
+		t.Fatalf("InputHash = %q, want %q", review.InputHash, wantHash)
+	}
+	var snapshot CampaignReviewInput
+	if err := json.Unmarshal(review.InputSnapshot, &snapshot); err != nil {
+		t.Fatalf("InputSnapshot is not valid JSON: %v", err)
+	}
+	if snapshot.Title != input.Title || snapshot.Content != input.Content || snapshot.TotalCost != input.TotalCost {
+		t.Fatalf("InputSnapshot = %+v, want reviewed input", snapshot)
+	}
+	snapshotHash, err := snapshot.Hash()
+	if err != nil {
+		t.Fatalf("snapshot Hash() error = %v", err)
+	}
+	if snapshotHash != review.InputHash {
+		t.Fatalf("snapshot hash = %q, want %q", snapshotHash, review.InputHash)
+	}
+}
+
+func TestCampaignReviewRecordAlgorithmicResult(t *testing.T) {
+	review := &CampaignReview{}
+	at := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	policyVersion := "rules-v1"
+
+	result := CampaignReviewAlgorithmicResult{
+		Decision:            ReviewSuspicious,
+		SuspiciousnessScore: nil,
+		Explanation:         "matched keyword rule",
+		PolicyVersion:       &policyVersion,
+		RuleContributions: []CampaignReviewRuleContribution{
+			{RuleCode: "keyword-match", Decision: ReviewSuspicious},
+		},
+	}
+	if err := review.RecordAlgorithmicResult(result, at); err != nil {
+		t.Fatalf("RecordAlgorithmicResult() error = %v", err)
+	}
+	if review.AlgorithmicDecision == nil || *review.AlgorithmicDecision != ReviewSuspicious {
+		t.Fatalf("AlgorithmicDecision = %v, want suspicious", review.AlgorithmicDecision)
+	}
+	if review.AlgorithmicScore != nil {
+		t.Fatal("a missing suspiciousness score must stay nil, not become zero")
+	}
+	if review.AlgorithmicExplanation == nil || *review.AlgorithmicExplanation != result.Explanation {
+		t.Fatalf("AlgorithmicExplanation = %v, want %q", review.AlgorithmicExplanation, result.Explanation)
+	}
+	if review.AlgorithmicPolicyVersion == nil || *review.AlgorithmicPolicyVersion != policyVersion {
+		t.Fatalf("AlgorithmicPolicyVersion = %v, want %q", review.AlgorithmicPolicyVersion, policyVersion)
+	}
+	if len(review.AlgorithmicRuleContributions) == 0 {
+		t.Fatal("rule contributions were not persisted")
+	}
+	if review.AlgorithmicEvaluatedAt == nil || !review.AlgorithmicEvaluatedAt.Equal(at) {
+		t.Fatalf("AlgorithmicEvaluatedAt = %v, want %v", review.AlgorithmicEvaluatedAt, at)
+	}
+	if review.AlgorithmicErrorCode != nil || review.AlgorithmicErrorMessage != nil {
+		t.Fatal("a successful stage must not record an error")
+	}
+
+	withError := CampaignReviewAlgorithmicResult{
+		Decision: ReviewUnconfigured,
+		Error:    &CampaignReviewStageError{Code: "POLICY_MISSING", Message: "no rules configured"},
+	}
+	if err := review.RecordAlgorithmicResult(withError, at); err != nil {
+		t.Fatalf("RecordAlgorithmicResult() error = %v", err)
+	}
+	if review.AlgorithmicErrorCode == nil || *review.AlgorithmicErrorCode != "POLICY_MISSING" {
+		t.Fatalf("AlgorithmicErrorCode = %v, want POLICY_MISSING", review.AlgorithmicErrorCode)
+	}
+	if review.AlgorithmicRuleContributions != nil {
+		t.Fatal("rule contributions of the previous attempt must be cleared")
+	}
+	if review.AlgorithmicDecision == nil || *review.AlgorithmicDecision != ReviewUnconfigured {
+		t.Fatalf("AlgorithmicDecision = %v, want unconfigured", review.AlgorithmicDecision)
+	}
+
+	if err := review.RecordAlgorithmicResult(CampaignReviewAlgorithmicResult{Decision: "approved"}, at); err == nil {
+		t.Fatal("RecordAlgorithmicResult() should reject an unknown decision")
+	}
+}
+
+func TestCampaignReviewRecordAIResult(t *testing.T) {
+	review := &CampaignReview{}
+	at := time.Date(2026, 4, 5, 6, 7, 8, 0, time.UTC)
+	policyVersion := "ai-policy-v1"
+	responseID := "resp_123"
+	score := 0.82
+
+	result := CampaignReviewAIResult{
+		Decision:            ReviewPass,
+		SuspiciousnessScore: &score,
+		Explanation:         "content looks legitimate",
+		PolicyVersion:       &policyVersion,
+		ModelName:           "gpt-4o-mini",
+		ProviderResponseID:  &responseID,
+	}
+	if err := review.RecordAIResult(result, at); err != nil {
+		t.Fatalf("RecordAIResult() error = %v", err)
+	}
+	if review.AIDecision == nil || *review.AIDecision != ReviewPass {
+		t.Fatalf("AIDecision = %v, want pass", review.AIDecision)
+	}
+	if review.AIScore == nil || *review.AIScore != score {
+		t.Fatalf("AIScore = %v, want %v", review.AIScore, score)
+	}
+	if review.AIModelName == nil || *review.AIModelName != result.ModelName {
+		t.Fatalf("AIModelName = %v, want %q", review.AIModelName, result.ModelName)
+	}
+	if review.AIProviderResponse == nil || *review.AIProviderResponse != responseID {
+		t.Fatalf("AIProviderResponse = %v, want %q", review.AIProviderResponse, responseID)
+	}
+	if review.AIEvaluatedAt == nil || !review.AIEvaluatedAt.Equal(at) {
+		t.Fatalf("AIEvaluatedAt = %v, want %v", review.AIEvaluatedAt, at)
+	}
+	if review.AIErrorCode != nil || review.AIErrorMessage != nil {
+		t.Fatal("a successful stage must not record an error")
+	}
+
+	// An unconfigured AI stage has no model and no score: those must stay NULL
+	// instead of being recorded as an empty model name or a zero score.
+	unconfigured := CampaignReviewAIResult{
+		Decision: ReviewUnconfigured,
+		Error:    &CampaignReviewStageError{Code: "AI_NOT_CONFIGURED", Message: "no api key"},
+	}
+	if err := review.RecordAIResult(unconfigured, at); err != nil {
+		t.Fatalf("RecordAIResult() error = %v", err)
+	}
+	if review.AIDecision == nil || *review.AIDecision != ReviewUnconfigured {
+		t.Fatalf("AIDecision = %v, want unconfigured", review.AIDecision)
+	}
+	if review.AIScore != nil || review.AIModelName != nil || review.AIProviderResponse != nil {
+		t.Fatal("an unconfigured AI stage must not record score, model, or response id")
+	}
+	if review.AIErrorCode == nil || *review.AIErrorCode != "AI_NOT_CONFIGURED" {
+		t.Fatalf("AIErrorCode = %v, want AI_NOT_CONFIGURED", review.AIErrorCode)
+	}
+
+	if err := review.RecordAIResult(CampaignReviewAIResult{Decision: "ok"}, at); err == nil {
+		t.Fatal("RecordAIResult() should reject an unknown decision")
 	}
 }

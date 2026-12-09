@@ -3,6 +3,9 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0182_create_campaign_reviews_down.sql...'
+\i migrations/0182_create_campaign_reviews_down.sql
+
 \echo 'Running 0181_create_transaction_invoice_pdfs_down.sql...'
 \i migrations/0181_create_transaction_invoice_pdfs_down.sql
 
