@@ -241,7 +241,7 @@ func TestListAvailableProjectsSchedulerRuntimeUsedInBundleFlag(t *testing.T) {
 	repo := &CampaignSelectedTagRepositoryImpl{db: db}
 
 	var rows []*models.SmartTargetingTagRow
-	statement := repo.listAvailableRowsQuery(t.Context(), 42, 77, "", nil, "available_tags.tag_id ASC").
+	statement := repo.listAvailableRowsQuery(t.Context(), 42, 77, "", nil, "available_tags.tag_id ASC", false).
 		Limit(20).
 		Find(&rows).Statement
 	if statement.Error != nil {

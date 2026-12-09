@@ -363,6 +363,7 @@ type CampaignSelectedTagRepository interface {
 		bundleID, campaignID uint,
 		search string,
 		capacity *int64,
+		usedInCampaignOnly bool,
 		sortBy, sortDirection string,
 		limit, offset int,
 	) ([]*models.SmartTargetingTagRow, int64, error)

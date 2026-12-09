@@ -218,11 +218,48 @@ const usedInBundleExpression = `EXISTS (
       AND attributed_campaign.status IN ('running', 'interrupted', 'executed', 'expired')
 ) AS used_in_bundle`
 
+// campaignSelectionExistsFilter is the single parameterized predicate for
+// saved campaign selection state. Callers bind the campaign ID and bundle ID;
+// the tag correlation is always available_tags.tag_id. EXISTS keeps duplicate
+// selection rows from multiplying tag rows, so it is safe both as a projection
+// and as a pre-pagination filter.
+const campaignSelectionExistsFilter = `EXISTS (
+    SELECT 1
+    FROM campaign_selected_tags AS campaign_selection
+    WHERE campaign_selection.campaign_id = ?
+      AND campaign_selection.bundle_id = ?
+      AND campaign_selection.tag_id = available_tags.tag_id
+)`
+
+// campaignAttributedAudienceCountExpression counts persisted scheduler
+// attributions for one campaign, bundle, and tag. It deliberately applies no
+// phase or campaign-status restriction because Test and Execution records both
+// describe scheduler use. The scalar subquery cannot multiply tag rows, and a
+// campaign ID of zero returns zero when the read has no campaign context.
+const campaignAttributedAudienceCountExpression = `(
+    SELECT COUNT(*)
+    FROM campaign_audience_tag_attributions AS campaign_attribution
+    WHERE campaign_attribution.campaign_id = ?
+      AND campaign_attribution.bundle_id = ?
+      AND campaign_attribution.assigned_tag_id = available_tags.tag_id
+) AS attributed_audience_count`
+
+// applyCampaignSelectionFilter restricts a tag query to tags saved in the
+// campaign selection. Note that saving a selection does not require the
+// campaign to have run, so drafts are included.
+func applyCampaignSelectionFilter(query *gorm.DB, campaignID, bundleID uint, usedInCampaignOnly bool) *gorm.DB {
+	if !usedInCampaignOnly {
+		return query
+	}
+	return query.Where(campaignSelectionExistsFilter, campaignID, bundleID)
+}
+
 func (r *CampaignSelectedTagRepositoryImpl) ListAvailable(
 	ctx context.Context,
 	bundleID, campaignID uint,
 	search string,
 	capacity *int64,
+	usedInCampaignOnly bool,
 	sortBy, sortDirection string,
 	limit, offset int,
 ) ([]*models.SmartTargetingTagRow, int64, error) {
@@ -231,14 +268,19 @@ func (r *CampaignSelectedTagRepositoryImpl) ListAvailable(
 		return nil, 0, err
 	}
 
-	countQuery := r.baseAvailableQuery(ctx, bundleID, search, capacity)
+	countQuery := applyCampaignSelectionFilter(
+		r.baseAvailableQuery(ctx, bundleID, search, capacity),
+		campaignID,
+		bundleID,
+		usedInCampaignOnly,
+	)
 	var total int64
 	if err := countQuery.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
 	rows := make([]*models.SmartTargetingTagRow, 0)
-	query := r.listAvailableRowsQuery(ctx, bundleID, campaignID, search, capacity, order)
+	query := r.listAvailableRowsQuery(ctx, bundleID, campaignID, search, capacity, order, usedInCampaignOnly)
 	if limit > 0 {
 		query = query.Limit(limit)
 	}
@@ -265,8 +307,14 @@ func (r *CampaignSelectedTagRepositoryImpl) listAvailableRowsQuery(
 	search string,
 	capacity *int64,
 	order string,
+	usedInCampaignOnly bool,
 ) *gorm.DB {
-	query := r.baseAvailableQuery(ctx, bundleID, search, capacity).
+	query := applyCampaignSelectionFilter(
+		r.baseAvailableQuery(ctx, bundleID, search, capacity),
+		campaignID,
+		bundleID,
+		usedInCampaignOnly,
+	).
 		Select(`available_tags.tag_id,
                  available_tags.tag_name,
                  available_tags.tag_display_title,
@@ -298,12 +346,14 @@ func (r *CampaignSelectedTagRepositoryImpl) listAvailableRowsQuery(
 				 action_tag_metrics.test_phase_avg_atr, 
 				 action_tag_metrics.overall_avg_atr,
 				 `+usedInBundleExpression+`,
-                 EXISTS (
-                     SELECT 1 FROM campaign_selected_tags AS selected
-                     WHERE selected.campaign_id = ?
-                       AND selected.bundle_id = ?
-	                       AND selected.tag_id = available_tags.tag_id
-				 ) AS selected`, bundleID, campaignID, bundleID)
+                 `+campaignSelectionExistsFilter+` AS selected,
+                 `+campaignSelectionExistsFilter+` AS used_in_campaign,
+                 `+campaignAttributedAudienceCountExpression,
+			bundleID,
+			campaignID, bundleID,
+			campaignID, bundleID,
+			campaignID, bundleID,
+		)
 	query = applyCampaignTestPerformance(query, campaignID, bundleID)
 	query = applyActionTagMetrics(query, bundleID).
 		Order(order)

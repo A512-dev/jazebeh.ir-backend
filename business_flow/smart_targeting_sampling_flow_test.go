@@ -133,6 +133,7 @@ func (s *samplingSelectedTagRepositoryStub) ListAvailable(
 	_ uint,
 	_ string,
 	capacity *int64,
+	_ bool,
 	_ string,
 	_ string,
 	_ int,

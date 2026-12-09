@@ -213,6 +213,7 @@ func (s *SmartTargetingFlowImpl) listAvailableTags(
 		source.campaignID,
 		search,
 		req.Capacity,
+		false,
 		sortBy,
 		direction,
 		req.PageSize,

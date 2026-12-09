@@ -1,0 +1,29 @@
+# 15 Bundle smart-targeting campaign selection
+
+The bundle-scoped smart-targeting tag endpoint
+(`GET /api/v1/bundles/{id}/smart-targeting/tags`) now accepts campaign context
+so clients can show selection state, filter to saved tags, and read scheduler
+attribution counts without switching to the campaign-scoped endpoint.
+
+## Behavior
+
+- `selected_campaign_uuid` supplies campaign context. The campaign must be
+  owned by the requesting customer and must belong to the requested bundle.
+- `used_in_campaign=true` returns only tags saved in that campaign selection.
+  Supplying `used_in_campaign=true` without `selected_campaign_uuid` is
+  rejected with `MISSING_SELECTED_CAMPAIGN_UUID` before any selection query
+  runs. A non-boolean value is rejected with `INVALID_USED_IN_CAMPAIGN`.
+- A campaign that belongs to a different bundle is rejected with
+  `CAMPAIGN_BUNDLE_MISMATCH` (HTTP 400).
+- Tag rows gain `used_in_campaign` and `attributed_audience_count`. Selection
+  state still comes from `campaign_selected_tags`; attribution counts come from
+  `campaign_audience_tag_attributions` for the same campaign, bundle, and tag
+  across Test and Execution records. A selected tag may therefore have a zero
+  attribution count.
+- Without campaign context the endpoint keeps its previous behavior: no
+  selection state, an empty selection summary, zero attribution counts, and
+  unchanged bundle sorting defaults.
+
+## Work log
+
+1. Read model, DTO, error sentinels, repository query support, and call sites.
