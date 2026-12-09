@@ -2,6 +2,7 @@ package models
 
 import (
 	"crypto/sha256"
+	"database/sql/driver"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -185,4 +186,258 @@ type CampaignReviewAIResult struct {
 	ModelName           string                    `json:"model_name,omitempty"`
 	ProviderResponseID  *string                   `json:"provider_response_id,omitempty"`
 	Error               *CampaignReviewStageError `json:"error,omitempty"`
+}
+
+// CampaignReviewProgress is the lifecycle of the single persisted review row.
+// An evaluation starts as processing; a stage that does not explicitly pass
+// moves the row to manual_review; both stages passing leads to approved. A
+// campaign resolved by an administrator outside the automatic path marks its
+// unfinished review superseded instead of overwriting the outcome.
+type CampaignReviewProgress string
+
+const (
+	CampaignReviewProgressProcessing   CampaignReviewProgress = "processing"
+	CampaignReviewProgressManualReview CampaignReviewProgress = "manual_review"
+	CampaignReviewProgressApproved     CampaignReviewProgress = "approved"
+	CampaignReviewProgressSuperseded   CampaignReviewProgress = "superseded"
+)
+
+// String returns the string representation of the review progress.
+func (p CampaignReviewProgress) String() string {
+	return string(p)
+}
+
+// Valid reports whether the progress is one of the persisted states.
+func (p CampaignReviewProgress) Valid() bool {
+	switch p {
+	case CampaignReviewProgressProcessing, CampaignReviewProgressManualReview,
+		CampaignReviewProgressApproved, CampaignReviewProgressSuperseded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Terminal reports whether the review can no longer advance automatically.
+// Both resolved outcomes are final for this review row; a new evaluation
+// requires a deliberate new decision by an administrator, not a silent
+// overwrite of the recorded outcome.
+func (p CampaignReviewProgress) Terminal() bool {
+	return p == CampaignReviewProgressApproved || p == CampaignReviewProgressSuperseded
+}
+
+// Scan implements sql.Scanner so persisted states load into the typed value.
+func (p *CampaignReviewProgress) Scan(value any) error {
+	if value == nil {
+		*p = ""
+		return nil
+	}
+	switch v := value.(type) {
+	case string:
+		*p = CampaignReviewProgress(v)
+	case []byte:
+		*p = CampaignReviewProgress(string(v))
+	default:
+		return fmt.Errorf("cannot scan %T into CampaignReviewProgress", value)
+	}
+	return nil
+}
+
+// Value implements driver.Valuer so an unknown state is rejected before the
+// database CHECK constraint has to reject it.
+func (p CampaignReviewProgress) Value() (driver.Value, error) {
+	if !p.Valid() {
+		return nil, fmt.Errorf("invalid CampaignReviewProgress: %s", p)
+	}
+	return string(p), nil
+}
+
+// CampaignReview is the single review row for a campaign. The unique
+// campaign_id is the concurrency guard: a repeated finalization finds the
+// existing row instead of starting a second evaluation. The row stores only the
+// latest outcome of each stage, not an attempt history, and never stores the
+// raw provider response body.
+type CampaignReview struct {
+	ID         uint64                 `gorm:"column:id;primaryKey;autoIncrement"                       json:"id"`
+	CampaignID uint                   `gorm:"column:campaign_id;not null;uniqueIndex:uk_campaign_reviews_campaign_id" json:"campaign_id"`
+	Progress   CampaignReviewProgress `gorm:"column:progress;type:varchar(32);not null;default:processing;index:idx_campaign_reviews_progress_updated_at,priority:1" json:"progress"`
+	// CurrentStage is set while a stage is running and cleared when the review
+	// reaches a durable outcome.
+	CurrentStage *CampaignReviewStage `gorm:"column:current_stage;type:varchar(32)" json:"current_stage,omitempty"`
+	// InputSnapshot freezes the reviewed campaign facts. InputHash is the
+	// SHA-256 of that snapshot and is checked again before any automatic
+	// approval, so a campaign edited after the review started is never
+	// approved from stale inputs.
+	InputSnapshot json.RawMessage `gorm:"column:input_snapshot;type:jsonb;not null;default:'{}'" json:"input_snapshot"`
+	InputHash     string          `gorm:"column:input_hash;type:char(64);not null"                     json:"input_hash"`
+
+	AlgorithmicDecision          *ReviewDecision `gorm:"column:algorithmic_decision;type:varchar(32)"    json:"algorithmic_decision,omitempty"`
+	AlgorithmicScore             *float64        `gorm:"column:algorithmic_score;type:double precision"   json:"algorithmic_score,omitempty"`
+	AlgorithmicExplanation       *string         `gorm:"column:algorithmic_explanation;type:text"        json:"algorithmic_explanation,omitempty"`
+	AlgorithmicErrorCode         *string         `gorm:"column:algorithmic_error_code;type:text"         json:"algorithmic_error_code,omitempty"`
+	AlgorithmicErrorMessage      *string         `gorm:"column:algorithmic_error_message;type:text"      json:"algorithmic_error_message,omitempty"`
+	AlgorithmicPolicyVersion     *string         `gorm:"column:algorithmic_policy_version;type:text"     json:"algorithmic_policy_version,omitempty"`
+	AlgorithmicRuleContributions json.RawMessage `gorm:"column:algorithmic_rule_contributions;type:jsonb" json:"algorithmic_rule_contributions,omitempty"`
+	AlgorithmicEvaluatedAt       *time.Time      `gorm:"column:algorithmic_evaluated_at"                  json:"algorithmic_evaluated_at,omitempty"`
+
+	AIDecision         *ReviewDecision `gorm:"column:ai_decision;type:varchar(32)"      json:"ai_decision,omitempty"`
+	AIScore            *float64        `gorm:"column:ai_score;type:double precision"     json:"ai_score,omitempty"`
+	AIExplanation      *string         `gorm:"column:ai_explanation;type:text"           json:"ai_explanation,omitempty"`
+	AIErrorCode        *string         `gorm:"column:ai_error_code;type:text"            json:"ai_error_code,omitempty"`
+	AIErrorMessage     *string         `gorm:"column:ai_error_message;type:text"         json:"ai_error_message,omitempty"`
+	AIPolicyVersion    *string         `gorm:"column:ai_policy_version;type:text"        json:"ai_policy_version,omitempty"`
+	AIModelName        *string         `gorm:"column:ai_model_name;type:text"            json:"ai_model_name,omitempty"`
+	AIProviderResponse *string         `gorm:"column:ai_provider_response_id;type:text"  json:"ai_provider_response_id,omitempty"`
+	AIEvaluatedAt      *time.Time      `gorm:"column:ai_evaluated_at"                    json:"ai_evaluated_at,omitempty"`
+
+	CompletedAt *time.Time `gorm:"column:completed_at" json:"completed_at,omitempty"`
+	CreatedAt   time.Time  `gorm:"column:created_at;not null;default:CURRENT_TIMESTAMP" json:"created_at"`
+	UpdatedAt   time.Time  `gorm:"column:updated_at;not null;default:CURRENT_TIMESTAMP;index:idx_campaign_reviews_progress_updated_at,priority:2" json:"updated_at"`
+}
+
+// TableName returns the table name for the model.
+func (CampaignReview) TableName() string {
+	return "campaign_reviews"
+}
+
+// Classification derives the externally reported classification from both
+// persisted stage decisions. It is never stored: a single source of truth keeps
+// the row, the admin filter, and the notification text in agreement.
+func (r CampaignReview) Classification() string {
+	return ClassifyCampaignReview(r.AlgorithmicDecision, r.AIDecision)
+}
+
+// CampaignReviewSummary is the projection used when a page of campaigns is
+// listed. It exposes only the columns admin filters and badges need, so a list
+// request never loads explanations, snapshots, or rule details.
+type CampaignReviewSummary struct {
+	CampaignID          uint                   `gorm:"column:campaign_id"          json:"campaign_id"`
+	Progress            CampaignReviewProgress `gorm:"column:progress"             json:"progress"`
+	AlgorithmicDecision *ReviewDecision        `gorm:"column:algorithmic_decision" json:"algorithmic_decision,omitempty"`
+	AIDecision          *ReviewDecision        `gorm:"column:ai_decision"          json:"ai_decision,omitempty"`
+	UpdatedAt           time.Time              `gorm:"column:updated_at"           json:"updated_at"`
+}
+
+// Classification derives the reported classification for the summary.
+func (s CampaignReviewSummary) Classification() string {
+	return ClassifyCampaignReview(s.AlgorithmicDecision, s.AIDecision)
+}
+
+// ClassifyCampaignReview combines the decisions of both stages. A suspicious
+// decision always wins; "not suspicious" requires both stages to explicitly
+// pass; any missing or unconfigured stage stays unclassified. The absence of a
+// review row is a separate state ("missing") owned by callers, never reported
+// here as unclassified.
+func ClassifyCampaignReview(algorithmic, ai *ReviewDecision) string {
+	if (algorithmic != nil && *algorithmic == ReviewSuspicious) ||
+		(ai != nil && *ai == ReviewSuspicious) {
+		return CampaignReviewClassificationSuspicious
+	}
+	if algorithmic != nil && algorithmic.Passed() && ai != nil && ai.Passed() {
+		return CampaignReviewClassificationNotSuspicious
+	}
+	return CampaignReviewClassificationUnclassified
+}
+
+// NewCampaignReview freezes the reviewed input into a new review row. Callers
+// persist the row before running any stage, so a crash leaves a resumable
+// record instead of losing which inputs were reviewed.
+func NewCampaignReview(input CampaignReviewInput, at time.Time) (*CampaignReview, error) {
+	hash, err := input.Hash()
+	if err != nil {
+		return nil, err
+	}
+	snapshot, err := json.Marshal(input)
+	if err != nil {
+		return nil, fmt.Errorf("campaign review input snapshot: %w", err)
+	}
+	stage := CampaignReviewStageAlgorithmic
+	createdAt := at.UTC()
+	return &CampaignReview{
+		CampaignID:    input.CampaignID,
+		Progress:      CampaignReviewProgressProcessing,
+		CurrentStage:  &stage,
+		InputSnapshot: snapshot,
+		InputHash:     hash,
+		CreatedAt:     createdAt,
+		UpdatedAt:     createdAt,
+	}, nil
+}
+
+// RecordAlgorithmicResult copies the rule-based stage outcome into the row.
+// Errors are stored separately from the decision, and a nil score stays NULL so
+// "no score computed" cannot be read as a low suspicion score.
+func (r *CampaignReview) RecordAlgorithmicResult(result CampaignReviewAlgorithmicResult, at time.Time) error {
+	if !result.Decision.Valid() {
+		return fmt.Errorf("invalid campaign review algorithmic decision %q", result.Decision)
+	}
+	decision := result.Decision
+	r.AlgorithmicDecision = &decision
+	r.AlgorithmicScore = cloneFloat64(result.SuspiciousnessScore)
+	r.AlgorithmicExplanation = nilIfEmpty(result.Explanation)
+	r.AlgorithmicPolicyVersion = cloneString(result.PolicyVersion)
+	r.AlgorithmicErrorCode = nil
+	r.AlgorithmicErrorMessage = nil
+	if result.Error != nil {
+		r.AlgorithmicErrorCode = nilIfEmpty(result.Error.Code)
+		r.AlgorithmicErrorMessage = nilIfEmpty(result.Error.Message)
+	}
+	r.AlgorithmicRuleContributions = nil
+	if len(result.RuleContributions) > 0 {
+		encoded, err := json.Marshal(result.RuleContributions)
+		if err != nil {
+			return fmt.Errorf("campaign review rule contributions: %w", err)
+		}
+		r.AlgorithmicRuleContributions = encoded
+	}
+	evaluatedAt := at.UTC()
+	r.AlgorithmicEvaluatedAt = &evaluatedAt
+	return nil
+}
+
+// RecordAIResult copies the AI stage outcome into the row. Provider bookkeeping
+// is limited to the model name and response identifier.
+func (r *CampaignReview) RecordAIResult(result CampaignReviewAIResult, at time.Time) error {
+	if !result.Decision.Valid() {
+		return fmt.Errorf("invalid campaign review AI decision %q", result.Decision)
+	}
+	decision := result.Decision
+	r.AIDecision = &decision
+	r.AIScore = cloneFloat64(result.SuspiciousnessScore)
+	r.AIExplanation = nilIfEmpty(result.Explanation)
+	r.AIPolicyVersion = cloneString(result.PolicyVersion)
+	r.AIModelName = nilIfEmpty(result.ModelName)
+	r.AIProviderResponse = cloneString(result.ProviderResponseID)
+	r.AIErrorCode = nil
+	r.AIErrorMessage = nil
+	if result.Error != nil {
+		r.AIErrorCode = nilIfEmpty(result.Error.Code)
+		r.AIErrorMessage = nilIfEmpty(result.Error.Message)
+	}
+	evaluatedAt := at.UTC()
+	r.AIEvaluatedAt = &evaluatedAt
+	return nil
+}
+
+func nilIfEmpty(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
+func cloneString(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
+}
+
+func cloneFloat64(value *float64) *float64 {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
 }

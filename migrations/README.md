@@ -371,3 +371,17 @@ invoice revision, while cleanup candidates are indexed by status and update
 time. The down migration drops the metadata table and does not remove files
 from the shared upload volume; remove persisted files separately before
 rolling this migration back.
+
+### `0182`: campaign reviews
+
+Stores exactly one review per campaign (`uk_campaign_reviews_campaign_id`), so
+repeated finalization attempts cannot start a second evaluation. The row keeps
+only the latest outcome of each stage with its score, explanation, policy
+version, and sanitized error, plus a frozen `input_snapshot`/`input_hash` pair
+that a later automatic approval must re-verify. It deliberately stores no
+attempt history, no model prompt, and no raw provider body. Progress is
+constrained to `processing`, `manual_review`, `approved`, and `superseded`, and
+each stage decision is constrained to `pass`, `suspicious`, or `unconfigured`
+so a provider outage can never be read as a suspicion verdict. The down
+migration drops the table and discards every stored review; reviews are derived
+data that a later review run can regenerate.
