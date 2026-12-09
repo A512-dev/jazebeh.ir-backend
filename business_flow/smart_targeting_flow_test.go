@@ -9,6 +9,7 @@ import (
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
 	"github.com/amirphl/Yamata-no-Orochi/models"
+	"github.com/amirphl/Yamata-no-Orochi/repository"
 )
 
 type smartTargetingEvaluationReadStub struct {
@@ -250,20 +251,22 @@ func TestSmartTargetingTagItemMapsEveryField(t *testing.T) {
 	testCTR := 0.12
 	overallCTR := 0.34
 	row := &models.SmartTargetingTagRow{
-		TagID:                 9,
-		TagName:               "tag-name",
-		TagDisplayTitle:       &displayTitle,
-		TagAudiencePersona:    &audiencePersona,
-		TagAudienceCount:      &capacity,
-		BundlePersonaFitScore: &fitScore,
-		EvaluationRunID:       &evaluationRunID,
-		FitLevel:              &fitLevel,
-		RelationType:          &relationType,
-		Reason:                &reason,
-		TestPhaseAvgCTR:       &testCTR,
-		OverallAvgCTR:         &overallCTR,
-		UsedInBundle:          true,
-		Selected:              true,
+		TagID:                   9,
+		TagName:                 "tag-name",
+		TagDisplayTitle:         &displayTitle,
+		TagAudiencePersona:      &audiencePersona,
+		TagAudienceCount:        &capacity,
+		BundlePersonaFitScore:   &fitScore,
+		EvaluationRunID:         &evaluationRunID,
+		FitLevel:                &fitLevel,
+		RelationType:            &relationType,
+		Reason:                  &reason,
+		TestPhaseAvgCTR:         &testCTR,
+		OverallAvgCTR:           &overallCTR,
+		UsedInBundle:            true,
+		Selected:                true,
+		UsedInCampaign:          true,
+		AttributedAudienceCount: 4,
 	}
 
 	got := smartTargetingTagItem(row)
@@ -277,7 +280,9 @@ func TestSmartTargetingTagItemMapsEveryField(t *testing.T) {
 		got.TestPhaseAvgCTR != row.TestPhaseAvgCTR ||
 		got.OverallAvgCTR != row.OverallAvgCTR ||
 		got.UsedInBundle != row.UsedInBundle ||
-		got.Selected != row.Selected {
+		got.Selected != row.Selected ||
+		got.UsedInCampaign != row.UsedInCampaign ||
+		got.AttributedAudienceCount != row.AttributedAudienceCount {
 		t.Fatalf("incomplete Smart Targeting tag mapping: %#v", got)
 	}
 }
@@ -367,5 +372,251 @@ func TestValidateCreateSmartTargetingAllowsEmptyLevelsAndRequiresTags(t *testing
 	req.SelectedTagIDs = nil
 	if err := flow.validateCreateCampaignRequest(t.Context(), req); !errors.Is(err, ErrSmartTargetingTagsRequired) {
 		t.Fatalf("Smart request without tags error = %v", err)
+	}
+}
+
+type smartTargetingCampaignRepoStub struct {
+	repository.CampaignRepository
+	campaign *models.Campaign
+	err      error
+}
+
+func (s *smartTargetingCampaignRepoStub) ByUUID(context.Context, string) (*models.Campaign, error) {
+	return s.campaign, s.err
+}
+
+type smartTargetingBundleRepoStub struct {
+	repository.BundleRepository
+	bundle *models.Bundle
+}
+
+func (s *smartTargetingBundleRepoStub) ByID(context.Context, uint) (*models.Bundle, error) {
+	return s.bundle, nil
+}
+
+const smartTargetingTestCampaignUUID = "4a54766e-4330-4cff-8658-bcd3c742b469"
+
+func TestBundleSelectedCampaignUUIDValidatesRequiredContext(t *testing.T) {
+	tests := []struct {
+		name    string
+		used    bool
+		uuid    string
+		want    string
+		wantErr bool
+	}{
+		{name: "filter requires campaign context", used: true, uuid: "   ", wantErr: true},
+		{name: "trims supplied context", used: true, uuid: "  " + smartTargetingTestCampaignUUID + "  ", want: smartTargetingTestCampaignUUID},
+		{name: "context stays optional", uuid: ""},
+		{name: "context without filter", uuid: smartTargetingTestCampaignUUID, want: smartTargetingTestCampaignUUID},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := bundleSelectedCampaignUUID(&dto.ListSmartTargetingTagsRequest{
+				SelectedCampaignUUID: tt.uuid,
+				UsedInCampaignOnly:   tt.used,
+			})
+			if tt.wantErr {
+				if !errors.Is(err, ErrSelectedCampaignUUIDRequired) {
+					t.Fatalf("error = %v, want ErrSelectedCampaignUUIDRequired", err)
+				}
+				var businessErr *BusinessError
+				if !errors.As(err, &businessErr) || businessErr.Code != "MISSING_SELECTED_CAMPAIGN_UUID" {
+					t.Fatalf("business error = %v, want MISSING_SELECTED_CAMPAIGN_UUID", err)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Fatalf("selected campaign UUID = (%q, %v), want (%q, nil)", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestSelectedBundleCampaignRejectsForeignCampaign(t *testing.T) {
+	bundleID := uint(7)
+	otherBundleID := uint(8)
+	tests := []struct {
+		name     string
+		campaign *models.Campaign
+		wantID   uint
+		wantErr  error
+	}{
+		{
+			name:     "campaign in requested bundle",
+			campaign: &models.Campaign{ID: 77, CustomerID: 5, BundleID: &bundleID},
+			wantID:   77,
+		},
+		{
+			name:     "campaign in another bundle",
+			campaign: &models.Campaign{ID: 78, CustomerID: 5, BundleID: &otherBundleID},
+			wantErr:  ErrCampaignBundleMismatch,
+		},
+		{
+			name:     "campaign owned by another customer",
+			campaign: &models.Campaign{ID: 79, CustomerID: 6, BundleID: &bundleID},
+			wantErr:  ErrCampaignAccessDenied,
+		},
+		{name: "campaign not found", wantErr: ErrCampaignNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			flow := &SmartTargetingFlowImpl{campaignRepo: &smartTargetingCampaignRepoStub{campaign: tt.campaign}}
+			got, err := flow.selectedBundleCampaign(t.Context(), 5, bundleID, smartTargetingTestCampaignUUID)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("error = %v, want %v", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || got != tt.wantID {
+				t.Fatalf("campaign ID = (%d, %v), want (%d, nil)", got, err, tt.wantID)
+			}
+		})
+	}
+}
+
+func TestListBundleTagsAppliesCampaignSelectionContext(t *testing.T) {
+	bundleID := uint(7)
+	bundle := &models.Bundle{ID: bundleID, CustomerID: 5}
+	campaign := &models.Campaign{ID: 77, CustomerID: 5, BundleID: &bundleID}
+	selection := &samplingSelectedTagRepositoryStub{selected: []*models.CampaignSelectedTag{
+		{TagID: 9, SelectionOrder: 0},
+		{TagID: 2, SelectionOrder: 1},
+	}}
+	flow := &SmartTargetingFlowImpl{
+		campaignRepo:   &smartTargetingCampaignRepoStub{campaign: campaign},
+		bundleRepo:     &smartTargetingBundleRepoStub{bundle: bundle},
+		selectionRepo:  selection,
+		evaluationRepo: &smartTargetingEvaluationReadStub{},
+	}
+
+	response, err := flow.ListBundleTags(t.Context(), &dto.ListSmartTargetingTagsRequest{
+		CustomerID:           5,
+		BundleID:             bundleID,
+		SelectedCampaignUUID: "  " + smartTargetingTestCampaignUUID + " ",
+		UsedInCampaignOnly:   true,
+		Page:                 1,
+		PageSize:             20,
+	})
+	if err != nil {
+		t.Fatalf("ListBundleTags() error = %v", err)
+	}
+	if selection.campaignID != campaign.ID || selection.bundleID != bundleID || !selection.usedInCampaignOnly {
+		t.Fatalf("repository context = (campaign %d, bundle %d, used %t), want (77, 7, true)",
+			selection.campaignID, selection.bundleID, selection.usedInCampaignOnly)
+	}
+	if len(response.SelectedTagIDs) != 2 || response.SelectedTagIDs[0] != 9 || response.SelectedTagIDs[1] != 2 {
+		t.Fatalf("selected tag IDs = %v, want [9 2]", response.SelectedTagIDs)
+	}
+	if response.Summary.SelectedTagCount != 2 {
+		t.Fatalf("selection summary = %#v, want 2 selected tags", response.Summary)
+	}
+	if response.EffectiveSortBy != "database_order" || response.EffectiveSortDirection != "asc" {
+		t.Fatalf("bundle default ordering = (%q, %q), want database_order asc",
+			response.EffectiveSortBy, response.EffectiveSortDirection)
+	}
+}
+
+func TestListBundleTagsWithoutCampaignContextKeepsEmptySelection(t *testing.T) {
+	bundle := &models.Bundle{ID: 7, CustomerID: 5}
+	selection := &samplingSelectedTagRepositoryStub{selected: []*models.CampaignSelectedTag{{TagID: 9}}}
+	flow := &SmartTargetingFlowImpl{
+		campaignRepo:   &smartTargetingCampaignRepoStub{},
+		bundleRepo:     &smartTargetingBundleRepoStub{bundle: bundle},
+		selectionRepo:  selection,
+		evaluationRepo: &smartTargetingEvaluationReadStub{},
+	}
+
+	response, err := flow.ListBundleTags(t.Context(), &dto.ListSmartTargetingTagsRequest{
+		CustomerID: 5, BundleID: 7, Page: 1, PageSize: 20,
+	})
+	if err != nil {
+		t.Fatalf("ListBundleTags() error = %v", err)
+	}
+	if response.SelectedTagIDs == nil || len(response.SelectedTagIDs) != 0 {
+		t.Fatalf("selected tag IDs = %#v, want an empty non-nil slice", response.SelectedTagIDs)
+	}
+	if response.Summary.SelectedTagCount != 0 || response.Summary.SelectedRawCapacity != 0 {
+		t.Fatalf("selection summary = %#v, want zero values", response.Summary)
+	}
+	if selection.campaignID != 0 || selection.usedInCampaignOnly {
+		t.Fatalf("selection data was queried without campaign context: %#v", selection)
+	}
+}
+
+func TestListBundleTagsRejectsUsedInCampaignWithoutCampaignUUID(t *testing.T) {
+	flow := &SmartTargetingFlowImpl{}
+	_, err := flow.ListBundleTags(t.Context(), &dto.ListSmartTargetingTagsRequest{
+		CustomerID: 5, BundleID: 7, UsedInCampaignOnly: true, Page: 1, PageSize: 20,
+	})
+	if !errors.Is(err, ErrSelectedCampaignUUIDRequired) {
+		t.Fatalf("error = %v, want ErrSelectedCampaignUUIDRequired", err)
+	}
+	var businessErr *BusinessError
+	if !errors.As(err, &businessErr) || businessErr.Code != "MISSING_SELECTED_CAMPAIGN_UUID" {
+		t.Fatalf("business error = %v, want MISSING_SELECTED_CAMPAIGN_UUID", err)
+	}
+}
+
+func TestListBundleTagsRejectsCampaignFromAnotherBundle(t *testing.T) {
+	requestedBundleID := uint(7)
+	otherBundleID := uint(8)
+	selection := &samplingSelectedTagRepositoryStub{}
+	flow := &SmartTargetingFlowImpl{
+		campaignRepo: &smartTargetingCampaignRepoStub{campaign: &models.Campaign{
+			ID: 78, CustomerID: 5, BundleID: &otherBundleID,
+		}},
+		bundleRepo:     &smartTargetingBundleRepoStub{bundle: &models.Bundle{ID: requestedBundleID, CustomerID: 5}},
+		selectionRepo:  selection,
+		evaluationRepo: &smartTargetingEvaluationReadStub{},
+	}
+
+	_, err := flow.ListBundleTags(t.Context(), &dto.ListSmartTargetingTagsRequest{
+		CustomerID:           5,
+		BundleID:             requestedBundleID,
+		SelectedCampaignUUID: smartTargetingTestCampaignUUID,
+		Page:                 1,
+		PageSize:             20,
+	})
+	if !errors.Is(err, ErrCampaignBundleMismatch) {
+		t.Fatalf("error = %v, want ErrCampaignBundleMismatch", err)
+	}
+	if selection.campaignID != 0 || selection.bundleID != 0 {
+		t.Fatalf("tag list ran before mismatch rejection: %#v", selection)
+	}
+}
+
+func TestListTagsPopulatesSelectionForCampaignRoute(t *testing.T) {
+	bundleID := uint(7)
+	method := models.CampaignAudienceTargetingSmart
+	campaign := &models.Campaign{
+		ID:         77,
+		BundleID:   &bundleID,
+		CustomerID: 5,
+		Phase:      models.CampaignPhaseExecution,
+		Spec:       models.CampaignSpec{AudienceTargetingMethod: &method},
+	}
+	selection := &samplingSelectedTagRepositoryStub{selected: []*models.CampaignSelectedTag{{TagID: 5}}}
+	flow := &SmartTargetingFlowImpl{
+		campaignRepo:   &smartTargetingCampaignRepoStub{campaign: campaign},
+		selectionRepo:  selection,
+		evaluationRepo: &smartTargetingEvaluationReadStub{currentScoreCount: 2},
+	}
+
+	response, err := flow.ListTags(t.Context(), &dto.ListSmartTargetingTagsRequest{
+		CustomerID: 5, CampaignUUID: smartTargetingTestCampaignUUID, Page: 1, PageSize: 20,
+	})
+	if err != nil {
+		t.Fatalf("ListTags() error = %v", err)
+	}
+	if selection.campaignID != campaign.ID || selection.usedInCampaignOnly {
+		t.Fatalf("campaign route selection context = %#v, want campaign 77 without the bundle filter", selection)
+	}
+	if len(response.SelectedTagIDs) != 1 || response.SelectedTagIDs[0] != 5 {
+		t.Fatalf("selected tag IDs = %v, want [5]", response.SelectedTagIDs)
+	}
+	if response.EffectiveSortBy != "execution_default" || response.EffectiveSortDirection != "desc" {
+		t.Fatalf("execution ordering = (%q, %q), want execution_default desc",
+			response.EffectiveSortBy, response.EffectiveSortDirection)
 	}
 }

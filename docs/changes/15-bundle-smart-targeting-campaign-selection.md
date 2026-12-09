@@ -27,3 +27,10 @@ attribution counts without switching to the campaign-scoped endpoint.
 ## Work log
 
 1. Read model, DTO, error sentinels, repository query support, and call sites.
+2. Business flow: early `MISSING_SELECTED_CAMPAIGN_UUID` rejection, campaign
+   ownership and bundle membership checks before any tag or selection query,
+   `used_in_campaign` forwarding to the repository filter, a shared
+   selection-response helper for both tag routes, and preserved bundle sorting
+   defaults. Added flow tests for required context, trimming, cross-customer
+   and cross-bundle rejection, selection summary population, the no-context
+   path, and campaign-route execution ordering.

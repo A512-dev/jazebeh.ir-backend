@@ -168,6 +168,10 @@ type smartTargetingTagListSource struct {
 	campaignID          uint
 	evaluationAvailable bool
 	executionPhase      bool
+	// usedInCampaignOnly restricts the table to tags saved in campaignID's
+	// selection. Bundle-scoped reads set it from the request; campaign-scoped
+	// reads always list every available tag.
+	usedInCampaignOnly bool
 }
 
 func smartTargetingTagListOffset(req *dto.ListSmartTargetingTagsRequest) (int, error) {
@@ -213,7 +217,7 @@ func (s *SmartTargetingFlowImpl) listAvailableTags(
 		source.campaignID,
 		search,
 		req.Capacity,
-		false,
+		source.usedInCampaignOnly,
 		sortBy,
 		direction,
 		req.PageSize,
@@ -265,29 +269,65 @@ func (s *SmartTargetingFlowImpl) ListTags(
 	if err != nil {
 		return nil, err
 	}
-	selected, err := s.selectionRepo.ListSelected(ctx, campaign.ID)
-	if err != nil {
-		return nil, NewBusinessError("SMART_TARGETING_SELECTION_LOOKUP_FAILED", "Failed to load selected tags", err)
-	}
-	summary, err := s.selectionRepo.Summary(ctx, campaign.ID)
-	if err != nil {
-		return nil, NewBusinessError("SMART_TARGETING_SELECTION_LOOKUP_FAILED", "Failed to load selection summary", err)
-	}
-	response.SelectedTagIDs = make([]uint, 0, len(selected))
-	for _, item := range selected {
-		response.SelectedTagIDs = append(response.SelectedTagIDs, item.TagID)
-	}
-	response.Summary = dto.SmartTargetingSelectionSummary{
-		SelectedTagCount:    summary.SelectedTagCount,
-		SelectedRawCapacity: summary.SelectedRawCapacity,
+	if err := s.applySelectionState(ctx, campaign.ID, response); err != nil {
+		return nil, err
 	}
 	return response, nil
 }
 
-// ListBundleTags returns the selectable tag table before a campaign exists.
-// Ownership is checked against the bundle. Selection state and summary are
-// explicitly empty because selected IDs are submitted atomically when the
-// campaign is created.
+// bundleSelectedCampaignUUID normalizes the optional campaign context for the
+// bundle-scoped list. A campaign UUID is mandatory when the caller asks to
+// filter by saved campaign selection, so this rejects that combination before
+// any database work.
+func bundleSelectedCampaignUUID(req *dto.ListSmartTargetingTagsRequest) (string, error) {
+	if req == nil {
+		return "", nil
+	}
+	selectedCampaignUUID := strings.TrimSpace(req.SelectedCampaignUUID)
+	if req.UsedInCampaignOnly && selectedCampaignUUID == "" {
+		return "", NewBusinessError(
+			"MISSING_SELECTED_CAMPAIGN_UUID",
+			"selected_campaign_uuid is required when used_in_campaign is true",
+			ErrSelectedCampaignUUIDRequired,
+		)
+	}
+	return selectedCampaignUUID, nil
+}
+
+// selectedBundleCampaign resolves the optional campaign context for a
+// bundle-scoped tag list. Reusing ownedCampaign keeps customer isolation and
+// UUID validation consistent with the campaign-scoped endpoints, and the
+// bundle comparison prevents a caller from reading selection state through a
+// bundle that does not own the campaign.
+func (s *SmartTargetingFlowImpl) selectedBundleCampaign(
+	ctx context.Context,
+	customerID, bundleID uint,
+	selectedCampaignUUID string,
+) (uint, error) {
+	if selectedCampaignUUID == "" {
+		return 0, nil
+	}
+	campaign, err := s.ownedCampaign(ctx, customerID, selectedCampaignUUID)
+	if err != nil {
+		return 0, err
+	}
+	if *campaign.BundleID != bundleID {
+		return 0, NewBusinessError(
+			"CAMPAIGN_BUNDLE_MISMATCH",
+			"Campaign does not belong to the requested bundle",
+			ErrCampaignBundleMismatch,
+		)
+	}
+	return campaign.ID, nil
+}
+
+// ListBundleTags returns the selectable tag table for an owned bundle with
+// optional campaign context. When selected_campaign_uuid is supplied, tag rows
+// report that campaign's saved selection and scheduler attribution, and the
+// response includes the complete persisted selection and summary.
+// used_in_campaign=true narrows the table to tags saved in that selection.
+// Without campaign context the selection stays empty and attribution counts
+// remain zero.
 func (s *SmartTargetingFlowImpl) ListBundleTags(
 	ctx context.Context,
 	req *dto.ListSmartTargetingTagsRequest,
@@ -299,6 +339,10 @@ func (s *SmartTargetingFlowImpl) ListBundleTags(
 	if req.CustomerID == 0 {
 		return nil, NewBusinessError("MISSING_CUSTOMER_ID", "Customer ID is required", ErrCustomerNotFound)
 	}
+	selectedCampaignUUID, err := bundleSelectedCampaignUUID(req)
+	if err != nil {
+		return nil, err
+	}
 	bundle, err := s.bundleRepo.ByID(ctx, req.BundleID)
 	if err != nil {
 		return nil, NewBusinessError("BUNDLE_LOOKUP_FAILED", "Failed to lookup bundle", err)
@@ -309,22 +353,65 @@ func (s *SmartTargetingFlowImpl) ListBundleTags(
 	if bundle.CustomerID != req.CustomerID {
 		return nil, NewBusinessError("BUNDLE_ACCESS_DENIED", "Bundle access denied", ErrBundleAccessDenied)
 	}
+	campaignID, err := s.selectedBundleCampaign(ctx, req.CustomerID, bundle.ID, selectedCampaignUUID)
+	if err != nil {
+		return nil, err
+	}
 	evaluated, err := s.evaluationAvailable(ctx, bundle.ID)
 	if err != nil {
 		return nil, NewBusinessError("SMART_TARGETING_EVALUATION_LOOKUP_FAILED", "Failed to lookup bundle evaluation", err)
 	}
 	response, err := s.listAvailableTags(ctx, req, smartTargetingTagListSource{
-		bundleID: bundle.ID, evaluationAvailable: evaluated,
+		bundleID: bundle.ID,
+		// Execution-phase ordering stays campaign-route-only, so the bundle
+		// table keeps its existing default even for Execution campaigns.
+		campaignID:          campaignID,
+		evaluationAvailable: evaluated,
+		usedInCampaignOnly:  req.UsedInCampaignOnly && campaignID != 0,
 	}, offset)
 	if err != nil {
 		return nil, err
 	}
-	response.SelectedTagIDs = []uint{}
-	response.Summary = dto.SmartTargetingSelectionSummary{
-		SelectedTagCount:    0,
-		SelectedRawCapacity: 0,
+	if err := s.applySelectionState(ctx, campaignID, response); err != nil {
+		return nil, err
 	}
 	return response, nil
+}
+
+// applySelectionState attaches the complete persisted selection and summary to
+// a tag-list response. A zero campaign ID means the read has no campaign
+// context, so selection data is skipped and the response stays explicitly
+// empty.
+func (s *SmartTargetingFlowImpl) applySelectionState(
+	ctx context.Context,
+	campaignID uint,
+	response *dto.ListSmartTargetingTagsResponse,
+) error {
+	if response == nil {
+		return nil
+	}
+	if campaignID == 0 {
+		response.SelectedTagIDs = []uint{}
+		response.Summary = dto.SmartTargetingSelectionSummary{}
+		return nil
+	}
+	selected, err := s.selectionRepo.ListSelected(ctx, campaignID)
+	if err != nil {
+		return NewBusinessError("SMART_TARGETING_SELECTION_LOOKUP_FAILED", "Failed to load selected tags", err)
+	}
+	summary, err := s.selectionRepo.Summary(ctx, campaignID)
+	if err != nil {
+		return NewBusinessError("SMART_TARGETING_SELECTION_LOOKUP_FAILED", "Failed to load selection summary", err)
+	}
+	response.SelectedTagIDs = make([]uint, 0, len(selected))
+	for _, item := range selected {
+		response.SelectedTagIDs = append(response.SelectedTagIDs, item.TagID)
+	}
+	response.Summary = dto.SmartTargetingSelectionSummary{
+		SelectedTagCount:    summary.SelectedTagCount,
+		SelectedRawCapacity: summary.SelectedRawCapacity,
+	}
+	return nil
 }
 
 // smartTargetingTagItem maps every read-model field into its API counterpart.
@@ -368,6 +455,11 @@ func smartTargetingTagItem(row *models.SmartTargetingTagRow) dto.SmartTargetingT
 		// same bundle. It deliberately does not treat an editable selection as use.
 		UsedInBundle: row.UsedInBundle,
 		Selected:     row.Selected,
+		// UsedInCampaign mirrors saved selection membership for the campaign
+		// context; AttributedAudienceCount reports persisted scheduler
+		// attribution separately, so a newly selected tag reports zero here.
+		UsedInCampaign:          row.UsedInCampaign,
+		AttributedAudienceCount: row.AttributedAudienceCount,
 	}
 }
 
