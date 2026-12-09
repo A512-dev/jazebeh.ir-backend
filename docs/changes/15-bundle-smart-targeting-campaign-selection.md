@@ -34,3 +34,10 @@ attribution counts without switching to the campaign-scoped endpoint.
    defaults. Added flow tests for required context, trimming, cross-customer
    and cross-bundle rejection, selection summary population, the no-context
    path, and campaign-route execution ordering.
+3. HTTP handler: parse and validate `used_in_campaign` (`INVALID_USED_IN_CAMPAIGN`
+   for non-boolean values), forward `selected_campaign_uuid`, map
+   `ErrSelectedCampaignUUIDRequired` to `MISSING_SELECTED_CAMPAIGN_UUID` and
+   `ErrCampaignBundleMismatch` to `CAMPAIGN_BUNDLE_MISMATCH` (both HTTP 400),
+   and document the new query parameters in the Swagger annotations. Added
+   handler tests for query forwarding, defaults, rejected input, flow error
+   mapping, and missing authentication.

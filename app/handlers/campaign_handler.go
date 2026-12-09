@@ -712,18 +712,24 @@ func (h *CampaignHandler) ListSmartTargetingTags(c fiber.Ctx) error {
 	return h.SuccessResponse(c, fiber.StatusOK, "Smart Targeting tags retrieved successfully", res)
 }
 
-// ListBundleSmartTargetingTags returns available tags before campaign creation.
+// ListBundleSmartTargetingTags returns the bundle tag table, optionally scoped to a campaign.
 // @Summary List bundle Smart Targeting tags
 // @Description Returns a page of tags for an owned bundle before a campaign exists, including whether each tag was scheduler-used in an
 // operational campaign of the bundle, materialized Bundle/tag Test totals and CTR, plus Bundle/tag overall CTR. A tag is scheduler-used
 // only when an audience attribution exists for a running, interrupted, executed, or expired campaign; both Test and Execution phases count.
-// When current score rows exist, fit scores and score explanations come from that completed evaluation snapshot while names, display titles,
-// personas, and capacities are read from the live tag catalog; otherwise the endpoint falls back to active live tags with null evaluation
-// fields. selected_tag_ids and the selection summary are empty; submit chosen IDs with campaign creation.
+// When selected_campaign_uuid is supplied the rows also report that campaign's saved selection and the number of audiences the scheduler
+// attributed to the tag, and the response carries the complete selected_tag_ids set plus the selection capacity summary. Setting
+// used_in_campaign=true returns only tags saved in that campaign's selection and requires selected_campaign_uuid. Without campaign
+// context, per-campaign selection state is empty and only the row-level used_in_campaign flag is available; submit chosen IDs with
+// campaign creation. When current score rows exist, fit scores and score explanations come from that completed evaluation snapshot while
+// names, display titles, personas, and capacities are read from the live tag catalog; otherwise the endpoint falls back to active live
+// tags with null evaluation fields.
 // @Tags Bundles
 // @Produce json
 // @Security BearerAuth
 // @Param id path int true "Owned bundle ID" minimum(1)
+// @Param selected_campaign_uuid query string false "Owned campaign UUID that scopes selection state, attribution counts, and the used_in_campaign filter" format(uuid)
+// @Param used_in_campaign query boolean false "Return only tags saved in the selected campaign's selection; requires selected_campaign_uuid"
 // @Param search query string false "Case-insensitive tag name or display-title search (maximum 200 characters)"
 // @Param capacity query integer false "Return tags with capacity strictly greater than this value" minimum(0)
 // @Param sort_by query string false "Sort field. bundle_persona_fit_score requires a completed bundle evaluation."
@@ -732,12 +738,12 @@ func (h *CampaignHandler) ListSmartTargetingTags(c fiber.Ctx) error {
 // @Param page query int false "Page number" default(1) minimum(1)
 // @Param page_size query int false "Items per page; limit is accepted as a backward-compatible alias" default(20) minimum(1) maximum(100)
 // @Param limit query int false "Backward-compatible alias for page_size; ignored when page_size is supplied" minimum(1) maximum(100)
-// @Success 200 {object} dto.APIResponse{data=dto.ListSmartTargetingTagsResponse} "Available tag page"
-// @Failure 400 {object} dto.APIResponse "Invalid bundle ID, capacity, pagination, search, or sort; persona score unavailable"
+// @Success 200 {object} dto.APIResponse{data=dto.ListSmartTargetingTagsResponse} "Tag page and selection state for the optional campaign"
+// @Failure 400 {object} dto.APIResponse "Invalid bundle ID, campaign UUID, used_in_campaign, capacity, pagination, search, or sort; campaign from another bundle; persona score unavailable"
 // @Failure 401 {object} dto.APIResponse "Authentication required"
-// @Failure 403 {object} dto.APIResponse "Bundle belongs to another customer"
-// @Failure 404 {object} dto.APIResponse "Bundle not found"
-// @Failure 500 {object} dto.APIResponse "Tag or evaluation lookup failed"
+// @Failure 403 {object} dto.APIResponse "Bundle or selected campaign belongs to another customer"
+// @Failure 404 {object} dto.APIResponse "Bundle or selected campaign not found"
+// @Failure 500 {object} dto.APIResponse "Tag, evaluation, or selection lookup failed"
 // @Router /api/v1/bundles/{id}/smart-targeting/tags [get]
 func (h *CampaignHandler) ListBundleSmartTargetingTags(c fiber.Ctx) error {
 	customerID, ok := c.Locals("customer_id").(uint)
@@ -764,11 +770,17 @@ func (h *CampaignHandler) ListBundleSmartTargetingTags(c fiber.Ctx) error {
 	if err != nil {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid capacity", "INVALID_CAPACITY", nil)
 	}
+	usedInCampaignOnly, err := parseOptionalBoolQuery(c.Query("used_in_campaign"))
+	if err != nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid used_in_campaign", "INVALID_USED_IN_CAMPAIGN", nil)
+	}
 	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/bundles/:id/smart-targeting/tags", 30*time.Second)
 	defer cancel()
 	res, err := h.smartTargetingFlow.ListBundleTags(ctx, &dto.ListSmartTargetingTagsRequest{
 		CustomerID: customerID, BundleID: uint(bundleID), Search: c.Query("search"),
-		Capacity: capacity, SortBy: c.Query("sort_by"), SortDirection: c.Query("sort_direction"), Page: page, PageSize: pageSize,
+		Capacity: capacity, SortBy: c.Query("sort_by"), SortDirection: c.Query("sort_direction"),
+		SelectedCampaignUUID: c.Query("selected_campaign_uuid"), UsedInCampaignOnly: usedInCampaignOnly,
+		Page: page, PageSize: pageSize,
 	})
 	if err != nil {
 		return h.handleCampaignFlowError(
@@ -802,6 +814,22 @@ func parseOptionalNonNegativeInt64Query(value string) (*int64, error) {
 		return nil, errors.New("invalid non-negative integer")
 	}
 	return &parsed, nil
+}
+
+// parseOptionalBoolQuery parses an optional boolean query parameter. An
+// absent value defaults to false; anything other than a case-insensitive
+// true/false is rejected so that typos cannot silently disable a filter.
+func parseOptionalBoolQuery(value string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "":
+		return false, nil
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	default:
+		return false, errors.New("invalid boolean")
+	}
 }
 
 // maxPageForSmartTargetingOffset returns the greatest page whose zero-based
@@ -2024,6 +2052,30 @@ func (h *CampaignHandler) handleCampaignFlowError(c fiber.Ctx, err error, defaul
 			code = businessErr.Code
 		}
 		return h.ErrorResponse(c, fiber.StatusBadRequest, err.Error(), code, nil)
+	}
+	if errors.Is(err, businessflow.ErrSelectedCampaignUUIDRequired) {
+		message, code := businessflow.ErrSelectedCampaignUUIDRequired.Error(), "MISSING_SELECTED_CAMPAIGN_UUID"
+		if businessErr != nil {
+			if businessErr.Message != "" {
+				message = businessErr.Message
+			}
+			if businessErr.Code != "" {
+				code = businessErr.Code
+			}
+		}
+		return h.ErrorResponse(c, fiber.StatusBadRequest, message, code, nil)
+	}
+	if errors.Is(err, businessflow.ErrCampaignBundleMismatch) {
+		message, code := businessflow.ErrCampaignBundleMismatch.Error(), "CAMPAIGN_BUNDLE_MISMATCH"
+		if businessErr != nil {
+			if businessErr.Message != "" {
+				message = businessErr.Message
+			}
+			if businessErr.Code != "" {
+				code = businessErr.Code
+			}
+		}
+		return h.ErrorResponse(c, fiber.StatusBadRequest, message, code, nil)
 	}
 	if errors.Is(err, businessflow.ErrInvalidState) {
 		message, code := "Another request is already in progress", "INVALID_STATE"

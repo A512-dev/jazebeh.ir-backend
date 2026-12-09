@@ -41,4 +41,31 @@ func TestParseOptionalNonNegativeInt64Query(t *testing.T) {
 	}
 }
 
+func TestParseOptionalBoolQuery(t *testing.T) {
+	tests := []struct {
+		value   string
+		want    bool
+		wantErr bool
+	}{
+		{value: ""},
+		{value: "true", want: true},
+		{value: "TRUE", want: true},
+		{value: " true ", want: true},
+		{value: "false"},
+		{value: "False"},
+		{value: "1", wantErr: true},
+		{value: "0", wantErr: true},
+		{value: "yes", wantErr: true},
+	}
+	for _, tt := range tests {
+		got, err := parseOptionalBoolQuery(tt.value)
+		if (err != nil) != tt.wantErr {
+			t.Fatalf("parseOptionalBoolQuery(%q) error = %v, wantErr %t", tt.value, err, tt.wantErr)
+		}
+		if !tt.wantErr && got != tt.want {
+			t.Fatalf("parseOptionalBoolQuery(%q) = %t, want %t", tt.value, got, tt.want)
+		}
+	}
+}
+
 func int64Ptr(value int64) *int64 { return &value }
