@@ -4560,6 +4560,19 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "format": "uuid",
+                        "description": "Owned campaign UUID that scopes selection state, attribution counts, and the used_in_campaign filter",
+                        "name": "selected_campaign_uuid",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Return only tags saved in the selected campaign's selection; requires selected_campaign_uuid",
+                        "name": "used_in_campaign",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Case-insensitive tag name or display-title search (maximum 200 characters)",
                         "name": "search",
                         "in": "query"
@@ -4615,7 +4628,7 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "200": {
-                        "description": "Available tag page",
+                        "description": "Tag page and selection state for the optional campaign",
                         "schema": {
                             "allOf": [
                                 {
@@ -4633,7 +4646,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Invalid bundle ID, capacity, pagination, search, or sort; persona score unavailable",
+                        "description": "Invalid bundle ID, campaign UUID, used_in_campaign, capacity, pagination, search, or sort; campaign from another bundle; persona score unavailable",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -4645,19 +4658,19 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Bundle belongs to another customer",
+                        "description": "Bundle or selected campaign belongs to another customer",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
                     },
                     "404": {
-                        "description": "Bundle not found",
+                        "description": "Bundle or selected campaign not found",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
                     },
                     "500": {
-                        "description": "Tag or evaluation lookup failed",
+                        "description": "Tag, evaluation, or selection lookup failed",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -14077,6 +14090,10 @@ const docTemplate = `{
         "dto.SmartTargetingTagItem": {
             "type": "object",
             "properties": {
+                "attributed_audience_count": {
+                    "description": "AttributedAudienceCount counts persisted scheduler attributions for the\ncampaign, bundle, and tag across Test and Execution records. It remains\nzero for selected tags that have not yet been attributed.",
+                    "type": "integer"
+                },
                 "bundle_persona_fit_score": {
                     "type": "number"
                 },
@@ -14109,10 +14126,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "selected": {
+                    "description": "Selected reports saved membership in the campaign supplying the current\nlist context and is false when that context is absent.",
                     "type": "boolean"
                 },
                 "selected_count": {
-                    "description": "Campaign-specific fields are populated only by the campaign-scoped tag\nendpoint and remain null before a report has been prepared.",
+                    "description": "Campaign-specific report fields are populated by the campaign-scoped tag\nendpoint. They remain null before that Campaign's report has been\nprepared.",
                     "type": "integer"
                 },
                 "sent_count": {
@@ -14170,6 +14188,10 @@ const docTemplate = `{
                 },
                 "used_in_bundle": {
                     "description": "UsedInBundle reports whether the scheduler has actually attributed this\ntag to at least one audience in a running, interrupted, executed, or\nexpired campaign for this bundle. Both Test and Execution phases count.",
+                    "type": "boolean"
+                },
+                "used_in_campaign": {
+                    "description": "UsedInCampaign matches Selected: both derive from saved selection\nmembership. It does not imply scheduler attribution.",
                     "type": "boolean"
                 }
             }

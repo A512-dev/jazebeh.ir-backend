@@ -46,3 +46,19 @@ attribution counts without switching to the campaign-scoped endpoint.
    pre-pagination `EXISTS` filter and its bind order for both the count query
    and the paginated page query, the no-filter path, and the absence of a
    phase predicate on the attribution count.
+5. Documentation: `docs/smart-targeting-api.md` now documents the bundle-only
+   query parameters, the error codes for missing/foreign campaign context, the
+   pre-pagination filtering behavior, the new row fields, and the fact that the
+   bundle route keeps its own default ordering for Execution campaigns.
+   Regenerated Swagger and refreshed the Graphify index.
+
+## Notes
+
+- The `used_in_campaign` filter and the `selected`/`used_in_campaign` row fields
+  derive from the same `campaign_selected_tags` `EXISTS` predicate, so a row
+  cannot report `used_in_campaign: true` while being excluded by the filter.
+- `attributed_audience_count` intentionally ignores phase and campaign status;
+  only `used_in_bundle` applies the running/interrupted/executed/expired
+  restriction.
+- Filtering happens in SQL before `LIMIT`/`OFFSET`, so `pagination.total`
+  matches the filtered row count.
