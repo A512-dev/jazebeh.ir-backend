@@ -507,6 +507,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	tagTestPerformanceRepo := repository.NewTagTestPerformanceRepository(db)
 	clickRateRepo := repository.NewClickRateRepository(db)
 	campaignRefundReconciliationRepo := repository.NewCampaignRefundReconciliationRepository(db)
+	campaignReviewRepo := repository.NewCampaignReviewRepository(db)
 	segmentPriceFactorRepo := repository.NewSegmentPriceFactorRepository(db)
 	platformBasePriceRepo := repository.NewPlatformBasePriceRepository(db)
 	pagePriceRepo := repository.NewPagePriceRepository(db)
@@ -638,8 +639,27 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			mockShortLinkDomain = "https://staging.jazebeh.ir/s"
 		}
 	}
+	campaignReviewReviewer, err := services.NewCampaignReviewAIReviewerFromConfig(
+		cfg.CampaignReview.AI,
+		services.ExternalFactory{Mock: cfg.MockExternal},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("initialize campaign review AI reviewer: %w", err)
+	}
+	// No algorithmic ruleset exists yet, so the constructor substitutes the
+	// unconfigured placeholder and every unreviewed campaign ends in manual
+	// admin review. No CampaignReviewApprover is wired either: automatic
+	// approval stays off until a real approver exists.
+	campaignReviewFlow := businessflow.NewCampaignReviewFlow(
+		campaignRepo,
+		customerRepo,
+		campaignReviewRepo,
+		nil,
+		campaignReviewReviewer,
+	)
 	if flow, ok := campaignFlow.(*businessflow.CampaignFlowImpl); ok {
 		flow.SetMockExternalServices(cfg.MockExternal, mockShortLinkDomain)
+		flow.SetCampaignReviewFlow(campaignReviewFlow)
 	}
 	smartTargetingFlow := businessflow.NewSmartTargetingFlow(
 		campaignRepo,

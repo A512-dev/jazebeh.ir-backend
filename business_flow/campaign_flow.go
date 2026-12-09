@@ -128,6 +128,7 @@ type CampaignFlowImpl struct {
 	capacityCalculationRepo repository.CampaignTargetingCapacityRepository
 	samplingCalculationRepo repository.CampaignTargetingTestSamplingRepository
 	audienceSpecRepo        repository.AudienceSpecRepository
+	reviewFlow              CampaignReviewFlow
 	notifier                services.NotificationService
 	adminConfig             config.AdminConfig
 	cacheConfig             config.CacheConfig
@@ -941,6 +942,12 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 	finalCostLog.Status = string(campaign.Status)
 	finalCostLog.PersistedBudget = campaign.Spec.Budget
 	logCampaignCostCalculation(ctx, finalCostLog)
+
+	// The campaign is now persisted as waiting for approval with its budget
+	// reserved, so the review runs off the request path: a stage may call an
+	// external provider, and a review failure must never turn a successful
+	// finalization into an error response.
+	s.dispatchFinalizedCampaignReview(campaign, cost.TotalCost)
 
 	// Send admin notifications after the transaction commits so network
 	// latency does not extend the transaction lifetime.

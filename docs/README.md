@@ -171,7 +171,15 @@ needs manual admin approval:
   (defaults to `OPENAI_API_KEY`) with the credential itself.
 
 Enabling the AI stage still cannot approve a campaign: both review stages must
-pass before the platform approves automatically.
+pass before the platform approves automatically, and no automatic approver is
+wired yet.
+
+The pipeline itself is live: a campaign finalized through the customer update
+endpoint gets exactly one review row, written after the budget transaction
+commits. With the shipped configuration that row stays in `manual_review` with
+an `unclassified` decision, so the administrator keeps deciding every campaign.
+A review failure is logged and never blocks finalization, because the campaign
+and its reserved budget are already persisted at that point.
 
 ## Production Deployment Stack
 
