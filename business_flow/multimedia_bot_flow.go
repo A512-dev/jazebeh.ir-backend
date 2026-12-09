@@ -54,8 +54,9 @@ func (f *MultimediaBotFlowImpl) DownloadMultimediaByBot(ctx context.Context, med
 		return "", "", nil, err
 	}
 
-	filename := filepath.Base(cleanPath)
-	contentType := mime.TypeByExtension(strings.ToLower(filepath.Ext(filename)))
+	storedName := filepath.Base(cleanPath)
+	filename := multimediaDownloadFilename(asset, cleanPath)
+	contentType := mime.TypeByExtension(strings.ToLower(filepath.Ext(storedName)))
 	if contentType == "" {
 		contentType = asset.MimeType
 	}
