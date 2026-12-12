@@ -34,9 +34,10 @@ type CampaignReviewApprover interface {
 
 // CampaignReviewFlow runs the staged review of a finalized campaign. It creates
 // the campaign's single review row, runs the algorithmic stage, runs the AI
-// stage only after an explicit algorithmic pass, and then applies the shared
-// auto-approval gate. Anything short of that ends in manual review; the flow
-// never approves a campaign on its own.
+// stage only when the code stage permits it, aggregates the code-owned final
+// result, and then applies the shared auto-approval gate. Anything short of an
+// approved, complete result ends in manual review; the flow never approves a
+// campaign on its own.
 type CampaignReviewFlow interface {
 	// ReviewFinalizedCampaign evaluates a campaign that is waiting for
 	// approval. totalCost is the frozen budget the finalization reserved,
@@ -106,7 +107,7 @@ func NewCampaignReviewFlow(
 
 // SetApprover wires the automatic approval path. It is deliberately separate
 // from the constructor: without it an eligible review still ends in manual
-// review, which is the shipped default while the stages are placeholders.
+// review, which is the shipped default until the guarded approval path lands.
 func (s *CampaignReviewFlowImpl) SetApprover(approver CampaignReviewApprover) {
 	if s != nil {
 		s.approver = approver
@@ -146,35 +147,67 @@ func (s *CampaignReviewFlowImpl) ReviewFinalizedCampaign(
 		return nil, err
 	}
 
-	passed, err := s.runAlgorithmicStage(ctx, review, input)
+	codeResult, err := s.runAlgorithmicStage(ctx, review, input)
 	if err != nil {
 		return review, err
 	}
-	if !passed || len(input.PreparationDiagnostics) != 0 {
-		return review, s.requireManualReview(ctx, review)
+
+	aiRan := false
+	var aiResult models.CampaignReviewAIResult
+	if campaignReviewAIRequired(input, codeResult) {
+		aiResult, err = s.runAIStage(ctx, review, input)
+		if err != nil {
+			return review, err
+		}
+		aiRan = true
 	}
 
-	passed, err = s.runAIStage(ctx, review, input)
+	approved, err := s.recordFinalResult(ctx, review, input, codeResult, aiResult, aiRan)
 	if err != nil {
 		return review, err
 	}
-	if !passed {
-		return review, s.requireManualReview(ctx, review)
+	if !approved {
+		return review, nil
 	}
-
 	return review, s.approveIfEligible(ctx, review, campaign, totalCost)
+}
+
+// recordFinalResult persists the authoritative aggregation. A suspicious or
+// incomplete outcome ends in manual review immediately; an approved outcome
+// still has to pass the shared, freshly-read approval gate.
+func (s *CampaignReviewFlowImpl) recordFinalResult(
+	ctx context.Context,
+	review *models.CampaignReview,
+	input models.CampaignReviewInput,
+	codeResult models.CampaignReviewAlgorithmicResult,
+	aiResult models.CampaignReviewAIResult,
+	aiRan bool,
+) (bool, error) {
+	outcome := aggregateCampaignReview(input, codeResult, aiResult, aiRan)
+	if err := review.RecordFinalResult(outcome, utils.UTCNow()); err != nil {
+		return false, err
+	}
+	if outcome.Result != models.CampaignReviewFinalResultApproved {
+		if err := review.RequireManualReview(utils.UTCNow()); err != nil {
+			return false, err
+		}
+	}
+	if err := s.reviewRepo.Update(ctx, review); err != nil {
+		return false, err
+	}
+	return outcome.Result == models.CampaignReviewFinalResultApproved, nil
 }
 
 func (s *CampaignReviewFlowImpl) runAlgorithmicStage(
 	ctx context.Context,
 	review *models.CampaignReview,
 	input models.CampaignReviewInput,
-) (bool, error) {
+) (models.CampaignReviewAlgorithmicResult, error) {
 	if err := review.MarkStageRunning(models.CampaignReviewStageAlgorithmic, utils.UTCNow()); err != nil {
-		return false, err
+		return models.CampaignReviewAlgorithmicResult{}, err
 	}
 	if err := s.reviewRepo.Update(ctx, review); err != nil {
-		return false, err
+		return models.CampaignReviewAlgorithmicResult{}, err
 	}
 
 	result, err := s.algorithmic.Evaluate(ctx, input)
@@ -185,24 +218,24 @@ func (s *CampaignReviewFlowImpl) runAlgorithmicStage(
 		result.Classification = result.Decision.Classification()
 	}
 	if err := review.RecordAlgorithmicResult(result, utils.UTCNow()); err != nil {
-		return false, err
+		return models.CampaignReviewAlgorithmicResult{}, err
 	}
 	if err := s.reviewRepo.Update(ctx, review); err != nil {
-		return false, err
+		return models.CampaignReviewAlgorithmicResult{}, err
 	}
-	return result.Decision.Passed(), nil
+	return result, nil
 }
 
 func (s *CampaignReviewFlowImpl) runAIStage(
 	ctx context.Context,
 	review *models.CampaignReview,
 	input models.CampaignReviewInput,
-) (bool, error) {
+) (models.CampaignReviewAIResult, error) {
 	if err := review.MarkStageRunning(models.CampaignReviewStageAI, utils.UTCNow()); err != nil {
-		return false, err
+		return models.CampaignReviewAIResult{}, err
 	}
 	if err := s.reviewRepo.Update(ctx, review); err != nil {
-		return false, err
+		return models.CampaignReviewAIResult{}, err
 	}
 
 	result, err := s.aiReviewer.Review(ctx, input)
@@ -213,12 +246,12 @@ func (s *CampaignReviewFlowImpl) runAIStage(
 		result.Classification = result.Decision.Classification()
 	}
 	if err := review.RecordAIResult(result, utils.UTCNow()); err != nil {
-		return false, err
+		return models.CampaignReviewAIResult{}, err
 	}
 	if err := s.reviewRepo.Update(ctx, review); err != nil {
-		return false, err
+		return models.CampaignReviewAIResult{}, err
 	}
-	return result.Decision.Passed(), nil
+	return result, nil
 }
 
 // approveIfEligible runs the shared gate against freshly read campaign facts.

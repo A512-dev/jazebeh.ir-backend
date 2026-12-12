@@ -356,4 +356,72 @@ Remaining problems:
 - Candidate values are still not normalized before matching, as deferred by the
   design.
 
-Next milestone: Milestone 6.
+## Milestone 6 — complete regular review orchestration
+
+Milestone: 6, implementation complete in the working tree; not committed (commit
+requires explicit approval).
+
+Completed changes:
+- Wired the deterministic engine into the deployed review flow. When no usable
+  policy exists the engine still reports an unconfigured stage, so the default
+  path remains manual review.
+- Connected preparation, code checks, conditional AI and aggregation. AI runs
+  only after complete preparation, an explicit code pass, fewer than three code
+  points and no matched immediate `R` criterion. The flow rechecks those facts
+  itself instead of trusting `AIEligible`, so an immediate code match always
+  produces zero provider calls.
+- Added code-owned findings scoring. A01–A03 remain immediate matches worth no
+  points. S03 adds one point when no brand is mentioned. S04 adds two points
+  when a destination exists and no mentioned brand is verified for it, including
+  an unknown relationship; a verified relationship to at least one mentioned
+  brand avoids S04, and a missing destination makes S04 not applicable.
+- Added final aggregation: any immediate code or AI match, a code score of at
+  least three, a combined score of at least three, or a technical/incomplete
+  score produces suspicious; otherwise the final result is approved. The final
+  result, explanation, total points, score completeness and every criterion are
+  persisted together. Stage evaluation timestamps remain persisted, and policy
+  identity remains in the frozen input snapshot.
+- An AI failure preserves the code criteria and code points, records the AI
+  criteria as unavailable, marks the score incomplete and produces a technical
+  suspicious result. No AI content match or point is fabricated. An unavailable
+  or incomplete code stage follows the same technical-suspicion rule.
+- Skipping AI after code-stage suspicion records A01–A03 and S03/S04 as
+  `not_evaluated`, so the audit shows why those rules did not contribute.
+- The final result is authoritative for external classification, with legacy
+  rows falling back to their stage decisions. The admin summary projection now
+  selects `final_result` as well.
+- The shared approval gate now requires an approved, complete final result in
+  addition to both stage passes and the unchanged input hash. No approver is
+  wired, so automatic approval remains gated.
+- Duplicate dispatch still reuses the campaign's existing review row without
+  running either stage again.
+
+Checks and results:
+- `GOCACHE=/tmp/campaign-review-go-cache go test ./app/services/... ./models/... ./business_flow/... ./config/... ./repository/... -race -count=1`:
+  pass.
+- `GOCACHE=/tmp/campaign-review-go-cache make ci-test-unit`: pass.
+- `make graphify-update`: pass; the incremental graph and offline HTML were
+  refreshed after the source and change-note edits.
+- `GOCACHE=/tmp/campaign-review-go-cache go vet` on the changed packages,
+  `go build ./...`, `gofmt -l` on edited Go files and `git diff --check`: pass.
+- Focused tests cover code-only blocking, code scores below and at three, zero
+  AI calls after immediate code matches, combined totals below and at three,
+  immediate AI matches, S03/S04 point assignment and unknown relationships,
+  missing destinations, preserved code findings on AI failure, technical
+  suspicion without invented points, incomplete code facts, authoritative
+  classification, persisted final outcomes and policy identity, and the
+  final-result-aware approval gate.
+- The repository integration test now checks that the summary projection uses
+  the authoritative final result; it was not run here because no isolated
+  PostgreSQL DSN is configured.
+
+Remaining problems:
+- The automatic approver, preview idempotency gate, notification ledger use,
+  admin APIs and deployment documentation belong to milestones 7–10.
+- A real isolated PostgreSQL run remains pending for the final-result summary
+  projection change.
+- Configuration diagnostics are still carried by the flow but are not yet
+  surfaced through an admin DTO; that belongs to milestone 10.
+- Candidate normalization remains deferred by the design.
+
+Next milestone: Milestone 7 — connect the guarded automatic approval path.

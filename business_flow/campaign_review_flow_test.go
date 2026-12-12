@@ -22,7 +22,7 @@ func TestCampaignReviewFlowStopsAfterAnAlgorithmicMiss(t *testing.T) {
 		result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewUnconfigured},
 	}
 	reviewer := &campaignReviewTestAIReviewer{
-		result: models.CampaignReviewAIResult{Decision: models.ReviewPass},
+		result: campaignReviewTestAIPass(),
 	}
 	flow, reviewRepo, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
 
@@ -55,9 +55,14 @@ func TestCampaignReviewFlowStopsAfterAnAlgorithmicMiss(t *testing.T) {
 
 func TestCampaignReviewFlowStopsAfterAnAIMiss(t *testing.T) {
 	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
-	engine := &campaignReviewTestRatingEngine{result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewPass}}
+	engine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
 	reviewer := &campaignReviewTestAIReviewer{
-		result: models.CampaignReviewAIResult{Decision: models.ReviewSuspicious, Explanation: "ad text promises impossible returns"},
+		result: models.CampaignReviewAIResult{
+			Findings:       campaignReviewTestFindings("A02", "election"),
+			Decision:       models.ReviewSuspicious,
+			Classification: models.ReviewSuspicious.Classification(),
+			Explanation:    "A02: مورد مشکوک شناسایی شد.",
+		},
 	}
 	flow, _, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
 	approver := &campaignReviewTestApprover{}
@@ -83,8 +88,8 @@ func TestCampaignReviewFlowStopsAfterAnAIMiss(t *testing.T) {
 
 func TestCampaignReviewFlowDoesNotApproveWithoutAnApprover(t *testing.T) {
 	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
-	engine := &campaignReviewTestRatingEngine{result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewPass}}
-	reviewer := &campaignReviewTestAIReviewer{result: models.CampaignReviewAIResult{Decision: models.ReviewPass}}
+	engine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
 	flow, _, campaignRepo := newCampaignReviewTestFlow(campaign, engine, reviewer)
 
 	review, err := flow.ReviewFinalizedCampaign(context.Background(), campaign, 1500)
@@ -101,8 +106,8 @@ func TestCampaignReviewFlowDoesNotApproveWithoutAnApprover(t *testing.T) {
 
 func TestCampaignReviewFlowApprovesEligibleCampaign(t *testing.T) {
 	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
-	engine := &campaignReviewTestRatingEngine{result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewPass}}
-	reviewer := &campaignReviewTestAIReviewer{result: models.CampaignReviewAIResult{Decision: models.ReviewPass}}
+	engine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
 	flow, _, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
 	approver := &campaignReviewTestApprover{}
 	flow.SetApprover(approver)
@@ -130,8 +135,8 @@ func TestCampaignReviewFlowApprovesEligibleCampaign(t *testing.T) {
 
 func TestCampaignReviewFlowFallsBackToManualReviewWhenApprovalFails(t *testing.T) {
 	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
-	engine := &campaignReviewTestRatingEngine{result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewPass}}
-	reviewer := &campaignReviewTestAIReviewer{result: models.CampaignReviewAIResult{Decision: models.ReviewPass}}
+	engine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
 	flow, reviewRepo, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
 	approvalErr := errors.New("wallet service unavailable")
 	flow.SetApprover(&campaignReviewTestApprover{err: approvalErr})
@@ -150,8 +155,8 @@ func TestCampaignReviewFlowFallsBackToManualReviewWhenApprovalFails(t *testing.T
 
 func TestCampaignReviewFlowRefusesStaleInputs(t *testing.T) {
 	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
-	engine := &campaignReviewTestRatingEngine{result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewPass}}
-	reviewer := &campaignReviewTestAIReviewer{result: models.CampaignReviewAIResult{Decision: models.ReviewPass}}
+	engine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
 	flow, _, campaignRepo := newCampaignReviewTestFlow(campaign, engine, reviewer)
 	approver := &campaignReviewTestApprover{}
 	flow.SetApprover(approver)
@@ -176,8 +181,8 @@ func TestCampaignReviewFlowRefusesStaleInputs(t *testing.T) {
 
 func TestCampaignReviewFlowRefusesAChangedCampaignStatus(t *testing.T) {
 	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
-	engine := &campaignReviewTestRatingEngine{result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewPass}}
-	reviewer := &campaignReviewTestAIReviewer{result: models.CampaignReviewAIResult{Decision: models.ReviewPass}}
+	engine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
 	flow, _, campaignRepo := newCampaignReviewTestFlow(campaign, engine, reviewer)
 	approver := &campaignReviewTestApprover{}
 	flow.SetApprover(approver)
@@ -202,10 +207,10 @@ func TestCampaignReviewFlowRecordsStageFailures(t *testing.T) {
 	t.Run("a failing algorithmic stage never approves", func(t *testing.T) {
 		campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
 		engine := &campaignReviewTestRatingEngine{
-			result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewPass},
+			result: campaignReviewTestCodePass(),
 			err:    stageErr,
 		}
-		reviewer := &campaignReviewTestAIReviewer{result: models.CampaignReviewAIResult{Decision: models.ReviewPass}}
+		reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
 		flow, _, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
 
 		review, err := flow.ReviewFinalizedCampaign(context.Background(), campaign, 1500)
@@ -228,9 +233,9 @@ func TestCampaignReviewFlowRecordsStageFailures(t *testing.T) {
 
 	t.Run("a failing AI stage never approves", func(t *testing.T) {
 		campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
-		engine := &campaignReviewTestRatingEngine{result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewPass}}
+		engine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
 		reviewer := &campaignReviewTestAIReviewer{
-			result: models.CampaignReviewAIResult{Decision: models.ReviewPass},
+			result: campaignReviewTestAIPass(),
 			err:    stageErr,
 		}
 		flow, _, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
@@ -258,8 +263,8 @@ func TestCampaignReviewFlowRecordsStageFailures(t *testing.T) {
 
 func TestCampaignReviewFlowReusesAnExistingReview(t *testing.T) {
 	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
-	engine := &campaignReviewTestRatingEngine{result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewPass}}
-	reviewer := &campaignReviewTestAIReviewer{result: models.CampaignReviewAIResult{Decision: models.ReviewPass}}
+	engine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
 	flow, reviewRepo, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
 	existing, err := models.NewCampaignReview(models.CampaignReviewInput{
 		CampaignID: campaign.ID,
@@ -286,10 +291,188 @@ func TestCampaignReviewFlowReusesAnExistingReview(t *testing.T) {
 	}
 }
 
+func TestCampaignReviewFlowPersistsAuthoritativeOutcome(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	engine := &campaignReviewTestRatingEngine{
+		result: campaignReviewTestCodePass(campaignReviewTestCriterion("S01", "matched", 1)),
+	}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
+	flow, _, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
+	approver := &campaignReviewTestApprover{}
+	flow.SetApprover(approver)
+
+	review, err := flow.ReviewFinalizedCampaign(context.Background(), campaign, 1500)
+	if err != nil {
+		t.Fatalf("ReviewFinalizedCampaign() error = %v", err)
+	}
+	if review.FinalResult == nil || *review.FinalResult != models.CampaignReviewFinalResultApproved {
+		t.Fatalf("FinalResult = %v, want approved", review.FinalResult)
+	}
+	if review.TotalPoints == nil || *review.TotalPoints != 1 || review.ScoreComplete == nil || !*review.ScoreComplete {
+		t.Fatalf("points/completeness = %v/%v, want 1/true", review.TotalPoints, review.ScoreComplete)
+	}
+	if review.FinalExplanation == nil || *review.FinalExplanation == "" {
+		t.Fatal("FinalExplanation was not persisted")
+	}
+	if review.Progress != models.CampaignReviewProgressApproved || approver.calls != 1 {
+		t.Fatalf("progress/approver = %q/%d, want approved/1", review.Progress, approver.calls)
+	}
+	if got := review.Classification(); got != models.CampaignReviewClassificationNotSuspicious {
+		t.Fatalf("classification = %q, want not suspicious", got)
+	}
+	var criteria []models.CampaignReviewCriterion
+	if err := json.Unmarshal(review.Criteria, &criteria); err != nil {
+		t.Fatalf("Criteria is not valid JSON: %v", err)
+	}
+	assertCampaignReviewCriterion(t, criteria, "S01", "matched", 1)
+	assertCampaignReviewCriterion(t, criteria, "A01", "clear", 0)
+	assertCampaignReviewCriterion(t, criteria, "S03", "clear", 0)
+	assertCampaignReviewCriterion(t, criteria, "S04", "clear", 0)
+}
+
+func TestCampaignReviewFlowCombinedPointsBlockApproval(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	engine := &campaignReviewTestRatingEngine{
+		result: campaignReviewTestCodePass(campaignReviewTestCriterion("S02", "matched", 2)),
+	}
+	reviewer := &campaignReviewTestAIReviewer{result: models.CampaignReviewAIResult{
+		Findings: campaignReviewTestFindingsForBrands(nil, nil, true, "", ""),
+		Decision: models.ReviewPass,
+	}}
+	flow, _, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
+	approver := &campaignReviewTestApprover{}
+	flow.SetApprover(approver)
+
+	review, err := flow.ReviewFinalizedCampaign(context.Background(), campaign, 1500)
+	if err != nil {
+		t.Fatalf("ReviewFinalizedCampaign() error = %v", err)
+	}
+	if reviewer.calls != 1 {
+		t.Fatalf("AI calls = %d, want 1", reviewer.calls)
+	}
+	if review.FinalResult == nil || *review.FinalResult != models.CampaignReviewFinalResultSuspicious {
+		t.Fatalf("FinalResult = %v, want suspicious", review.FinalResult)
+	}
+	if review.TotalPoints == nil || *review.TotalPoints != 5 {
+		t.Fatalf("TotalPoints = %v, want 5", review.TotalPoints)
+	}
+	if review.ScoreComplete == nil || !*review.ScoreComplete {
+		t.Fatal("ScoreComplete = false, want true")
+	}
+	if review.Progress != models.CampaignReviewProgressManualReview || approver.calls != 0 {
+		t.Fatalf("progress/approver = %q/%d, want manual_review/0", review.Progress, approver.calls)
+	}
+}
+
+func TestCampaignReviewFlowMakesNoAICallAfterImmediateCodeMatch(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	engine := &campaignReviewTestRatingEngine{
+		result: campaignReviewTestCodePass(campaignReviewTestCriterion("R05", "matched", 0)),
+	}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
+	flow, _, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
+	approver := &campaignReviewTestApprover{}
+	flow.SetApprover(approver)
+
+	review, err := flow.ReviewFinalizedCampaign(context.Background(), campaign, 1500)
+	if err != nil {
+		t.Fatalf("ReviewFinalizedCampaign() error = %v", err)
+	}
+	if reviewer.calls != 0 {
+		t.Fatalf("AI calls = %d, want 0 after an immediate code match", reviewer.calls)
+	}
+	if review.FinalResult == nil || *review.FinalResult != models.CampaignReviewFinalResultSuspicious {
+		t.Fatalf("FinalResult = %v, want suspicious", review.FinalResult)
+	}
+	if review.Progress != models.CampaignReviewProgressManualReview || approver.calls != 0 {
+		t.Fatalf("progress/approver = %q/%d, want manual_review/0", review.Progress, approver.calls)
+	}
+	var criteria []models.CampaignReviewCriterion
+	if err := json.Unmarshal(review.Criteria, &criteria); err != nil {
+		t.Fatal(err)
+	}
+	assertCampaignReviewCriterion(t, criteria, "R05", "matched", 0)
+	assertCampaignReviewCriterion(t, criteria, "A01", "not_evaluated", 0)
+}
+
+func TestCampaignReviewFlowMakesNoAICallAtCodeScoreThree(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	engine := &campaignReviewTestRatingEngine{
+		result: campaignReviewTestCodePass(
+			campaignReviewTestCriterion("S01", "matched", 1),
+			campaignReviewTestCriterion("S02", "matched", 2),
+		),
+	}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
+	flow, _, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
+
+	review, err := flow.ReviewFinalizedCampaign(context.Background(), campaign, 1500)
+	if err != nil {
+		t.Fatalf("ReviewFinalizedCampaign() error = %v", err)
+	}
+	if reviewer.calls != 0 {
+		t.Fatalf("AI calls = %d, want 0 at a code score of 3", reviewer.calls)
+	}
+	if review.FinalResult == nil || *review.FinalResult != models.CampaignReviewFinalResultSuspicious {
+		t.Fatalf("FinalResult = %v, want suspicious", review.FinalResult)
+	}
+}
+
+func TestCampaignReviewFlowRecordsAIFailureAsTechnicalSuspicion(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	engine := &campaignReviewTestRatingEngine{
+		result: campaignReviewTestCodePass(campaignReviewTestCriterion("S01", "matched", 1)),
+	}
+	reviewer := &campaignReviewTestAIReviewer{
+		result: models.CampaignReviewAIResult{
+			Findings: campaignReviewTestFindings("", ""),
+			Decision: models.ReviewPass,
+		},
+		err: errors.New("provider unavailable"),
+	}
+	flow, _, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
+	approver := &campaignReviewTestApprover{}
+	flow.SetApprover(approver)
+
+	review, err := flow.ReviewFinalizedCampaign(context.Background(), campaign, 1500)
+	if err != nil {
+		t.Fatalf("ReviewFinalizedCampaign() error = %v", err)
+	}
+	if review.FinalResult == nil || *review.FinalResult != models.CampaignReviewFinalResultSuspicious {
+		t.Fatalf("FinalResult = %v, want technical suspicious", review.FinalResult)
+	}
+	if review.TotalPoints == nil || *review.TotalPoints != 1 {
+		t.Fatalf("TotalPoints = %v, want only the code point", review.TotalPoints)
+	}
+	if review.ScoreComplete == nil || *review.ScoreComplete {
+		t.Fatal("ScoreComplete = true, want false for an AI failure")
+	}
+	if review.AIDecision == nil || *review.AIDecision != models.ReviewUnconfigured {
+		t.Fatalf("AIDecision = %v, want unconfigured", review.AIDecision)
+	}
+	if review.AIErrorCode == nil || *review.AIErrorCode != campaignReviewAIFailureCode {
+		t.Fatalf("AIErrorCode = %v, want %q", review.AIErrorCode, campaignReviewAIFailureCode)
+	}
+	if review.FinalExplanation == nil || !strings.Contains(*review.FinalExplanation, "AI stage failed") {
+		t.Fatalf("FinalExplanation = %v, want a technical reason", review.FinalExplanation)
+	}
+	if review.Progress != models.CampaignReviewProgressManualReview || approver.calls != 0 {
+		t.Fatalf("progress/approver = %q/%d, want manual_review/0", review.Progress, approver.calls)
+	}
+	var criteria []models.CampaignReviewCriterion
+	if err := json.Unmarshal(review.Criteria, &criteria); err != nil {
+		t.Fatal(err)
+	}
+	assertCampaignReviewCriterion(t, criteria, "S01", "matched", 1)
+	for _, code := range []string{"A01", "A02", "A03", "S03", "S04"} {
+		assertCampaignReviewCriterion(t, criteria, code, "unavailable", 0)
+	}
+}
+
 func TestCampaignReviewFlowRejectsUnreviewableCampaigns(t *testing.T) {
 	waiting := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
-	engine := &campaignReviewTestRatingEngine{result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewPass}}
-	reviewer := &campaignReviewTestAIReviewer{result: models.CampaignReviewAIResult{Decision: models.ReviewPass}}
+	engine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
 
 	t.Run("missing campaign", func(t *testing.T) {
 		flow, reviewRepo, _ := newCampaignReviewTestFlow(waiting, engine, reviewer)
@@ -313,8 +496,8 @@ func TestCampaignReviewFlowRejectsUnreviewableCampaigns(t *testing.T) {
 	})
 
 	t.Run("missing customer", func(t *testing.T) {
-		localEngine := &campaignReviewTestRatingEngine{result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewPass}}
-		localReviewer := &campaignReviewTestAIReviewer{result: models.CampaignReviewAIResult{Decision: models.ReviewPass}}
+		localEngine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
+		localReviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
 		flow, reviewRepo, _ := newCampaignReviewTestFlow(waiting, localEngine, localReviewer)
 		flow.customerRepo = &campaignReviewTestCustomerRepository{}
 		if _, err := flow.ReviewFinalizedCampaign(context.Background(), waiting, 1500); err != nil {
@@ -351,8 +534,9 @@ func TestCampaignReviewFlowFreezesTheReviewedInput(t *testing.T) {
 	campaign.Spec.AudienceTargetingMethod = utils.ToPtr(models.CampaignAudienceTargetingExcel)
 	campaign.Spec.Tags = []string{"tag-a", "tag-b"}
 	engine := &campaignReviewTestRatingEngine{result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewUnconfigured}}
-	reviewer := &campaignReviewTestAIReviewer{result: models.CampaignReviewAIResult{Decision: models.ReviewPass}}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
 	flow, reviewRepo, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
+	flow.SetReviewFactSources("policy-v1", nil)
 
 	if _, err := flow.ReviewFinalizedCampaign(context.Background(), campaign, 4321); err != nil {
 		t.Fatalf("ReviewFinalizedCampaign() error = %v", err)
@@ -387,6 +571,9 @@ func TestCampaignReviewFlowFreezesTheReviewedInput(t *testing.T) {
 	if snapshot.ReviewType != "regular" || snapshot.AccountUUID != campaignReviewTestCustomer().UUID.String() || snapshot.RenderedBody == nil || snapshot.PartCount == nil || snapshot.DestinationTemplate == nil {
 		t.Fatalf("missing prepared review facts: %+v", snapshot)
 	}
+	if snapshot.PolicyVersion != "policy-v1" {
+		t.Fatalf("snapshot policy version = %q, want policy-v1", snapshot.PolicyVersion)
+	}
 	if snapshot.TotalCost != 4321 {
 		t.Fatalf("snapshot total cost = %d, want 4321", snapshot.TotalCost)
 	}
@@ -409,6 +596,66 @@ func TestCampaignReviewFlowFreezesTheReviewedInput(t *testing.T) {
 	}
 	if reviewRepo.created.InputHash != wantHash {
 		t.Fatalf("InputHash = %q, want the hash of the frozen snapshot %q", reviewRepo.created.InputHash, wantHash)
+	}
+}
+
+func campaignReviewTestCodePass(criteria ...models.CampaignReviewCriterion) models.CampaignReviewAlgorithmicResult {
+	result := models.CampaignReviewAlgorithmicResult{
+		Decision:              models.ReviewPass,
+		Classification:        models.ReviewPass.Classification(),
+		DeterministicComplete: true,
+		AIEligible:            true,
+	}
+	for _, criterion := range criteria {
+		result.Criteria = append(result.Criteria, criterion)
+		if criterion.Status == "matched" {
+			result.Points += criterion.Points
+		}
+	}
+	return result
+}
+
+func campaignReviewTestFindings(matchedCode, evidence string) *models.CampaignReviewAIFindings {
+	return campaignReviewTestFindingsForBrands([]string{"Acme"}, []string{"Acme"}, false, matchedCode, evidence)
+}
+
+func campaignReviewTestFindingsForBrands(
+	mentioned []string,
+	destinationBrands []string,
+	relationshipUnknown bool,
+	matchedCode string,
+	evidence string,
+) *models.CampaignReviewAIFindings {
+	explanation := "موردی شناسایی نشد."
+	detections := make([]models.CampaignReviewAIDetection, 0, 3)
+	for _, code := range []string{"A01", "A02", "A03"} {
+		detection := models.CampaignReviewAIDetection{Code: code}
+		if code == matchedCode {
+			detection.Matched = true
+			detection.Evidence = evidence
+			explanation = code + ": مورد مشکوک شناسایی شد."
+		}
+		detections = append(detections, detection)
+	}
+	return &models.CampaignReviewAIFindings{
+		ContractVersion: "campaign-review-ai-findings-v1",
+		Detections:      detections,
+		Brands: models.CampaignReviewAIBrands{
+			Mentioned:           mentioned,
+			DestinationBrands:   destinationBrands,
+			RelationshipUnknown: relationshipUnknown,
+		},
+		Explanation: explanation,
+	}
+}
+
+func campaignReviewTestAIPass() models.CampaignReviewAIResult {
+	findings := campaignReviewTestFindings("", "")
+	return models.CampaignReviewAIResult{
+		Findings:       findings,
+		Decision:       models.ReviewPass,
+		Classification: models.ReviewPass.Classification(),
+		Explanation:    findings.Explanation,
 	}
 }
 

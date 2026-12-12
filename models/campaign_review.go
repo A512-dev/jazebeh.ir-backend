@@ -54,6 +54,21 @@ const (
 	CampaignReviewClassificationUnclassified  = "unclassified"
 )
 
+// Campaign review final results are the authoritative outcomes computed by
+// code after every applicable rule has been scored. They are deliberately
+// separate from delivery-approval progress: a review can be approved while an
+// automatic approval is still gated.
+const (
+	CampaignReviewFinalResultApproved   = "approved"
+	CampaignReviewFinalResultSuspicious = "suspicious"
+)
+
+// ValidCampaignReviewFinalResult reports whether value is a persisted final
+// result accepted by the database constraint.
+func ValidCampaignReviewFinalResult(value string) bool {
+	return value == CampaignReviewFinalResultApproved || value == CampaignReviewFinalResultSuspicious
+}
+
 // String returns the string representation of the decision.
 func (d ReviewDecision) String() string {
 	return string(d)
@@ -170,6 +185,17 @@ type CampaignReviewCriterion struct {
 	Description string `json:"description"`
 	Evidence    string `json:"evidence,omitempty"`
 	Points      int    `json:"points"`
+}
+
+// CampaignReviewFinalOutcome is the code-owned aggregation of every evaluated
+// criterion. The final result is never inferred from one stage alone: S03/S04
+// can make a campaign suspicious even when both stage decisions passed.
+type CampaignReviewFinalOutcome struct {
+	Result      string                    `json:"result"`
+	Explanation string                    `json:"explanation,omitempty"`
+	TotalPoints int                       `json:"total_points"`
+	Complete    bool                      `json:"score_complete"`
+	Criteria    []CampaignReviewCriterion `json:"criteria"`
 }
 
 // Hash returns a stable SHA-256 fingerprint of the reviewed inputs. Callers
@@ -365,11 +391,11 @@ func (CampaignReview) TableName() string {
 	return "campaign_reviews"
 }
 
-// Classification derives the externally reported classification from both
-// persisted stage decisions. It is never stored: a single source of truth keeps
-// the row, the admin filter, and the notification text in agreement.
+// Classification derives the externally reported classification from the
+// authoritative final result, falling back to the stage decisions for legacy
+// rows written before final-result aggregation existed.
 func (r CampaignReview) Classification() string {
-	return ClassifyCampaignReview(r.AlgorithmicDecision, r.AIDecision)
+	return ClassifyCampaignReviewFinalResult(r.FinalResult, r.AlgorithmicDecision, r.AIDecision)
 }
 
 // CampaignReviewSummary is the projection used when a page of campaigns is
@@ -378,6 +404,7 @@ func (r CampaignReview) Classification() string {
 type CampaignReviewSummary struct {
 	CampaignID          uint                   `gorm:"column:campaign_id"          json:"campaign_id"`
 	Progress            CampaignReviewProgress `gorm:"column:progress"             json:"progress"`
+	FinalResult         *string                `gorm:"column:final_result"         json:"final_result,omitempty"`
 	AlgorithmicDecision *ReviewDecision        `gorm:"column:algorithmic_decision" json:"algorithmic_decision,omitempty"`
 	AIDecision          *ReviewDecision        `gorm:"column:ai_decision"          json:"ai_decision,omitempty"`
 	UpdatedAt           time.Time              `gorm:"column:updated_at"           json:"updated_at"`
@@ -385,7 +412,25 @@ type CampaignReviewSummary struct {
 
 // Classification derives the reported classification for the summary.
 func (s CampaignReviewSummary) Classification() string {
-	return ClassifyCampaignReview(s.AlgorithmicDecision, s.AIDecision)
+	return ClassifyCampaignReviewFinalResult(s.FinalResult, s.AlgorithmicDecision, s.AIDecision)
+}
+
+// ClassifyCampaignReviewFinalResult prefers the authoritative final result and
+// falls back to the stage decisions for legacy rows. A malformed non-null final
+// result stays unclassified instead of silently falling back to a stage that
+// may no longer be authoritative.
+func ClassifyCampaignReviewFinalResult(finalResult *string, algorithmic, ai *ReviewDecision) string {
+	if finalResult != nil {
+		switch *finalResult {
+		case CampaignReviewFinalResultApproved:
+			return CampaignReviewClassificationNotSuspicious
+		case CampaignReviewFinalResultSuspicious:
+			return CampaignReviewClassificationSuspicious
+		default:
+			return CampaignReviewClassificationUnclassified
+		}
+	}
+	return ClassifyCampaignReview(algorithmic, ai)
 }
 
 // ClassifyCampaignReview combines the decisions of both stages. A suspicious
@@ -482,6 +527,40 @@ func (r *CampaignReview) RecordAIResult(result CampaignReviewAIResult, at time.T
 	return nil
 }
 
+// RecordFinalResult copies the authoritative aggregation into the row. The
+// final result, points, completeness and criteria are written together so an
+// administrator never sees a decision without the evidence that produced it.
+func (r *CampaignReview) RecordFinalResult(outcome CampaignReviewFinalOutcome, at time.Time) error {
+	if r == nil {
+		return errors.New("campaign review is nil")
+	}
+	if !ValidCampaignReviewFinalResult(outcome.Result) {
+		return fmt.Errorf("invalid campaign review final result %q", outcome.Result)
+	}
+	if outcome.TotalPoints < 0 {
+		return fmt.Errorf("campaign review total points cannot be negative: %d", outcome.TotalPoints)
+	}
+	result := outcome.Result
+	complete := outcome.Complete
+	totalPoints := outcome.TotalPoints
+	r.FinalResult = &result
+	r.FinalExplanation = nilIfEmpty(outcome.Explanation)
+	r.TotalPoints = &totalPoints
+	r.ScoreComplete = &complete
+	r.Criteria = nil
+	if len(outcome.Criteria) > 0 {
+		encoded, err := json.Marshal(outcome.Criteria)
+		if err != nil {
+			return fmt.Errorf("campaign review criteria: %w", err)
+		}
+		r.Criteria = encoded
+	}
+	// Aggregation happens after every stage finished, so no stage is running.
+	r.CurrentStage = nil
+	r.UpdatedAt = at.UTC()
+	return nil
+}
+
 // MarkStageRunning records which stage is executing. The row keeps the
 // processing progress until a stage fails or both stages pass, so a crash in the
 // middle of the pipeline leaves a resumable record instead of a decision nobody
@@ -536,12 +615,13 @@ func (r *CampaignReview) complete(progress CampaignReviewProgress, at time.Time)
 }
 
 // ApprovalEligible is the shared auto-approval gate. It reports whether the
-// recorded outcome permits an automatic approval for the supplied inputs: both
-// stages must have explicitly passed, the review must still be running, and the
-// input hash must match the frozen snapshot, so a campaign edited while the
-// stages were running is never approved from stale facts. A review that is
-// simply not eligible is a normal outcome and reports no error; only a closed
-// row or inputs from another campaign report one.
+// recorded outcome permits an automatic approval for the supplied inputs: the
+// review must still be running, the authoritative final result must be approved
+// with a complete score, both stages must have explicitly passed, and the input
+// hash must match the frozen snapshot, so a campaign edited while the stages
+// were running is never approved from stale facts. A review that is simply not
+// eligible is a normal outcome and reports no error; only a closed row or
+// inputs from another campaign report one.
 func (r CampaignReview) ApprovalEligible(input CampaignReviewInput) (bool, error) {
 	if r.Progress.Terminal() {
 		return false, fmt.Errorf("%w: progress %s", ErrCampaignReviewClosed, r.Progress)
@@ -558,6 +638,12 @@ func (r CampaignReview) ApprovalEligible(input CampaignReviewInput) (bool, error
 			r.CampaignID,
 			input.CampaignID,
 		)
+	}
+	if r.FinalResult == nil || *r.FinalResult != CampaignReviewFinalResultApproved {
+		return false, nil
+	}
+	if r.ScoreComplete == nil || !*r.ScoreComplete {
+		return false, nil
 	}
 	if r.AlgorithmicDecision == nil || !r.AlgorithmicDecision.Passed() {
 		return false, nil
