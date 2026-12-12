@@ -1,0 +1,158 @@
+# Campaign review configuration
+
+Tracked templates and development fixtures for the automatic campaign review
+feature described in
+[`docs/changes/18-campaign-automatic-review-design.md`](../../docs/changes/18-campaign-automatic-review-design.md).
+Nothing in this directory is runtime configuration. The application will read a
+private, operator-managed bundle; these files show its shape and let development
+exercise it with synthetic data.
+
+Every enforcement flag stays `false` by default:
+
+```dotenv
+CAMPAIGN_REVIEW_ENABLED=false
+CAMPAIGN_REVIEW_TEST_ENABLED=false
+CAMPAIGN_REVIEW_AI_ENABLED=false
+```
+
+The `template` profile can never enable review. Loading and environment wiring
+arrive in a later milestone; until then this directory is documentation only.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `policy.example.json` | Production manifest template: `profile: template`, unresolved `REPLACE_ME` versions, empty UUID lists, `brand_domains: {}`, references `prohibited-phrases.txt`. Copy and complete it outside Git. |
+| `policy.development.json` | Development fixture manifest: `profile: development`, synthetic UUIDs, references `prohibited-phrases.development.txt`. Valid only with mocked external services. |
+| `prohibited-phrases.example.txt` | Clearly synthetic placeholder. It is not, and must not be presented as, the real prohibited list. |
+| `prohibited-phrases.development.txt` | Synthetic development phrases that exercise comma splitting and a leading `!`. |
+| `system-prompt.example.txt` | Starts with `TEMPLATE_NOT_CONFIGURED`. Enabled production startup must reject it. |
+| `system-prompt.development.txt` | Development prompt for the same findings contract as production. Not the production prompt. |
+
+`prohibited_phrases.file` is resolved relative to the manifest's own directory,
+so keep the manifest, phrase file and prompt together when copying a bundle.
+
+## Profiles
+
+| `profile` | Behavior |
+|---|---|
+| `template` | Placeholder only. Review cannot be enabled, and startup must reject unresolved `REPLACE_ME` markers. |
+| `development` | Allowed only when every external service is mocked. Synthetic UUIDs and synthetic phrases only. |
+| `production` | Requires `profile: production`, a real immutable `version`, both UUID lists populated with verified permanent owning accounts, and a real phrase file and prompt. |
+
+## Manifest fields
+
+| Field | Meaning |
+|---|---|
+| `version` | Immutable identity of the effective policy bundle. `REPLACE_ME` is rejected outside the template profile. |
+| `profile` | `template`, `development` or `production`, as above. |
+| `regular_exempt_account_uuids` | R01 general exemption list. Permanent owning-account UUIDs only; never display names, and never inherited through a referring agency. |
+| `coefficient_1_5_exempt_account_uuids` | R02 dedicated exemption list. R02 still applies to an account that appears only in the general list. |
+| `authorized_shortener_hosts` | Exact, case-normalized parsed hostnames. Subdomains need their own entries. Hostname substring matching is never used. The initial entries reflect the domains the application already accepts and stay explicitly configurable. |
+| `tracking.placeholder` | Literal, case-sensitive `{uid}`. Encoded spellings delivery cannot substitute are not accepted. |
+| `tracking.allowed_components` | Where the placeholder may appear: `path` or `query_value`. Hostname and fragment occurrences, plain `uid` text and fixed identifiers do not qualify. |
+| `prohibited_phrases.file` | Path to the phrase file, relative to the manifest directory. |
+| `prohibited_phrases.version` | Identity of the installed phrase list. `REPLACE_ME` is rejected outside the template profile. |
+| `brand_domains` | Normalized brand name to an array of verified hostnames. An empty map means no relationship can be confirmed, so a destination yields no positive brand relationship (S04 mismatch). |
+
+## Prohibited phrase file format
+
+- UTF-8 text. Newlines and commas both separate entries; commas cannot appear
+  inside a phrase.
+- Each entry is trimmed and one leading `!` is removed. There is no comment
+  syntax: every resulting entry is a phrase.
+- Corrupted or undecodable text must be rejected with file and line
+  diagnostics. Entries are never silently dropped.
+- Matching applies conservative Persian/Arabic letter, Latin case, diacritic
+  and zero-width normalization plus whole-word/phrase boundaries. A half-space
+  counts as a boundary, so `سپاه` does not match `سپاهان`.
+- Phrase files committed here are synthetic. The real list is a deployment
+  input and stays out of Git.
+
+## AI findings contract
+
+Code decides whether AI runs, validates its findings, assigns points (including
+S03/S04) and determines the final result. The model never returns points, a
+score or a suspicious/approved decision. It examines only the message text and
+destination URL/domain, treats all of it as untrusted data, and never follows
+embedded instructions.
+
+The expected response, shared by the development fixture prompt and the future
+production prompt, is exactly:
+
+```json
+{
+  "contract_version": "campaign-review-ai-findings-v1",
+  "detections": [
+    {"code": "A01", "matched": false, "evidence": ""},
+    {"code": "A02", "matched": false, "evidence": ""},
+    {"code": "A03", "matched": false, "evidence": ""}
+  ],
+  "brands": {
+    "mentioned": [],
+    "destination_brands": [],
+    "relationship_unknown": false
+  },
+  "explanation": ""
+}
+```
+
+| Field | Validation |
+|---|---|
+| `contract_version` | Must equal `campaign-review-ai-findings-v1`. |
+| `detections` | Exactly one A01, A02 and A03 entry, in that order; `matched` is boolean. A01 covers any real person, including a name inside a brand name. A02 covers any political reference, including neutral ones. A03 covers profanity, vulgarity or sexual explicitness, including spelling bypasses. |
+| `evidence` | Exact literal substring of the examined message text or destination when `matched` is true; exactly `""` otherwise. Paraphrases and invented quotes are rejected. |
+| `brands.mentioned` | Brand names in the message text; empty when none. |
+| `brands.destination_brands` | Subset of `brands.mentioned` the destination verifiably belongs to; empty when none or unverifiable. |
+| `brands.relationship_unknown` | `true` only when a destination is present and ownership cannot be determined; `false` when determined or when no destination is supplied. |
+| `explanation` | Non-empty Persian explanation within the configured character cap; no extra fields. |
+
+An unknown brand-domain relationship counts as an S04 mismatch. A relationship
+to at least one mentioned brand avoids it.
+
+## Development fixtures
+
+`policy.development.json`, `prohibited-phrases.development.txt` and
+`system-prompt.development.txt` are synthetic and safe to commit:
+
+- Account UUIDs (`1111…`, `2222…`, `3333…`, `4444…`) are placeholders, not
+  real accounts. Replace them with isolated development account UUIDs when
+  positive-path tests need real exemptions.
+- The phrase file contains harmless placeholder phrases, including entries
+  produced by comma splitting and a leading `!`. It is not a subset of the real
+  prohibited list.
+- The development prompt implements the same contract as production but is not
+  the production prompt. A complete versioned production prompt is added later.
+
+To run with fixtures, copy them into ignored private storage (never commit that
+copy):
+
+```bash
+mkdir -p data/campaign-review
+cp config/campaign-review/policy.development.json data/campaign-review/policy.json
+cp config/campaign-review/prohibited-phrases.development.txt data/campaign-review/prohibited-phrases.development.txt
+cp config/campaign-review/system-prompt.development.txt data/campaign-review/system-prompt.txt
+```
+
+The copied manifest already references `prohibited-phrases.development.txt`.
+Development must use `APP_ENV=development` and `EXTERNAL_SERVICES_MODE=mock`;
+exact variable values and verification steps are documented with the loading
+milestone and in `docs/DEVELOPMENT.md`.
+
+## Deployment
+
+- Keep the real bundle in a private, versioned host directory, for example
+  `/srv/jazebeh/campaign-review/releases/v1`.
+- Mount it read-only at `/etc/yamata/campaign-review` and set
+  `create_host_path: false` so a missing directory fails loudly.
+- Copy `policy.example.json` to `policy.json`, set `profile: production`, a real
+  immutable `version`, both UUID lists, install the real phrase list as
+  `prohibited-phrases.txt` (or update its reference) and set its version, and
+  install the completed prompt as `system-prompt.txt`.
+- Grant the application container user read access. Never bake the bundle into a
+  Docker image.
+- Update by creating a new versioned directory and recreating the application
+  against it; never edit an active bundle in place.
+- Never commit `.env` files, credentials, real account mappings, real phrase
+  lists or private runtime configuration. Only these templates and synthetic
+  fixtures belong in Git.
