@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -311,13 +313,25 @@ func TestCampaignReviewFlowRejectsUnreviewableCampaigns(t *testing.T) {
 	})
 
 	t.Run("missing customer", func(t *testing.T) {
-		flow, reviewRepo, _ := newCampaignReviewTestFlow(waiting, engine, reviewer)
+		localEngine := &campaignReviewTestRatingEngine{result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewPass}}
+		localReviewer := &campaignReviewTestAIReviewer{result: models.CampaignReviewAIResult{Decision: models.ReviewPass}}
+		flow, reviewRepo, _ := newCampaignReviewTestFlow(waiting, localEngine, localReviewer)
 		flow.customerRepo = &campaignReviewTestCustomerRepository{}
-		if _, err := flow.ReviewFinalizedCampaign(context.Background(), waiting, 1500); !errors.Is(err, ErrCustomerNotFound) {
-			t.Fatalf("error = %v, want ErrCustomerNotFound", err)
+		if _, err := flow.ReviewFinalizedCampaign(context.Background(), waiting, 1500); err != nil {
+			t.Fatal(err)
 		}
-		if reviewRepo.created != nil {
-			t.Fatal("a campaign without a customer must not create a review row")
+		if reviewRepo.created == nil {
+			t.Fatal("independent review facts must be recorded")
+		}
+		var input models.CampaignReviewInput
+		if err := json.Unmarshal(reviewRepo.created.InputSnapshot, &input); err != nil {
+			t.Fatal(err)
+		}
+		if input.AccountUUID != "" || input.RenderedBody == nil || len(input.PreparationDiagnostics) == 0 {
+			t.Fatalf("input = %+v", input)
+		}
+		if localEngine.calls != 1 || localReviewer.calls != 0 {
+			t.Fatalf("engine calls=%d AI calls=%d", localEngine.calls, localReviewer.calls)
 		}
 	})
 
@@ -369,6 +383,9 @@ func TestCampaignReviewFlowFreezesTheReviewedInput(t *testing.T) {
 	}
 	if snapshot.TargetingMethod != models.CampaignAudienceTargetingExcel {
 		t.Fatalf("snapshot targeting method = %q, want %q", snapshot.TargetingMethod, models.CampaignAudienceTargetingExcel)
+	}
+	if snapshot.ReviewType != "regular" || snapshot.AccountUUID != campaignReviewTestCustomer().UUID.String() || snapshot.RenderedBody == nil || snapshot.PartCount == nil || snapshot.DestinationTemplate == nil {
+		t.Fatalf("missing prepared review facts: %+v", snapshot)
 	}
 	if snapshot.TotalCost != 4321 {
 		t.Fatalf("snapshot total cost = %d, want 4321", snapshot.TotalCost)
@@ -437,6 +454,7 @@ func campaignReviewTestCampaign(status models.CampaignStatus) *models.Campaign {
 func campaignReviewTestCustomer() models.Customer {
 	return models.Customer{
 		ID:          9,
+		UUID:        uuid.MustParse("1f0f5e1c-0000-0000-0000-000000000009"),
 		IsActive:    utils.ToPtr(true),
 		AccountType: models.AccountType{TypeName: models.AccountTypeIndividual},
 	}
@@ -544,4 +562,116 @@ func (a *campaignReviewTestApprover) ApproveReviewedCampaign(
 	a.campaign = campaign
 	a.review = review
 	return a.err
+}
+
+func TestPrepareCampaignReviewMessageUsesDeliveryAndBillingRules(t *testing.T) {
+	content := strings.Repeat("ا", 55) + "{YOUR_LINK}"
+	destination := "https://example.com/customer/{uid}"
+	domain := "jzbe.ir"
+	body, parts := prepareCampaignReviewMessage(models.CampaignPlatformSMS, &content, &destination, &domain)
+	want := strings.Repeat("ا", 55) + "jzbe.ir/123456\nلغو۱۱"
+	if body != want {
+		t.Fatalf("body = %q, want %q", body, want)
+	}
+	if parts != 2 {
+		t.Fatalf("parts = %d, want 2", parts)
+	}
+}
+
+func TestReviewInputKeepsAvailablePricingFacts(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	flow, _, _ := newCampaignReviewTestFlow(campaign, nil, nil)
+	line, segment := 1.5, 1.0
+	flow.SetReviewFactSources("policy-v1", func(context.Context, uint) (*float64, *float64) { return &line, &segment })
+	input, err := flow.reviewInput(context.Background(), campaign, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if input.PolicyVersion != "policy-v1" || input.LinePriceFactor == nil || *input.LinePriceFactor != 1.5 || input.SegmentFactor == nil || *input.SegmentFactor != 1 {
+		t.Fatalf("facts = %+v", input)
+	}
+}
+
+type reviewPriceTransactionRepo struct {
+	repository.TransactionRepository
+	rows []*models.Transaction
+	err  error
+}
+
+func (r reviewPriceTransactionRepo) ByFilter(_ context.Context, filter models.TransactionFilter, _ string, _, _ int) ([]*models.Transaction, error) {
+	if filter.CampaignID == nil || *filter.CampaignID != 41 || filter.Source == nil || *filter.Source != "campaign_update" || filter.Operation == nil || *filter.Operation != "reserve_budget" {
+		return nil, errors.New("wrong filter")
+	}
+	return r.rows, r.err
+}
+func TestReviewPriceFactsUseFinalizationMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		name, metadata        string
+		failure               bool
+		wantLine, wantSegment bool
+	}{
+		{"both", `{"line_number_price_factor":1.5,"segment_price_factor":1}`, false, true, true},
+		{"partial", `{"line_number_price_factor":1.5}`, false, true, false},
+		{"invalid", `{"line_number_price_factor":0,"segment_price_factor":-1}`, false, false, false},
+		{"malformed", `{`, false, false, false},
+		{"repository failure", `{}`, true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := reviewPriceTransactionRepo{rows: []*models.Transaction{{Metadata: json.RawMessage(tc.metadata)}}}
+			if tc.failure {
+				repo.err = errors.New("unavailable")
+			}
+			flow := &CampaignFlowImpl{transactionRepo: repo}
+			line, segment := flow.ReviewBilledFactors(context.Background(), 41)
+			if (line != nil) != tc.wantLine || (segment != nil) != tc.wantSegment {
+				t.Fatalf("line=%v segment=%v", line, segment)
+			}
+		})
+	}
+}
+
+func TestReviewInputMarksVariableDirectLinkBodyUnavailable(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	content := "Offer {YOUR_LINK}"
+	destination := "https://example.com/customer/{uid}"
+	campaign.Spec.Content = &content
+	campaign.Spec.AdLink = &destination
+	campaign.Spec.ShortLinkDomain = nil
+	flow, _, _ := newCampaignReviewTestFlow(campaign, nil, nil)
+	input, err := flow.reviewInput(context.Background(), campaign, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if input.RenderedBody != nil || input.PartialRenderedBody == nil || !strings.Contains(*input.PartialRenderedBody, models.CampaignReviewUnknownText) || input.PartCount == nil || len(input.PreparationDiagnostics) == 0 {
+		t.Fatalf("input = %+v", input)
+	}
+}
+
+func TestReviewMessageBillingPartBoundaries(t *testing.T) {
+	for _, tc := range []struct{ length, parts int }{{64, 1}, {65, 2}, {126, 2}, {127, 3}, {192, 3}, {193, 4}} {
+		t.Run(fmt.Sprint(tc.length), func(t *testing.T) {
+			content := strings.Repeat("ا", tc.length)
+			body, parts := prepareCampaignReviewMessage(models.CampaignPlatformSMS, &content, nil, nil)
+			if parts != tc.parts || !strings.HasSuffix(body, "\nلغو۱۱") {
+				t.Fatalf("parts=%d body=%q", parts, body)
+			}
+		})
+	}
+}
+
+func TestPartialReviewBodyPreservesLiteralUIDInContent(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	content := "literal {uid} {YOUR_LINK}"
+	destination := "https://evil.example/customer/{uid}"
+	campaign.Spec.Content = &content
+	campaign.Spec.AdLink = &destination
+	campaign.Spec.ShortLinkDomain = nil
+	flow, _, _ := newCampaignReviewTestFlow(campaign, nil, nil)
+	input, err := flow.reviewInput(context.Background(), campaign, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if input.PartialRenderedBody == nil || *input.PartialRenderedBody != "literal {uid} https://evil.example/customer/"+models.CampaignReviewUnknownText+"\nلغو۱۱" {
+		t.Fatalf("partial body = %v", input.PartialRenderedBody)
+	}
 }

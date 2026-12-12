@@ -251,3 +251,50 @@ behavior is added here; orchestration and enforcement belong to later
 milestones.
 
 Next milestone: Milestone 4 — deterministic review rules.
+
+## Milestone 4 — deterministic review
+
+Milestone: 4, completed; awaiting commit confirmation.
+
+Completed changes:
+- Added a side-effect-free deterministic rating engine with a separate function
+  for each of R01–R11 and S01/S02/S05. It returns structured statuses, integer points,
+  deterministic-stage completeness, AI eligibility and technical diagnostics,
+  preserving the legacy score fields.
+- Added explicit preview exceptions and retained regular rules for campaigns
+  whose phase is test. Known matches and points survive unavailable facts or
+  configuration; policy version mismatches cannot produce a stage pass.
+- Prepared regular review snapshots with owning-account UUID, rendered message,
+  destination, shortener hostname, billed factors from the finalization
+  reservation, SMS part count and policy version. Rendering and part counts use
+  the existing delivery and billing helpers and fixed-width short codes.
+- Record sanitized preparation diagnostics and continue independent checks
+  when the account or recipient-specific direct-link text is unavailable.
+  Partially known text preserves definite phrase and URL findings without
+  treating an unknown recipient value as a clear result.
+- Added focused tests for recipient, Tehran schedule, SMS part and factor
+  boundaries; host lookalikes, repeated and embedded links; literal tracking
+  placeholders; phrase normalization and boundaries; missing policy components;
+  preview exceptions; and fact preparation.
+
+Checks and results:
+- `GOCACHE=/tmp/campaign-review-go-cache go test -race ./app/services ./models ./business_flow -count=1`: pass.
+- `GOCACHE=/tmp/campaign-review-go-cache make ci-test-unit`: pass with local
+  socket access; the initial sandboxed run could not start an httptest listener.
+- `GOCACHE=/tmp/campaign-review-go-cache go build ./...`: pass. Go printed a
+  non-fatal warning that the module stat cache is read-only.
+- `GOCACHE=/tmp/campaign-review-go-cache go vet ./app/services ./models ./business_flow`,
+  `git diff --check`, and `make graphify-update`: pass.
+- Focused independent review found no remaining concrete milestone 4 blockers
+  after its reported issues were addressed with regression tests.
+
+Remaining problems:
+- The deployed flow still uses the placeholder engine. Structured AI findings,
+  regular orchestration, guarded approval, preview enforcement and notification
+  delivery remain for milestones 5–9. No review gate or automatic approval is
+  enabled by this milestone.
+- A direct destination with recipient-specific text is recorded as incomplete;
+  known portions can still yield definite findings, and manual handling is
+  required when the unknown part matters.
+
+Next milestone: Milestone 5 — structured AI findings and usable prompt.
