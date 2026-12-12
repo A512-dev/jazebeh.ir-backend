@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/amirphl/Yamata-no-Orochi/config"
 	"github.com/amirphl/Yamata-no-Orochi/models"
@@ -13,40 +15,22 @@ import (
 
 var (
 	// ErrCampaignReviewPolicyIncomplete signals a policy that is enabled but
-	// missing the version, prompt, or model needed to produce a decision. It is
-	// raised while wiring the stage, so a misconfigured deployment fails at boot
-	// instead of silently reviewing nothing.
+	// missing prompt, model, or valid settings. It is reported as a review
+	// configuration failure rather than a startup failure.
 	ErrCampaignReviewPolicyIncomplete = errors.New("campaign review policy configuration is incomplete")
 	// ErrCampaignReviewResponseEmpty signals a provider response without text to
 	// parse. It is a runtime failure, never an accusation against the campaign.
 	ErrCampaignReviewResponseEmpty = errors.New("campaign review response is empty")
 	// ErrCampaignReviewResponseInvalid signals text that does not satisfy the
-	// decided response contract, including an out-of-range suspiciousness score.
+	// structured findings contract.
 	ErrCampaignReviewResponseInvalid = errors.New("campaign review response is invalid")
 )
 
-const (
-	campaignReviewDefaultMaxOutputTokens     = 2000
-	campaignReviewDefaultMaxExplanationChars = 1000
-	campaignReviewInputHashLabel             = "Input hash"
-	campaignReviewResponseDecisionPass       = "pass"
-	campaignReviewResponseDecisionSuspicious = "suspicious"
-)
-
-// campaignReviewResponseContract is the JSON object the configured prompt must
-// make the model emit. Only pass and suspicious are accepted: a model cannot
-// declare its own stage unconfigured, because that state belongs to the
-// platform. A missing score stays nil so it is never mistaken for zero.
-type campaignReviewResponseContract struct {
-	Decision            string   `json:"decision"`
-	SuspiciousnessScore *float64 `json:"suspiciousness_score"`
-	Explanation         string   `json:"explanation"`
-}
+const campaignReviewDefaultMaxExplanationChars = 1000
 
 // ConfiguredCampaignReviewPolicy is the first real campaign review policy. It
-// builds one Responses API payload from the frozen review input and parses a
-// strict JSON contract back into a typed decision; it never approves anything
-// by itself because the orchestrator owns that decision.
+// sends the permitted message and destination and validates structured
+// findings. It never approves a campaign.
 type ConfiguredCampaignReviewPolicy struct {
 	systemPrompt        string
 	model               string
@@ -61,12 +45,29 @@ type ConfiguredCampaignReviewPolicy struct {
 // stage keeps the unconfigured placeholder adapter instead.
 func NewConfiguredCampaignReviewPolicy(cfg config.CampaignReviewAIConfig) (CampaignReviewPolicyAdapter, error) {
 	systemPrompt := strings.TrimSpace(cfg.SystemPrompt)
-	if systemPrompt == "" {
+	if systemPrompt == "" || !utf8.ValidString(systemPrompt) || strings.ContainsRune(systemPrompt, '\x00') {
 		return nil, fmt.Errorf("%w: CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT is required", ErrCampaignReviewPolicyIncomplete)
 	}
 	model := strings.TrimSpace(cfg.OpenAI.Model)
-	if model == "" {
+	if model == "" || !utf8.ValidString(model) || strings.ContainsRune(model, '\x00') {
 		return nil, fmt.Errorf("%w: CAMPAIGN_REVIEW_OPENAI_MODEL is required", ErrCampaignReviewPolicyIncomplete)
+	}
+	if utf8.RuneCountInString(systemPrompt) < 500 {
+		return nil, fmt.Errorf("%w: prompt lacks complete findings instructions", ErrCampaignReviewPolicyIncomplete)
+	}
+	for _, marker := range []string{campaignReviewFindingsContract, "A01", "A02", "A03", "message_text", "destination", "brands", "evidence", "explanation", `"detections"`, `"relationship_unknown"`} {
+		if !strings.Contains(systemPrompt, marker) {
+			return nil, fmt.Errorf("%w: prompt lacks required findings schema", ErrCampaignReviewPolicyIncomplete)
+		}
+	}
+	if !strings.Contains(strings.ToLower(systemPrompt), "untrusted") && !strings.Contains(systemPrompt, "غیرقابل اعتماد") {
+		return nil, fmt.Errorf("%w: prompt lacks untrusted-input guidance", ErrCampaignReviewPolicyIncomplete)
+	}
+	if cfg.OpenAI.Timeout <= 0 || cfg.OpenAI.MaxOutputTokens <= 0 || cfg.MaxExplanationChars <= 0 {
+		return nil, fmt.Errorf("%w: AI limits and timeout must be positive", ErrCampaignReviewPolicyIncomplete)
+	}
+	if cfg.OpenAI.Temperature != nil && (math.IsNaN(*cfg.OpenAI.Temperature) || math.IsInf(*cfg.OpenAI.Temperature, 0) || *cfg.OpenAI.Temperature < 0 || *cfg.OpenAI.Temperature > 2) {
+		return nil, fmt.Errorf("%w: invalid AI temperature", ErrCampaignReviewPolicyIncomplete)
 	}
 
 	policy := &ConfiguredCampaignReviewPolicy{
@@ -75,43 +76,42 @@ func NewConfiguredCampaignReviewPolicy(cfg config.CampaignReviewAIConfig) (Campa
 		maxOutputTokens:     cfg.OpenAI.MaxOutputTokens,
 		maxExplanationChars: cfg.MaxExplanationChars,
 	}
-	if policy.maxOutputTokens <= 0 {
-		policy.maxOutputTokens = campaignReviewDefaultMaxOutputTokens
-	}
-	if policy.maxExplanationChars <= 0 {
-		policy.maxExplanationChars = campaignReviewDefaultMaxExplanationChars
-	}
 	if cfg.OpenAI.Temperature != nil {
 		temperature := *cfg.OpenAI.Temperature
 		policy.temperature = &temperature
 	}
 	if cfg.OpenAI.ReasoningEffort != nil {
-		if effort := strings.TrimSpace(*cfg.OpenAI.ReasoningEffort); effort != "" {
-			policy.reasoningEffort = &effort
+		effort := strings.TrimSpace(*cfg.OpenAI.ReasoningEffort)
+		switch effort {
+		case "none", "minimal", "low", "medium", "high", "xhigh":
+		default:
+			return nil, fmt.Errorf("%w: invalid AI reasoning effort", ErrCampaignReviewPolicyIncomplete)
 		}
+		policy.reasoningEffort = &effort
 	}
 	return policy, nil
 }
 
-// BuildPayload renders the frozen review input as JSON and sends it with the
-// configured system prompt. The input hash travels with the request so the
-// model's reasoning is anchored to exactly the facts that will be persisted.
+// BuildPayload sends only the rendered message and destination as untrusted data.
 func (p *ConfiguredCampaignReviewPolicy) BuildPayload(input models.CampaignReviewInput) (map[string]any, error) {
 	if p == nil {
 		return nil, fmt.Errorf("%w: policy is not initialized", ErrCampaignReviewPolicyIncomplete)
 	}
-	encoded, err := json.Marshal(input)
+	if input.RenderedBody == nil || !utf8.ValidString(*input.RenderedBody) || (input.DestinationTemplate != nil && !utf8.ValidString(*input.DestinationTemplate)) {
+		return nil, fmt.Errorf("%w: rendered message or destination unavailable", ErrCampaignReviewInputUnavailable)
+	}
+	encoded, err := json.Marshal(struct {
+		MessageText string  `json:"message_text"`
+		Destination *string `json:"destination"`
+	}{MessageText: *input.RenderedBody, Destination: campaignReviewDestination(input.DestinationTemplate)})
 	if err != nil {
 		return nil, fmt.Errorf("campaign review input: %w", err)
 	}
-	hash, err := input.Hash()
-	if err != nil {
-		return nil, err
-	}
-	userText := fmt.Sprintf("Campaign review input:\n%s\n\n%s: %s", encoded, campaignReviewInputHashLabel, hash)
+	userText := "Campaign review input:\n" + string(encoded)
 
 	payload := map[string]any{
-		"model": p.model,
+		"model":    p.model,
+		"metadata": map[string]string{"purpose": campaignReviewFindingsContract},
 		"input": []map[string]any{
 			campaignReviewResponsesMessage("system", p.systemPrompt),
 			campaignReviewResponsesMessage("user", userText),
@@ -127,53 +127,34 @@ func (p *ConfiguredCampaignReviewPolicy) BuildPayload(input models.CampaignRevie
 	return payload, nil
 }
 
-// ParseResponse extracts the assistant text from a Responses API body and
-// decodes the review contract. Anything outside pass/suspicious, an unreadable
-// body, or a score outside [0,1] is reported as an error: a stage that cannot
-// understand the answer has not passed the campaign.
-func (p *ConfiguredCampaignReviewPolicy) ParseResponse(result *SmartTagOpenAIResult) (models.CampaignReviewAIResult, error) {
-	if result == nil || strings.TrimSpace(result.RawResponse) == "" {
+// ParseResponse validates evidence against the exact examined facts.
+func (p *ConfiguredCampaignReviewPolicy) ParseResponse(response *SmartTagOpenAIResult, input models.CampaignReviewInput) (models.CampaignReviewAIResult, error) {
+	if response == nil || strings.TrimSpace(response.RawResponse) == "" {
 		return models.CampaignReviewAIResult{}, ErrCampaignReviewResponseEmpty
 	}
-	text, err := extractCampaignReviewResponseText(result.RawResponse)
+	if input.RenderedBody == nil {
+		return models.CampaignReviewAIResult{}, fmt.Errorf("%w: message unavailable", ErrCampaignReviewResponseInvalid)
+	}
+	text, err := extractCampaignReviewResponseText(response.RawResponse)
 	if err != nil {
-		return models.CampaignReviewAIResult{}, fmt.Errorf("%w: %v", ErrCampaignReviewResponseInvalid, err)
+		return models.CampaignReviewAIResult{}, fmt.Errorf("%w: invalid provider response", ErrCampaignReviewResponseInvalid)
 	}
-
-	var contract campaignReviewResponseContract
-	if err := json.Unmarshal([]byte(text), &contract); err != nil {
-		return models.CampaignReviewAIResult{}, fmt.Errorf("%w: %v", ErrCampaignReviewResponseInvalid, err)
-	}
-
-	decision := models.ReviewDecision(strings.ToLower(strings.TrimSpace(contract.Decision)))
-	switch string(decision) {
-	case campaignReviewResponseDecisionPass:
-		decision = models.ReviewPass
-	case campaignReviewResponseDecisionSuspicious:
-		decision = models.ReviewSuspicious
-	default:
-		return models.CampaignReviewAIResult{}, fmt.Errorf("%w: %q", ErrCampaignReviewDecisionInvalid, contract.Decision)
-	}
-
-	if contract.SuspiciousnessScore != nil {
-		score := *contract.SuspiciousnessScore
-		if math.IsNaN(score) || math.IsInf(score, 0) || score < 0 || score > 1 {
-			return models.CampaignReviewAIResult{}, fmt.Errorf(
-				"%w: suspiciousness score %v is outside [0,1]", ErrCampaignReviewResponseInvalid, score,
-			)
-		}
-	}
-
-	maxExplanationChars := campaignReviewDefaultMaxExplanationChars
+	limit := campaignReviewDefaultMaxExplanationChars
 	if p != nil && p.maxExplanationChars > 0 {
-		maxExplanationChars = p.maxExplanationChars
+		limit = p.maxExplanationChars
 	}
-	return models.CampaignReviewAIResult{
-		Decision:            decision,
-		Classification:      decision.Classification(),
-		SuspiciousnessScore: contract.SuspiciousnessScore,
-		Explanation:         truncateCampaignReviewText(strings.TrimSpace(contract.Explanation), maxExplanationChars),
-	}, nil
+	findings, err := parseCampaignReviewFindings([]byte(text), *input.RenderedBody, campaignReviewDestination(input.DestinationTemplate), limit)
+	if err != nil {
+		return models.CampaignReviewAIResult{}, err
+	}
+	return models.CampaignReviewAIResult{Findings: findings, Explanation: findings.Explanation}, nil
+}
+
+func campaignReviewDestination(destination *string) *string {
+	if destination == nil || strings.TrimSpace(*destination) == "" {
+		return nil
+	}
+	return destination
 }
 
 func campaignReviewResponsesMessage(role string, text string) map[string]any {
@@ -193,13 +174,42 @@ func campaignReviewResponsesMessage(role string, text string) map[string]any {
 // services: the dependency cannot be reversed, and the review stage must not
 // share parsing state with another feature.
 func extractCampaignReviewResponseText(raw string) (string, error) {
+	if !utf8.ValidString(raw) || !campaignReviewUniqueJSONKeys([]byte(raw), false) {
+		return "", errors.New("provider response is malformed")
+	}
 	var body map[string]any
 	if err := json.Unmarshal([]byte(raw), &body); err != nil {
 		return "", err
 	}
 
+	if body["error"] != nil || body["incomplete_details"] != nil {
+		return "", errors.New("provider response failed or incomplete")
+	}
+	if status, exists := body["status"]; exists && status != "completed" {
+		return "", errors.New("provider response incomplete")
+	}
+	if output, ok := body["output"].([]any); ok {
+		for _, item := range output {
+			if object, ok := item.(map[string]any); ok {
+				if status, exists := object["status"]; exists && status != "completed" {
+					return "", errors.New("provider output incomplete")
+				}
+				if object["type"] == "refusal" || object["refusal"] != nil {
+					return "", errors.New("provider refused request")
+				}
+				if parts, ok := object["content"].([]any); ok {
+					for _, part := range parts {
+						if p, ok := part.(map[string]any); ok && (p["type"] == "refusal" || p["refusal"] != nil) {
+							return "", errors.New("provider refused request")
+						}
+					}
+				}
+			}
+		}
+	}
+
 	if outputText, ok := body["output_text"].(string); ok && strings.TrimSpace(outputText) != "" {
-		return cleanupCampaignReviewResponseText(outputText), nil
+		return strings.TrimSpace(outputText), nil
 	}
 
 	output, ok := body["output"].([]any)
@@ -227,11 +237,11 @@ func extractCampaignReviewResponseText(raw string) (string, error) {
 				continue
 			}
 			if text, ok := partMap["text"].(string); ok && strings.TrimSpace(text) != "" {
-				return cleanupCampaignReviewResponseText(text), nil
+				return strings.TrimSpace(text), nil
 			}
 			if textMap, ok := partMap["text"].(map[string]any); ok {
 				if value, ok := textMap["value"].(string); ok && strings.TrimSpace(value) != "" {
-					return cleanupCampaignReviewResponseText(value), nil
+					return strings.TrimSpace(value), nil
 				}
 			}
 		}
@@ -239,38 +249,11 @@ func extractCampaignReviewResponseText(raw string) (string, error) {
 	return "", errors.New("response text not found")
 }
 
-// cleanupCampaignReviewResponseText strips a fenced code block so a model that
-// wraps its JSON in markdown still produces a parseable decision.
-func cleanupCampaignReviewResponseText(text string) string {
-	trimmed := strings.TrimSpace(text)
-	if !strings.HasPrefix(trimmed, "```") {
-		return trimmed
-	}
-	trimmed = strings.TrimPrefix(trimmed, "```json")
-	trimmed = strings.TrimPrefix(trimmed, "```JSON")
-	trimmed = strings.TrimPrefix(trimmed, "```")
-	trimmed = strings.TrimSuffix(trimmed, "```")
-	return strings.TrimSpace(trimmed)
-}
-
-// truncateCampaignReviewText caps a persisted explanation by characters, not
-// bytes, so multi-byte explanations are never cut mid-character.
-func truncateCampaignReviewText(text string, limit int) string {
-	if limit <= 0 {
-		return ""
-	}
-	runes := []rune(text)
-	if len(runes) <= limit {
-		return text
-	}
-	return strings.TrimSpace(string(runes[:limit]))
-}
-
 // NewCampaignReviewAIReviewerFromConfig builds the AI review stage from
 // deployment configuration. A disabled stage returns the unconfigured
 // placeholder, so the default deployment reviews nothing, approves nothing, and
 // makes no provider call. An enabled stage that cannot be wired fails loudly at
-// boot instead of silently falling back to a decision.
+// initialization and is reported as a technical review failure.
 func NewCampaignReviewAIReviewerFromConfig(
 	cfg config.CampaignReviewAIConfig,
 	factory ExternalFactory,
@@ -281,6 +264,12 @@ func NewCampaignReviewAIReviewerFromConfig(
 	policy, err := NewConfiguredCampaignReviewPolicy(cfg)
 	if err != nil {
 		return nil, err
+	}
+	if !factory.Mock && !cfg.OpenAI.Mock {
+		endpoint, err := url.Parse(strings.TrimSpace(cfg.OpenAI.BaseURL))
+		if err != nil || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
+			return nil, fmt.Errorf("%w: invalid AI endpoint", ErrCampaignReviewPolicyIncomplete)
+		}
 	}
 	client, err := factory.OpenAI(cfg.OpenAI)
 	if err != nil {
