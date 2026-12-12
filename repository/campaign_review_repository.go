@@ -203,7 +203,7 @@ func (r *campaignReviewRepository) SummariesByCampaignIDs(
 	var rows []models.CampaignReviewSummary
 	if err := r.getDB(ctx).
 		Model(&models.CampaignReview{}).
-		Select("campaign_id, progress, final_result, algorithmic_decision, ai_decision, updated_at").
+		Select("campaign_id, progress, approval_progress, final_result, total_points, score_complete, algorithmic_decision, ai_decision, updated_at").
 		Where("campaign_id IN ?", campaignIDs).
 		Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("list campaign review summaries: %w", err)

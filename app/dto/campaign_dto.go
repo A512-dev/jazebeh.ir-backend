@@ -369,7 +369,79 @@ type AdminGetCampaignResponse struct {
 
 	AudienceGrades []string `json:"audience_grades"`
 
-	TargetAudienceExcelFileUUID *string `json:"target_audience_excel_file_uuid,omitempty"`
+	TargetAudienceExcelFileUUID *string                     `json:"target_audience_excel_file_uuid,omitempty"`
+	ReviewSummary               *AdminCampaignReviewSummary `json:"review_summary,omitempty"`
+}
+
+// AdminCampaignReviewSummary is the bounded review projection added to admin
+// campaign list items. Detailed evidence is available from the review endpoint.
+type AdminCampaignReviewSummary struct {
+	Status           string     `json:"status"`
+	Progress         *string    `json:"progress,omitempty"`
+	Classification   string     `json:"classification,omitempty"`
+	FinalResult      *string    `json:"final_result,omitempty"`
+	TotalPoints      *int       `json:"total_points,omitempty"`
+	ScoreComplete    *bool      `json:"score_complete,omitempty"`
+	ApprovalProgress *string    `json:"approval_progress,omitempty"`
+	UpdatedAt        *time.Time `json:"updated_at,omitempty"`
+}
+
+// AdminCampaignReviewDetail contains the persisted, read-only review facts
+// administrators need to understand an outcome. It deliberately omits the raw
+// provider response and frozen campaign body.
+type AdminCampaignReviewDetail struct {
+	CampaignID             uint                            `json:"campaign_id"`
+	ReviewID               *uint64                         `json:"review_id,omitempty"`
+	Status                 string                          `json:"status"`
+	Classification         string                          `json:"classification,omitempty"`
+	Progress               *string                         `json:"progress,omitempty"`
+	CurrentStage           *string                         `json:"current_stage,omitempty"`
+	FinalResult            *string                         `json:"final_result,omitempty"`
+	FinalExplanation       *string                         `json:"final_explanation,omitempty"`
+	TotalPoints            *int                            `json:"total_points,omitempty"`
+	ScoreComplete          *bool                           `json:"score_complete,omitempty"`
+	Criteria               []AdminCampaignReviewCriterion  `json:"criteria"`
+	InputHash              string                          `json:"input_hash,omitempty"`
+	PolicyVersion          string                          `json:"policy_version,omitempty"`
+	PreparationDiagnostics []AdminCampaignReviewDiagnostic `json:"preparation_diagnostics"`
+	Algorithmic            *AdminCampaignReviewStage       `json:"algorithmic,omitempty"`
+	AI                     *AdminCampaignReviewStage       `json:"ai,omitempty"`
+	ApprovalProgress       *string                         `json:"approval_progress,omitempty"`
+	CreatedAt              *time.Time                      `json:"created_at,omitempty"`
+	UpdatedAt              *time.Time                      `json:"updated_at,omitempty"`
+	CompletedAt            *time.Time                      `json:"completed_at,omitempty"`
+}
+
+type AdminCampaignReviewCriterion struct {
+	Code        string `json:"code"`
+	Source      string `json:"source"`
+	Status      string `json:"status"`
+	Description string `json:"description"`
+	Evidence    string `json:"evidence,omitempty"`
+	Points      int    `json:"points"`
+}
+
+type AdminCampaignReviewDiagnostic struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type AdminCampaignReviewRuleContribution struct {
+	RuleCode    string   `json:"rule_code"`
+	RuleVersion *string  `json:"rule_version,omitempty"`
+	Decision    string   `json:"decision"`
+	ScoreDelta  *float64 `json:"score_delta,omitempty"`
+	Explanation string   `json:"explanation,omitempty"`
+}
+
+type AdminCampaignReviewStage struct {
+	Decision          *string                               `json:"decision,omitempty"`
+	Score             *float64                              `json:"score,omitempty"`
+	Explanation       *string                               `json:"explanation,omitempty"`
+	Error             *AdminCampaignReviewDiagnostic        `json:"error,omitempty"`
+	RuleContributions []AdminCampaignReviewRuleContribution `json:"rule_contributions,omitempty"`
+	ModelName         *string                               `json:"model_name,omitempty"`
+	EvaluatedAt       *time.Time                            `json:"evaluated_at,omitempty"`
 }
 
 // AdminListCampaignsResponse represents a paginated list of campaigns

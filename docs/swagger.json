@@ -869,6 +869,70 @@
                 }
             }
         },
+        "/api/v1/admin/campaigns/{id}/review": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Campaigns"
+                ],
+                "summary": "Admin Get Campaign Review",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Campaign ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.AdminCampaignReviewDetail"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid campaign ID",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Campaign not found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Failed to load campaign review",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Campaign review data is unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/customer-management": {
             "get": {
                 "produces": [
@@ -9555,6 +9619,189 @@
                 }
             }
         },
+        "dto.AdminCampaignReviewCriterion": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "evidence": {
+                    "type": "string"
+                },
+                "points": {
+                    "type": "integer"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.AdminCampaignReviewDetail": {
+            "type": "object",
+            "properties": {
+                "ai": {
+                    "$ref": "#/definitions/dto.AdminCampaignReviewStage"
+                },
+                "algorithmic": {
+                    "$ref": "#/definitions/dto.AdminCampaignReviewStage"
+                },
+                "approval_progress": {
+                    "type": "string"
+                },
+                "campaign_id": {
+                    "type": "integer"
+                },
+                "classification": {
+                    "type": "string"
+                },
+                "completed_at": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "criteria": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.AdminCampaignReviewCriterion"
+                    }
+                },
+                "current_stage": {
+                    "type": "string"
+                },
+                "final_explanation": {
+                    "type": "string"
+                },
+                "final_result": {
+                    "type": "string"
+                },
+                "input_hash": {
+                    "type": "string"
+                },
+                "policy_version": {
+                    "type": "string"
+                },
+                "preparation_diagnostics": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.AdminCampaignReviewDiagnostic"
+                    }
+                },
+                "progress": {
+                    "type": "string"
+                },
+                "review_id": {
+                    "type": "integer"
+                },
+                "score_complete": {
+                    "type": "boolean"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "total_points": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.AdminCampaignReviewDiagnostic": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.AdminCampaignReviewRuleContribution": {
+            "type": "object",
+            "properties": {
+                "decision": {
+                    "type": "string"
+                },
+                "explanation": {
+                    "type": "string"
+                },
+                "rule_code": {
+                    "type": "string"
+                },
+                "rule_version": {
+                    "type": "string"
+                },
+                "score_delta": {
+                    "type": "number"
+                }
+            }
+        },
+        "dto.AdminCampaignReviewStage": {
+            "type": "object",
+            "properties": {
+                "decision": {
+                    "type": "string"
+                },
+                "error": {
+                    "$ref": "#/definitions/dto.AdminCampaignReviewDiagnostic"
+                },
+                "evaluated_at": {
+                    "type": "string"
+                },
+                "explanation": {
+                    "type": "string"
+                },
+                "model_name": {
+                    "type": "string"
+                },
+                "rule_contributions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.AdminCampaignReviewRuleContribution"
+                    }
+                },
+                "score": {
+                    "type": "number"
+                }
+            }
+        },
+        "dto.AdminCampaignReviewSummary": {
+            "type": "object",
+            "properties": {
+                "approval_progress": {
+                    "type": "string"
+                },
+                "classification": {
+                    "type": "string"
+                },
+                "final_result": {
+                    "type": "string"
+                },
+                "progress": {
+                    "type": "string"
+                },
+                "score_complete": {
+                    "type": "boolean"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "total_points": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.AdminCancelCampaignRequest": {
             "type": "object",
             "required": [
@@ -10369,6 +10616,9 @@
                 },
                 "platform_settings_id": {
                     "type": "integer"
+                },
+                "review_summary": {
+                    "$ref": "#/definitions/dto.AdminCampaignReviewSummary"
                 },
                 "sample_size_per_tag": {
                     "type": "integer"
