@@ -1,0 +1,4 @@
+synthetic-comma-left,synthetic-comma-right
+!synthetic-leading-bang
+عبارت آزمایشی,نمونه آزمایشی
+!نمونه بعد از علامت
