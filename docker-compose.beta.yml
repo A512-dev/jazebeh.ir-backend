@@ -650,10 +650,16 @@ services:
       SMART_TAG_EVALUATION_OPENAI_MAX_REQUESTS_PER_MINUTE: ${SMART_TAG_EVALUATION_OPENAI_MAX_REQUESTS_PER_MINUTE}
       SMART_TAG_EVALUATION_BATCHING_MAX_PARALLEL_BATCHES: ${SMART_TAG_EVALUATION_BATCHING_MAX_PARALLEL_BATCHES}
 
-      # Campaign Review Configuration. The AI stage stays disabled until a
-      # prompt and response contract are approved, so every finalized campaign
-      # still needs manual admin approval.
+      # Campaign Review Configuration. Every enforcement gate stays disabled
+      # until the algorithm, prompt and limits are approved, so every finalized
+      # campaign still needs manual admin approval. The bundle is mounted
+      # read-only; a missing host directory starts empty and reports diagnostics.
+      CAMPAIGN_REVIEW_ENABLED: ${CAMPAIGN_REVIEW_ENABLED:-false}
+      CAMPAIGN_REVIEW_TEST_ENABLED: ${CAMPAIGN_REVIEW_TEST_ENABLED:-false}
+      CAMPAIGN_REVIEW_POLICY_FILE: ${CAMPAIGN_REVIEW_POLICY_FILE:-/etc/yamata/campaign-review/policy.json}
+      CAMPAIGN_REVIEW_TEST_TIMEOUT: ${CAMPAIGN_REVIEW_TEST_TIMEOUT:-120s}
       CAMPAIGN_REVIEW_AI_ENABLED: ${CAMPAIGN_REVIEW_AI_ENABLED:-false}
+      CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT: ${CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT:-/etc/yamata/campaign-review/system-prompt.txt}
       CAMPAIGN_REVIEW_AI_MAX_EXPLANATION_CHARS: ${CAMPAIGN_REVIEW_AI_MAX_EXPLANATION_CHARS:-1000}
       CAMPAIGN_REVIEW_OPENAI_API_KEY_ENV: ${CAMPAIGN_REVIEW_OPENAI_API_KEY_ENV:-OPENAI_API_KEY}
       CAMPAIGN_REVIEW_OPENAI_BASE_URL: ${CAMPAIGN_REVIEW_OPENAI_BASE_URL:-https://api.openai.com/v1}
@@ -708,6 +714,12 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ${CAMPAIGN_REVIEW_CONFIG_DIR:-/etc/yamata/campaign-review}
+        target: /etc/yamata/campaign-review
+        read_only: true
+        bind:
+          create_host_path: true
     # ports:
     #   - "127.0.0.1:8080:8080"  # Only accessible from localhost
     #   - "127.0.0.1:9090:9090"  # Metrics port

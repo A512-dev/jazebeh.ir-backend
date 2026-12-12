@@ -34,6 +34,19 @@ type CampaignReviewAIReviewer interface {
 	Review(ctx context.Context, input models.CampaignReviewInput) (models.CampaignReviewAIResult, error)
 }
 
+type unavailableCampaignReviewAIReviewer struct {
+	diagnostic models.CampaignReviewStageError
+}
+
+// NewUnavailableCampaignReviewAIReviewer never contacts a provider.
+func NewUnavailableCampaignReviewAIReviewer(code, message string) CampaignReviewAIReviewer {
+	return unavailableCampaignReviewAIReviewer{diagnostic: models.CampaignReviewStageError{Code: code, Message: message}}
+}
+
+func (r unavailableCampaignReviewAIReviewer) Review(context.Context, models.CampaignReviewInput) (models.CampaignReviewAIResult, error) {
+	return campaignReviewFailedAIResult(r.diagnostic.Code, &r.diagnostic), &r.diagnostic
+}
+
 // CampaignReviewPolicyAdapter isolates the campaign review policy from the
 // transport. Prompts, payload construction, and response parsing are replaced
 // here, so the campaign review can reuse the existing OpenAI client without

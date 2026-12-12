@@ -639,12 +639,24 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			mockShortLinkDomain = "https://staging.jazebeh.ir/s"
 		}
 	}
-	campaignReviewReviewer, err := services.NewCampaignReviewAIReviewerFromConfig(
-		cfg.CampaignReview.AI,
-		services.ExternalFactory{Mock: cfg.MockExternal},
-	)
-	if err != nil {
-		return nil, fmt.Errorf("initialize campaign review AI reviewer: %w", err)
+	var campaignReviewReviewer services.CampaignReviewAIReviewer
+	for _, diagnostic := range cfg.CampaignReview.Diagnostics {
+		log.Printf("Campaign review configuration: %s: %s", diagnostic.Code, diagnostic.Message)
+		if campaignReviewReviewer == nil && (diagnostic.Code == "AI_DISABLED" || diagnostic.Code == "AI_CONFIGURATION_INVALID") {
+			campaignReviewReviewer = services.NewUnavailableCampaignReviewAIReviewer(diagnostic.Code, diagnostic.Message)
+		}
+	}
+	if campaignReviewReviewer == nil {
+		campaignReviewReviewer, err = services.NewCampaignReviewAIReviewerFromConfig(
+			cfg.CampaignReview.AI,
+			services.ExternalFactory{Mock: cfg.MockExternal},
+		)
+		if err != nil {
+			diagnostic := config.CampaignReviewDiagnostic{Code: "AI_CONFIGURATION_INVALID", Message: "campaign review AI reviewer could not be initialized"}
+			cfg.CampaignReview.Diagnostics = append(cfg.CampaignReview.Diagnostics, diagnostic)
+			log.Printf("Campaign review configuration: %s: %s", diagnostic.Code, diagnostic.Message)
+			campaignReviewReviewer = services.NewUnavailableCampaignReviewAIReviewer(diagnostic.Code, diagnostic.Message)
+		}
 	}
 	// No algorithmic ruleset exists yet, so the constructor substitutes the
 	// unconfigured placeholder and every unreviewed campaign ends in manual
@@ -657,6 +669,9 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		nil,
 		campaignReviewReviewer,
 	)
+	if reviewFlow, ok := campaignReviewFlow.(*businessflow.CampaignReviewFlowImpl); ok {
+		reviewFlow.SetConfigurationDiagnostics(cfg.CampaignReview.Diagnostics)
+	}
 	if flow, ok := campaignFlow.(*businessflow.CampaignFlowImpl); ok {
 		flow.SetMockExternalServices(cfg.MockExternal, mockShortLinkDomain)
 		flow.SetCampaignReviewFlow(campaignReviewFlow)
@@ -899,6 +914,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		smartTargetingCapacityFlow,
 		bundleActionFlow,
 		campaignAudienceReportJobFlow,
+		cfg.CampaignReview.TestTimeout,
 	)
 	transactionInvoicePDFFlow := businessflow.NewTransactionInvoicePDFFlow(transactionInvoicePDFRepo, transactionInvoicePDFRuntime.Store(), transactionInvoicePDFRuntime.Renderer(), transactionInvoiceFlow)
 	stopFuncs = append(stopFuncs, scheduler.StartTransactionInvoicePDFCleanup(context.Background(), transactionInvoicePDFFlow))
