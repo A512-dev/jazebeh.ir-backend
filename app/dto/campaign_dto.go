@@ -122,7 +122,7 @@ type CancelCampaignResponse struct {
 type SendCampaignTestMessageRequest struct {
 	UUID              string `json:"-"`
 	CustomerID        uint   `json:"-"`
-	IdempotencyKey    string `json:"-"`
+	IdempotencyKey    string `json:"idempotency_key,omitempty" example:"7c861d96-2c2d-4a2a-a145-16efcbbe6487"`
 	TargetPhoneNumber string `json:"target_phone_number" validate:"required,mobile_format"`
 }
 

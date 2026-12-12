@@ -28,6 +28,26 @@ func previewTestCampaign() models.Campaign {
 	return campaign
 }
 
+func TestPreviewPricingUsesCurrentLineAndSmartTargetingFactor(t *testing.T) {
+	campaign := previewTestCampaign()
+	line := "10001"
+	method := models.CampaignAudienceTargetingSmart
+	campaign.Spec.LineNumber = &line
+	campaign.Spec.AudienceTargetingMethod = &method
+	subject := &CampaignFlowImpl{lineNumberRepo: &previewTestLineNumberRepo{line: &models.LineNumber{
+		LineNumber: line, PriceFactor: 1.5, IsActive: previewTestBoolPtr(true),
+	}}}
+	lineFactor, segmentFactor := subject.reviewPreviewPricingFactors(context.Background(), &campaign)
+	if lineFactor == nil || *lineFactor != 1.5 || segmentFactor == nil || *segmentFactor != 1 {
+		t.Fatalf("preview pricing factors = %v, %v; want 1.5, 1", lineFactor, segmentFactor)
+	}
+	campaign.Spec.Platform = models.CampaignPlatformRubika
+	lineFactor, segmentFactor = subject.reviewPreviewPricingFactors(context.Background(), &campaign)
+	if lineFactor != nil || segmentFactor == nil || *segmentFactor != 1 {
+		t.Fatalf("messenger preview factors = %v, %v; want nil, 1", lineFactor, segmentFactor)
+	}
+}
+
 func previewTestAttempt(t *testing.T, campaign models.Campaign, fingerprint string) *models.CampaignReviewPreviewAttempt {
 	t.Helper()
 	preparation, err := json.Marshal(campaignTestPreviewPreparation{Body: "approved body"})
