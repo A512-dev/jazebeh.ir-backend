@@ -307,6 +307,7 @@ type CampaignReviewPreviewAttemptRepository interface {
 	ClaimReview(ctx context.Context, attemptID uint64) error
 	CompleteReview(ctx context.Context, attempt *models.CampaignReviewPreviewAttempt) error
 	FailReview(ctx context.Context, attemptID uint64, technicalErrorCode string) error
+	InvalidateReview(ctx context.Context, attemptID uint64, technicalErrorCode string) error
 	ClaimDelivery(ctx context.Context, attemptID uint64) error
 	RecordDelivery(
 		ctx context.Context,
@@ -493,6 +494,27 @@ func (r *campaignReviewPreviewAttemptRepository) FailReview(
 	return r.applyTransition(ctx, attemptID,
 		map[string]any{
 			"review_state": models.CampaignReviewPreviewReviewProcessing,
+		},
+		map[string]any{
+			"review_state":         models.CampaignReviewPreviewReviewFailed,
+			"technical_error_code": previewErrorCode(technicalErrorCode),
+		},
+	)
+}
+
+// InvalidateReview closes a completed approval when its campaign inputs changed
+// before delivery. The stored review result remains available for diagnosis,
+// while the failed state prevents a retry from treating it as sendable.
+func (r *campaignReviewPreviewAttemptRepository) InvalidateReview(
+	ctx context.Context,
+	attemptID uint64,
+	technicalErrorCode string,
+) error {
+	return r.applyTransition(ctx, attemptID,
+		map[string]any{
+			"preparation_state": models.CampaignReviewPreviewPreparationCompleted,
+			"review_state":      models.CampaignReviewPreviewReviewCompleted,
+			"delivery_state":    models.CampaignReviewPreviewDeliveryNotStarted,
 		},
 		map[string]any{
 			"review_state":         models.CampaignReviewPreviewReviewFailed,

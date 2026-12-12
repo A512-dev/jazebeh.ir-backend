@@ -22,6 +22,11 @@ milestone history remains in
   campaign review, campaign status, approval progress or notification row.
 - Delivery is allowed only after a completed review returns `approved` with a
   complete score. The repository's `ClaimDelivery` transition is single use.
+- Immediately before claiming delivery, the flow reloads the campaign and
+  compares its identity, sendable status, and request fingerprint with the
+  attempt. If inputs changed during review, the completed review is invalidated
+  with a technical diagnostic and the preview is not sent; retries cannot
+  revive that attempt.
 - A provider failure before contact records `failed`; a failure after provider
   code is entered records `uncertain`. Neither state is retried automatically.
 - Duplicate requests replay the stored outcome. A key reused with a changed
@@ -76,6 +81,8 @@ milestone history remains in
     a review or delivery claim.
   - An approved complete review claims delivery once, sends once, and a replay
     returns the stored duplicate.
+  - Campaign edits during review invalidate the completed approval and stop
+    before the guarded delivery claim.
   - Provider errors are classified as `failed` before contact and `uncertain`
     after provider code is entered.
   - Failed delivery is recorded once and never resent; approved but incomplete
@@ -93,6 +100,8 @@ milestone history remains in
     `ErrCampaignReviewPreviewAttemptExists`; then rejects repeated preparation,
     review and delivery claims, rejects an invalid delivery record, and
     persists `uncertain` delivery while preserving approved review facts.
+  - Added coverage that changed inputs invalidate a completed review and make
+    a later delivery claim fail while preserving the approved result for audit.
 - `scripts/test_staging_edge_config.py`
   - Asserts the 300-second send/read directives in both Nginx templates and
     that the `/test-send` location is evaluated before the general campaign
@@ -108,6 +117,11 @@ milestone history remains in
 
 ## Validation
 
+- Follow-up stale-input guard: focused preview tests and their race-enabled run
+  pass; the business-flow and handler packages compile. The PostgreSQL
+  integration test command skipped because
+  `YAMATA_CAMPAIGN_REVIEW_TEST_POSTGRES_DSN` is not set in this environment.
+- `make graphify-update`: pass after the indexed Go changes.
 - `go build ./...`, `go vet` on the changed packages, `gofmt` on edited Go
   files and `git diff --check`: pass.
 - `go test ./business_flow/... ./repository/... -count=1`: pass.
