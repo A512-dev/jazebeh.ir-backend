@@ -410,6 +410,9 @@ func ValidateCampaignReviewPolicyEnvironment(policy *CampaignReviewPolicy, envir
 	case CampaignReviewProfileTemplate:
 		return fmt.Errorf("campaign review policy %q uses the template profile and cannot enable review", policy.SourcePath)
 	case CampaignReviewProfileDevelopment:
+		if environment == "production" {
+			return fmt.Errorf("campaign review development fixture policy %q is not allowed in production", policy.SourcePath)
+		}
 		if !mockExternal {
 			return fmt.Errorf("campaign review policy %q uses the development profile but external services are live", policy.SourcePath)
 		}

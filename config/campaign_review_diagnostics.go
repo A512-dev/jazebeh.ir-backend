@@ -37,6 +37,20 @@ func campaignReviewDiagnostics(cfg *ProductionConfig, promptErr, policyErr error
 	}
 	if review.AI.Enabled {
 		ai := review.AI
+		transport := ai.Transport
+		if transport == "" {
+			if cfg.MockExternal {
+				transport = "mock"
+			} else {
+				transport = "live"
+			}
+		}
+		if transport != "mock" && transport != "live" {
+			add("AI_CONFIGURATION_INVALID", "CAMPAIGN_REVIEW_AI_TRANSPORT must be mock or live")
+		}
+		if transport == "live" && cfg.MockExternal && os.Getenv("APP_ENV") != "staging" {
+			add("AI_CONFIGURATION_INVALID", "live campaign review AI transport is supported only in staging when external services are mocked")
+		}
 		if promptErr != nil || strings.TrimSpace(ai.SystemPrompt) == "" || !utf8.ValidString(ai.SystemPrompt) || strings.ContainsRune(ai.SystemPrompt, '\x00') || strings.HasPrefix(strings.TrimSpace(ai.SystemPrompt), "TEMPLATE_NOT_CONFIGURED") {
 			add("AI_CONFIGURATION_INVALID", "CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT is missing or invalid")
 		}
@@ -52,7 +66,7 @@ func campaignReviewDiagnostics(cfg *ProductionConfig, promptErr, policyErr error
 		if ai.MaxExplanationChars <= 0 || invalidReviewInt("CAMPAIGN_REVIEW_AI_MAX_EXPLANATION_CHARS") {
 			add("AI_CONFIGURATION_INVALID", "CAMPAIGN_REVIEW_AI_MAX_EXPLANATION_CHARS must be positive")
 		}
-		if !cfg.MockExternal {
+		if transport == "live" {
 			key := strings.TrimSpace(ai.OpenAI.APIKeyEnv)
 			if key == "" {
 				key = "OPENAI_API_KEY"

@@ -241,8 +241,9 @@ func TestCampaignReviewPreviewKeepsExistingProxyTimeout(t *testing.T) {
 			t.Fatal(err)
 		}
 		contents := string(data)
-		if strings.Contains(contents, "/test-send") {
-			t.Fatalf("%s adds a route-specific /test-send proxy exception", name)
+		preview := regexp.MustCompile(`(?s)location ~ \^/api/v1/campaigns/\[\^/\]\+/test-send\$ \{([^}]*)\}`).FindStringSubmatch(contents)
+		if len(preview) != 2 || !strings.Contains(preview[1], "proxy_send_timeout 300s") || !strings.Contains(preview[1], "proxy_read_timeout 300s") {
+			t.Fatalf("%s is missing the 300-second /test-send proxy budget", name)
 		}
 		catchAll := regexp.MustCompile(`(?s)location ~ \^/api/ \{([^}]*)\}`).FindStringSubmatch(contents)
 		if len(catchAll) != 2 {
@@ -700,6 +701,17 @@ func TestValidateProductionConfigSkipsDisabledCampaignReviewAI(t *testing.T) {
 	err := campaignReviewDiagnosticsError(&ProductionConfig{})
 	if err != nil && strings.Contains(err.Error(), "CAMPAIGN_REVIEW") {
 		t.Fatalf("validation error = %v, want the disabled stage to skip validation", err)
+	}
+}
+
+func TestCampaignReviewTransportRequiresExplicitValidValue(t *testing.T) {
+	t.Setenv("APP_ENV", "staging")
+	cfg := &ProductionConfig{MockExternal: true, CampaignReview: CampaignReviewConfig{AI: CampaignReviewAIConfig{
+		Enabled: true, Transport: "smtp", SystemPrompt: "valid prompt", MaxExplanationChars: 100,
+		OpenAI: SmartTagOpenAIConfig{Model: "mock", Timeout: time.Minute, MaxOutputTokens: 100},
+	}}}
+	if got := CampaignReviewDiagnostics(cfg, nil, nil); len(got) == 0 || !strings.Contains(got[0].Message, "CAMPAIGN_REVIEW_AI_TRANSPORT") {
+		t.Fatalf("diagnostics = %+v, want invalid transport diagnostic", got)
 	}
 }
 
