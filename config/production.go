@@ -1085,7 +1085,9 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 			}
 		}
 	}
-	if cfg.CampaignReview.AI.Transport != "live" {
+	campaignReviewLiveTransportAllowed := environment == "production" ||
+		(environment == "staging" && mockExternal)
+	if cfg.CampaignReview.AI.Transport != "live" || !campaignReviewLiveTransportAllowed {
 		cfg.CampaignReview.AI.OpenAI.Mock = true
 	}
 
