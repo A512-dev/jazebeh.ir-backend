@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/models"
+	"github.com/amirphl/Yamata-no-Orochi/repository"
 )
 
 // campaignReviewFinalizationTimeout bounds the detached review that follows a
@@ -23,6 +24,20 @@ const campaignReviewFinalizationTimeout = 2 * time.Minute
 // waiting for approval and no review row is created.
 func (s *CampaignFlowImpl) SetCampaignReviewFlow(flow CampaignReviewFlow) {
 	s.reviewFlow = flow
+}
+
+// SetCampaignReviewPreviewGate enables automatic review of campaign test
+// sends. When enabled, every test send must present an Idempotency-Key and may
+// reach a provider only after the exact rendered preview body is approved. The
+// preview attempt repository is separate from the regular campaign review row,
+// so a test send never changes campaign status, approval progress, or the
+// notification outbox.
+func (s *CampaignFlowImpl) SetCampaignReviewPreviewGate(
+	enabled bool,
+	repo repository.CampaignReviewPreviewAttemptRepository,
+) {
+	s.previewReviewEnabled = enabled
+	s.previewAttemptRepo = repo
 }
 
 // dispatchFinalizedCampaignReview records the review of the campaign that this

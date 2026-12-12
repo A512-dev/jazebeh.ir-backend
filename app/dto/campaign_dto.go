@@ -122,16 +122,20 @@ type CancelCampaignResponse struct {
 type SendCampaignTestMessageRequest struct {
 	UUID              string `json:"-"`
 	CustomerID        uint   `json:"-"`
+	IdempotencyKey    string `json:"-"`
 	TargetPhoneNumber string `json:"target_phone_number" validate:"required,mobile_format"`
 }
 
 // SendCampaignTestMessageResponse represents the response of a test-send attempt.
 type SendCampaignTestMessageResponse struct {
-	Message   string  `json:"message"`
-	Platform  string  `json:"platform"`
-	Recipient string  `json:"recipient"`
-	Delivery  string  `json:"delivery"`
-	Warning   *string `json:"warning,omitempty"`
+	Message      string  `json:"message"`
+	Platform     string  `json:"platform"`
+	Recipient    string  `json:"recipient"`
+	Delivery     string  `json:"delivery"`
+	ReviewID     uint64  `json:"review_id,omitempty"`
+	ReviewResult string  `json:"review_result,omitempty"`
+	Duplicate    bool    `json:"duplicate,omitempty"`
+	Warning      *string `json:"warning,omitempty"`
 }
 
 // GetCampaignRequest represents the request to get an existing campaign
