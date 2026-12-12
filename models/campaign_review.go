@@ -126,25 +126,45 @@ func (e *CampaignReviewStageError) Error() string {
 // approval verify that the campaign it reviewed is still the campaign it is
 // being asked to approve.
 type CampaignReviewInput struct {
-	CampaignID      uint          `json:"campaign_id"`
-	CampaignUUID    string        `json:"campaign_uuid"`
-	CustomerID      uint          `json:"customer_id"`
-	BundleID        *uint         `json:"bundle_id,omitempty"`
-	Platform        string        `json:"platform"`
-	Phase           CampaignPhase `json:"phase"`
-	TargetingMethod string        `json:"targeting_method"`
-	Title           string        `json:"title"`
-	Content         string        `json:"content"`
-	AdLink          *string       `json:"ad_link,omitempty"`
-	Level1          *string       `json:"level1,omitempty"`
-	Level2s         []string      `json:"level2s,omitempty"`
-	Level3s         []string      `json:"level3s,omitempty"`
-	Tags            []string      `json:"tags,omitempty"`
-	ScheduleAt      *time.Time    `json:"schedule_at,omitempty"`
-	NumAudience     *uint64       `json:"num_audience,omitempty"`
-	Budget          *uint64       `json:"budget,omitempty"`
-	TotalCost       uint64        `json:"total_cost"`
-	AccountType     string        `json:"account_type,omitempty"`
+	ReviewType          string        `json:"review_type,omitempty"`
+	AccountUUID         string        `json:"account_uuid,omitempty"`
+	RenderedBody        *string       `json:"rendered_body,omitempty"`
+	DestinationTemplate *string       `json:"destination_template,omitempty"`
+	ShortenerHost       *string       `json:"shortener_host,omitempty"`
+	LinePriceFactor     *float64      `json:"line_price_factor,omitempty"`
+	SegmentFactor       *float64      `json:"segment_factor,omitempty"`
+	PartCount           *int          `json:"part_count,omitempty"`
+	PolicyVersion       string        `json:"policy_version,omitempty"`
+	CampaignID          uint          `json:"campaign_id"`
+	CampaignUUID        string        `json:"campaign_uuid"`
+	CustomerID          uint          `json:"customer_id"`
+	BundleID            *uint         `json:"bundle_id,omitempty"`
+	Platform            string        `json:"platform"`
+	Phase               CampaignPhase `json:"phase"`
+	TargetingMethod     string        `json:"targeting_method"`
+	Title               string        `json:"title"`
+	Content             string        `json:"content"`
+	AdLink              *string       `json:"ad_link,omitempty"`
+	Level1              *string       `json:"level1,omitempty"`
+	Level2s             []string      `json:"level2s,omitempty"`
+	Level3s             []string      `json:"level3s,omitempty"`
+	Tags                []string      `json:"tags,omitempty"`
+	ScheduleAt          *time.Time    `json:"schedule_at,omitempty"`
+	NumAudience         *uint64       `json:"num_audience,omitempty"`
+	Budget              *uint64       `json:"budget,omitempty"`
+	TotalCost           uint64        `json:"total_cost"`
+	AccountType         string        `json:"account_type,omitempty"`
+}
+
+// CampaignReviewCriterion records one rule outcome without treating missing
+// data as a match or assigning points to unavailable criteria.
+type CampaignReviewCriterion struct {
+	Code        string `json:"code"`
+	Source      string `json:"source"`
+	Status      string `json:"status"`
+	Description string `json:"description"`
+	Evidence    string `json:"evidence,omitempty"`
+	Points      int    `json:"points"`
 }
 
 // Hash returns a stable SHA-256 fingerprint of the reviewed inputs. Callers
@@ -280,8 +300,14 @@ type CampaignReview struct {
 	// SHA-256 of that snapshot and is checked again before any automatic
 	// approval, so a campaign edited after the review started is never
 	// approved from stale inputs.
-	InputSnapshot json.RawMessage `gorm:"column:input_snapshot;type:jsonb;not null;default:'{}'" json:"input_snapshot"`
-	InputHash     string          `gorm:"column:input_hash;type:char(64);not null"                     json:"input_hash"`
+	InputSnapshot    json.RawMessage `gorm:"column:input_snapshot;type:jsonb;not null;default:'{}'" json:"input_snapshot"`
+	InputHash        string          `gorm:"column:input_hash;type:char(64);not null"                     json:"input_hash"`
+	FinalResult      *string         `gorm:"column:final_result;type:varchar(32)" json:"final_result,omitempty"`
+	FinalExplanation *string         `gorm:"column:final_explanation;type:text" json:"final_explanation,omitempty"`
+	TotalPoints      *int            `gorm:"column:total_points" json:"total_points,omitempty"`
+	ScoreComplete    *bool           `gorm:"column:score_complete" json:"score_complete,omitempty"`
+	Criteria         json.RawMessage `gorm:"column:criteria;type:jsonb" json:"criteria,omitempty"`
+	ApprovalProgress *string         `gorm:"column:approval_progress;type:varchar(32)" json:"approval_progress,omitempty"`
 
 	AlgorithmicDecision          *ReviewDecision `gorm:"column:algorithmic_decision;type:varchar(32)"    json:"algorithmic_decision,omitempty"`
 	AlgorithmicScore             *float64        `gorm:"column:algorithmic_score;type:double precision"   json:"algorithmic_score,omitempty"`
@@ -542,3 +568,81 @@ func cloneFloat64(value *float64) *float64 {
 	cloned := *value
 	return &cloned
 }
+
+type CampaignReviewPreviewPreparationState string
+
+const (
+	CampaignReviewPreviewPreparationPending   CampaignReviewPreviewPreparationState = "pending"
+	CampaignReviewPreviewPreparationCompleted CampaignReviewPreviewPreparationState = "completed"
+	CampaignReviewPreviewPreparationFailed    CampaignReviewPreviewPreparationState = "failed"
+)
+
+type CampaignReviewPreviewReviewState string
+
+const (
+	CampaignReviewPreviewReviewPending    CampaignReviewPreviewReviewState = "pending"
+	CampaignReviewPreviewReviewProcessing CampaignReviewPreviewReviewState = "processing"
+	CampaignReviewPreviewReviewCompleted  CampaignReviewPreviewReviewState = "completed"
+	CampaignReviewPreviewReviewFailed     CampaignReviewPreviewReviewState = "failed"
+)
+
+type CampaignReviewPreviewDeliveryState string
+
+const (
+	CampaignReviewPreviewDeliveryNotStarted CampaignReviewPreviewDeliveryState = "not_started"
+	CampaignReviewPreviewDeliveryClaimed    CampaignReviewPreviewDeliveryState = "claimed"
+	CampaignReviewPreviewDeliveryAccepted   CampaignReviewPreviewDeliveryState = "accepted"
+	CampaignReviewPreviewDeliveryFailed     CampaignReviewPreviewDeliveryState = "failed"
+	CampaignReviewPreviewDeliveryUncertain  CampaignReviewPreviewDeliveryState = "uncertain"
+)
+
+type CampaignReviewNotificationDeliveryState string
+
+const (
+	CampaignReviewNotificationPending   CampaignReviewNotificationDeliveryState = "pending"
+	CampaignReviewNotificationAttempted CampaignReviewNotificationDeliveryState = "attempted"
+	CampaignReviewNotificationAccepted  CampaignReviewNotificationDeliveryState = "accepted"
+	CampaignReviewNotificationFailed    CampaignReviewNotificationDeliveryState = "failed"
+	CampaignReviewNotificationUncertain CampaignReviewNotificationDeliveryState = "uncertain"
+)
+
+// CampaignReviewPreviewAttempt is an independent single-number preview review.
+// A claimed send with an unknown outcome must not be automatically repeated.
+type CampaignReviewPreviewAttempt struct {
+	ID                 uint64                                `gorm:"primaryKey;autoIncrement"`
+	CampaignID         uint                                  `gorm:"not null;index"`
+	CustomerID         uint                                  `gorm:"not null;uniqueIndex:uk_campaign_review_preview_attempt_key"`
+	IdempotencyKey     string                                `gorm:"not null;uniqueIndex:uk_campaign_review_preview_attempt_key"`
+	InputFingerprint   string                                `gorm:"type:char(64);not null"`
+	Recipient          string                                `gorm:"not null"` // normalized recipient used in the fingerprint
+	InputSnapshot      json.RawMessage                       `gorm:"type:jsonb"`
+	Preparation        json.RawMessage                       `gorm:"type:jsonb"`
+	PreparationState   CampaignReviewPreviewPreparationState `gorm:"not null;default:pending"`
+	ReviewState        CampaignReviewPreviewReviewState      `gorm:"not null;default:pending"`
+	FinalResult        *string                               `gorm:"column:final_result"`
+	FinalExplanation   *string                               `gorm:"column:final_explanation"`
+	TotalPoints        *int                                  `gorm:"column:total_points"`
+	ScoreComplete      *bool                                 `gorm:"column:score_complete"`
+	Criteria           json.RawMessage                       `gorm:"type:jsonb"`
+	TechnicalErrorCode *string                               `gorm:"column:technical_error_code"`
+	DeliveryState      CampaignReviewPreviewDeliveryState    `gorm:"not null;default:not_started"`
+	CreatedAt          time.Time                             `gorm:"not null;default:CURRENT_TIMESTAMP"`
+	UpdatedAt          time.Time                             `gorm:"not null;default:CURRENT_TIMESTAMP"`
+}
+
+func (CampaignReviewPreviewAttempt) TableName() string { return "campaign_review_preview_attempts" }
+
+// CampaignReviewNotification records a single recipient's notification claim.
+type CampaignReviewNotification struct {
+	ID               uint64                                  `gorm:"primaryKey;autoIncrement"`
+	CampaignID       uint                                    `gorm:"not null;uniqueIndex:uk_campaign_review_notification"`
+	NotificationType string                                  `gorm:"not null;uniqueIndex:uk_campaign_review_notification"`
+	Recipient        string                                  `gorm:"not null;uniqueIndex:uk_campaign_review_notification"` // normalized recipient
+	DeliveryState    CampaignReviewNotificationDeliveryState `gorm:"not null;default:pending"`
+	ErrorCode        *string                                 `gorm:"column:error_code"`
+	AttemptedAt      *time.Time                              `gorm:"column:attempted_at"`
+	CreatedAt        time.Time                               `gorm:"not null;default:CURRENT_TIMESTAMP"`
+	UpdatedAt        time.Time                               `gorm:"not null;default:CURRENT_TIMESTAMP"`
+}
+
+func (CampaignReviewNotification) TableName() string { return "campaign_review_notifications" }

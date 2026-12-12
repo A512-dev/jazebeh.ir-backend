@@ -215,3 +215,39 @@ paths work.
 Next milestone: Resume milestone 3 audit model and storage review after this
 commit, preserving the existing unfinished changes for reassessment.
 
+## Milestone 3 — audit models and storage
+
+Completed changes:
+- Extended the frozen review input with review type, account UUID, rendered
+  message, destination template and shortener host, pricing factors, part count,
+  and policy version. The input hash includes these facts.
+- Added criterion outcomes with code, source, status, description, evidence and
+  integer points. Added nullable authoritative final result, explanation, total
+  points and completeness fields separately from approval progress.
+- Kept the original stage probability scores untouched and retained the unique
+  one-row-per-campaign constraint.
+- Added independent preview attempt storage and repositories for idempotency
+  claims, frozen request facts, preparation state, review state and delivery
+  state. Fingerprints and recipients are immutable after the claim.
+- Added the notification ledger and a unique key across campaign, notification
+  type and normalized recipient.
+- Added migration 0183, its rollback, ordered manifest entries and migration
+  documentation. The down migration removes only the added fields and ledger
+  tables, preserving existing review rows and legacy scores.
+
+Checks and results:
+- `GOCACHE=/tmp/campaign-review-go-cache go test ./models ./repository -count=1`: pass.
+- Isolated PostgreSQL integration test for campaign reviews: pass, including
+  0183 up/down/re-up, legacy score reads, null versus zero, frozen facts,
+  criterion round trips, duplicate regular rows, preview idempotency claims,
+  independent preview state, and notification recipient deduplication.
+- `GOCACHE=/tmp/campaign-review-go-cache go vet ./models ./repository`,
+  `go build ./...`, and `git diff --check`: pass.
+- Migration manifests verified: 183 ordered up entries, 180 down entries, and
+  0183 up after 0182 / 0183 down before 0182.
+
+Remaining problems: No recovery worker or preview/notification delivery
+behavior is added here; orchestration and enforcement belong to later
+milestones.
+
+Next milestone: Milestone 4 — deterministic review rules.

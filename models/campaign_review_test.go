@@ -218,15 +218,30 @@ func TestCampaignReviewProgressValidAndTerminal(t *testing.T) {
 }
 
 func TestNewCampaignReviewFreezesInput(t *testing.T) {
+	renderedBody := "Rendered campaign body"
+	destination := "https://jo1n.ir/{uid}"
+	shortenerHost := "jo1n.ir"
+	linePriceFactor := 1.5
+	segmentFactor := 0.75
+	partCount := 2
 	input := CampaignReviewInput{
-		CampaignID:   12,
-		CampaignUUID: "1f0f5e1c-0000-0000-0000-000000000012",
-		CustomerID:   4,
-		Platform:     CampaignPlatformSMS,
-		Phase:        CampaignPhaseExecution,
-		Title:        "Frozen title",
-		Content:      "Frozen content",
-		TotalCost:    2500,
+		ReviewType:          "regular",
+		AccountUUID:         "3f0f5e1c-0000-0000-0000-000000000004",
+		RenderedBody:        &renderedBody,
+		DestinationTemplate: &destination,
+		ShortenerHost:       &shortenerHost,
+		LinePriceFactor:     &linePriceFactor,
+		SegmentFactor:       &segmentFactor,
+		PartCount:           &partCount,
+		PolicyVersion:       "policy-v7",
+		CampaignID:          12,
+		CampaignUUID:        "1f0f5e1c-0000-0000-0000-000000000012",
+		CustomerID:          4,
+		Platform:            CampaignPlatformSMS,
+		Phase:               CampaignPhaseExecution,
+		Title:               "Frozen title",
+		Content:             "Frozen content",
+		TotalCost:           2500,
 	}
 	at := time.Date(2026, 2, 3, 4, 5, 6, 0, time.FixedZone("Tehran", 3*60*60))
 
@@ -264,7 +279,14 @@ func TestNewCampaignReviewFreezesInput(t *testing.T) {
 	if err := json.Unmarshal(review.InputSnapshot, &snapshot); err != nil {
 		t.Fatalf("InputSnapshot is not valid JSON: %v", err)
 	}
-	if snapshot.Title != input.Title || snapshot.Content != input.Content || snapshot.TotalCost != input.TotalCost {
+	if snapshot.Title != input.Title || snapshot.Content != input.Content || snapshot.TotalCost != input.TotalCost ||
+		snapshot.ReviewType != input.ReviewType || snapshot.AccountUUID != input.AccountUUID ||
+		snapshot.RenderedBody == nil || *snapshot.RenderedBody != renderedBody ||
+		snapshot.DestinationTemplate == nil || *snapshot.DestinationTemplate != destination ||
+		snapshot.ShortenerHost == nil || *snapshot.ShortenerHost != shortenerHost ||
+		snapshot.LinePriceFactor == nil || *snapshot.LinePriceFactor != linePriceFactor ||
+		snapshot.SegmentFactor == nil || *snapshot.SegmentFactor != segmentFactor ||
+		snapshot.PartCount == nil || *snapshot.PartCount != partCount || snapshot.PolicyVersion != input.PolicyVersion {
 		t.Fatalf("InputSnapshot = %+v, want reviewed input", snapshot)
 	}
 	snapshotHash, err := snapshot.Hash()
