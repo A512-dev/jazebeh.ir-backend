@@ -43,6 +43,15 @@ func TestDevelopmentTemplateLoadsWithMissingProviderCredentials(t *testing.T) {
 	if cfg.CampaignReview.TestTimeout != 120*time.Second {
 		t.Fatalf("campaign review test timeout = %s, want 2m", cfg.CampaignReview.TestTimeout)
 	}
+	t.Setenv("CAMPAIGN_REVIEW_AI_TRANSPORT", "live")
+	cfg, err = LoadProductionConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.CampaignReview.AI.OpenAI.Mock {
+		t.Fatal("live campaign review AI transport must stay mocked outside staging and production")
+	}
+	t.Setenv("CAMPAIGN_REVIEW_AI_TRANSPORT", "mock")
 	t.Setenv("CAMPAIGN_REVIEW_TEST_ENABLED", "true")
 	t.Setenv("CAMPAIGN_REVIEW_AI_ENABLED", "true")
 	t.Setenv("CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT", "")

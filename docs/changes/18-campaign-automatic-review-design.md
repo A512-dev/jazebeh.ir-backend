@@ -692,6 +692,8 @@ Implemented in this milestone:
   `EXTERNAL_SERVICES_MODE`; staging can select live campaign-review AI while
   other services remain mocked. The configured private key and endpoint are
   passed only to the application, and live transport requires a restricted proxy.
+  Unsupported live transport outside production or staging remains mocked and
+  records a technical configuration diagnostic.
 - Development fixture policy is rejected in production. Missing or invalid
   review configuration continues to produce sanitized technical diagnostics.
 - Updated staging, production configuration, fixture-bundle, and milestone
