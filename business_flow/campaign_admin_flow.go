@@ -25,6 +25,7 @@ import (
 type AdminCampaignFlow interface {
 	ListCampaigns(ctx context.Context, filter dto.AdminListCampaignsFilter) (*dto.AdminListCampaignsResponse, error)
 	GetCampaign(ctx context.Context, id uint) (*dto.AdminGetCampaignResponse, error)
+	GetCampaignReview(ctx context.Context, id uint) (*dto.AdminCampaignReviewDetail, error)
 	ApproveCampaign(ctx context.Context, req *dto.AdminApproveCampaignRequest) (*dto.AdminApproveCampaignResponse, error)
 	RejectCampaign(ctx context.Context, req *dto.AdminRejectCampaignRequest) (*dto.AdminRejectCampaignResponse, error)
 	CancelCampaign(ctx context.Context, req *dto.AdminCancelCampaignRequest) (*dto.AdminCancelCampaignResponse, error)
@@ -204,6 +205,17 @@ func (s *AdminCampaignFlowImpl) ListCampaigns(
 		}, err)
 		return nil, NewBusinessError("ADMIN_LIST_CAMPAIGNS_FAILED", "Failed to list campaigns", err)
 	}
+	var reviewSummaries map[uint]models.CampaignReviewSummary
+	if s.reviewRepo != nil && len(rows) > 0 {
+		campaignIDs := make([]uint, 0, len(rows))
+		for _, campaign := range rows {
+			campaignIDs = append(campaignIDs, campaign.ID)
+		}
+		reviewSummaries, err = s.reviewRepo.SummariesByCampaignIDs(ctx, campaignIDs)
+		if err != nil {
+			return nil, NewBusinessError("ADMIN_LIST_CAMPAIGNS_FAILED", "Failed to load campaign review summaries", err)
+		}
+	}
 
 	items := make([]dto.AdminGetCampaignResponse, 0, len(rows))
 	platformBasePrices := make(map[string]*uint64)
@@ -272,6 +284,7 @@ func (s *AdminCampaignFlowImpl) ListCampaigns(
 			AudienceGrades: campaignAudienceGradesOrDefault(c.Spec.AudienceGrades),
 
 			TargetAudienceExcelFileUUID: c.Spec.TargetAudienceExcelFileUUID,
+			ReviewSummary:               campaignReviewSummaryDTO(c.ID, reviewSummaries, s.reviewRepo != nil),
 		})
 	}
 	totalPages := int((total64 + int64(limit) - 1) / int64(limit))

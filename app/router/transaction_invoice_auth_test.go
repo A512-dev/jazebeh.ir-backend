@@ -86,6 +86,11 @@ type invoiceStubAuthBotHandlerInterface struct {
 type invoiceStubCampaignAdminHandlerInterface struct {
 	handlers.CampaignAdminHandlerInterface
 }
+
+func (invoiceStubCampaignAdminHandlerInterface) GetCampaignReview(c fiber.Ctx) error {
+	return c.SendStatus(204)
+}
+
 type invoiceStubLineNumberHandlerInterface struct {
 	handlers.LineNumberHandlerInterface
 }
@@ -184,6 +189,23 @@ func TestTransactionInvoiceFullRouterAuthorization(t *testing.T) {
 		accessControlHandler:           invoiceStubAccessControlHandlerInterface{},
 	}
 	r.SetupRoutes()
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{{"", 401}, {"finance", 403}, {"support", 204}} {
+		request := httptest.NewRequest("GET", "/api/v1/admin/campaigns/12/review", nil)
+		if tc.token != "" {
+			request.Header.Set("Authorization", "Bearer "+tc.token)
+		}
+		response, err := app.Test(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != tc.want {
+			t.Errorf("campaign review token %q: got %d, want %d", tc.token, response.StatusCode, tc.want)
+		}
+	}
 	for _, tc := range []struct {
 		token string
 		want  int
