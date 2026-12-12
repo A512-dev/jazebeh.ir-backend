@@ -46,7 +46,7 @@ complete AI configuration. A development profile requires mocked external
 services; a production profile requires `APP_ENV=production` and live external
 services. The `template` profile is rejected whenever enforcement is enabled.
 
-Startup normalizes hostnames and UUIDs and validates the phrase file. Review configuration errors produce sanitized diagnostics while the application continues. The current review skeleton still routes unfinished reviews to manual handling; suspicious results and preview blocking require later milestones. The preview timeout must be below the server write timeout. The existing proxy timeout can end the HTTP response sooner.
+Startup normalizes hostnames and UUIDs and validates the phrase file. Review configuration errors produce sanitized diagnostics while the application continues. The regular review and test-send preview paths are implemented but ship disabled. The preview timeout must exceed the AI plus SMS timeouts and remain below both the server write timeout and the 300-second route-specific `/test-send` proxy budget. See [the preview recovery runbook](../../docs/CAMPAIGN_TEST_PREVIEW_RUNBOOK.md) for stuck or uncertain attempts.
 
 ## Files
 
