@@ -89,9 +89,14 @@ services:
       EXTERNAL_SHORTLINK_ENABLED: "true"
       MOCK_OTP_OUTBOX: /data/mock-otp.jsonl
       SENTRY_ENVIRONMENT: staging
+      CAMPAIGN_REVIEW_ENABLED: "false"
+      CAMPAIGN_REVIEW_TEST_ENABLED: "false"
+      CAMPAIGN_REVIEW_POLICY_FILE: /etc/yamata/campaign-review/policy.development.json
+      CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT: /etc/yamata/campaign-review/system-prompt.development.txt
     volumes:
       - ./config/mock-persona-prompt.txt:/SMART_TAG_EVALUATION_PERSONA_ANALYSIS_SYSTEM_PROMPT:ro
       - ./config/mock-scoring-prompt.txt:/SMART_TAG_EVALUATION_TAG_SCORING_SYSTEM_PROMPT:ro
+      - ./config/campaign-review:/etc/yamata/campaign-review:ro
   campaign-scheduler-beta:
     image: yamata-no-orochi-staging
     container_name: yamata-campaign-scheduler-beta
@@ -108,6 +113,11 @@ services:
       SERVER_PORT: "8080"
       BOT_API_DOMAIN: http://app-beta:8080
       CAMPAIGN_EXECUTION_ENABLED: "true"
+      CAMPAIGN_REVIEW_ENABLED: "false"
+      CAMPAIGN_REVIEW_TEST_ENABLED: "false"
+      CAMPAIGN_REVIEW_AI_ENABLED: "false"
+      CAMPAIGN_REVIEW_POLICY_FILE: ""
+      CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT: ""
       CAMPAIGN_EXECUTION_MAX_PARALLEL_RUNS: "2"
       SMS_CAMPAIGN_BATCH_SEND_CONCURRENCY: "2"
       CANDOO_SMS_ENABLED: "true"
