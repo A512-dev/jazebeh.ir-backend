@@ -167,6 +167,86 @@ func TestClassifyCampaignReview(t *testing.T) {
 	}
 }
 
+func TestClassifyCampaignReviewFinalResult(t *testing.T) {
+	pass := ReviewPass
+	suspicious := ReviewSuspicious
+	value := func(v string) *string { return &v }
+
+	cases := []struct {
+		name        string
+		finalResult *string
+		algorithmic *ReviewDecision
+		ai          *ReviewDecision
+		want        string
+	}{
+		{"approved wins over stage fallback", value(CampaignReviewFinalResultApproved), &suspicious, &pass, CampaignReviewClassificationNotSuspicious},
+		{"suspicious wins over stage pass", value(CampaignReviewFinalResultSuspicious), &pass, &pass, CampaignReviewClassificationSuspicious},
+		{"legacy rows use stage decisions", nil, &pass, &pass, CampaignReviewClassificationNotSuspicious},
+		{"malformed final result stays unclassified", value("unknown"), &pass, &pass, CampaignReviewClassificationUnclassified},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			review := CampaignReview{FinalResult: tc.finalResult, AlgorithmicDecision: tc.algorithmic, AIDecision: tc.ai}
+			if got := review.Classification(); got != tc.want {
+				t.Fatalf("CampaignReview.Classification() = %q, want %q", got, tc.want)
+			}
+			summary := CampaignReviewSummary{FinalResult: tc.finalResult, AlgorithmicDecision: tc.algorithmic, AIDecision: tc.ai}
+			if got := summary.Classification(); got != tc.want {
+				t.Fatalf("CampaignReviewSummary.Classification() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCampaignReviewRecordFinalResult(t *testing.T) {
+	now := time.Date(2026, 6, 7, 8, 9, 10, 0, time.UTC)
+	review, err := NewCampaignReview(CampaignReviewInput{CampaignID: 21}, now)
+	if err != nil {
+		t.Fatalf("NewCampaignReview() error = %v", err)
+	}
+	outcome := CampaignReviewFinalOutcome{
+		Result:      CampaignReviewFinalResultSuspicious,
+		Explanation: "S03: No brand is mentioned (+1); S04: Destination does not relate to a mentioned brand (+2)",
+		TotalPoints: 3,
+		Complete:    true,
+		Criteria: []CampaignReviewCriterion{{
+			Code: "S03", Source: "ai", Status: "matched", Description: "No brand is mentioned", Points: 1,
+		}},
+	}
+	if err := review.RecordFinalResult(outcome, now); err != nil {
+		t.Fatalf("RecordFinalResult() error = %v", err)
+	}
+	if review.FinalResult == nil || *review.FinalResult != CampaignReviewFinalResultSuspicious {
+		t.Fatalf("FinalResult = %v", review.FinalResult)
+	}
+	if review.TotalPoints == nil || *review.TotalPoints != 3 || review.ScoreComplete == nil || !*review.ScoreComplete {
+		t.Fatalf("points/completeness = %v/%v", review.TotalPoints, review.ScoreComplete)
+	}
+	if review.CurrentStage != nil {
+		t.Fatalf("CurrentStage = %v, want nil", review.CurrentStage)
+	}
+	var criteria []CampaignReviewCriterion
+	if err := json.Unmarshal(review.Criteria, &criteria); err != nil {
+		t.Fatalf("criteria are not JSON: %v", err)
+	}
+	if len(criteria) != 1 || criteria[0].Code != "S03" || criteria[0].Points != 1 {
+		t.Fatalf("criteria = %+v", criteria)
+	}
+
+	if err := review.RecordFinalResult(CampaignReviewFinalOutcome{Result: "unknown"}, now); err == nil {
+		t.Fatal("RecordFinalResult() accepted an unknown result")
+	}
+	if err := review.RecordFinalResult(CampaignReviewFinalOutcome{
+		Result:      CampaignReviewFinalResultApproved,
+		TotalPoints: -1,
+	}, now); err == nil {
+		t.Fatal("RecordFinalResult() accepted negative points")
+	}
+	if err := (*CampaignReview)(nil).RecordFinalResult(outcome, now); err == nil {
+		t.Fatal("RecordFinalResult() on a nil review should fail")
+	}
+}
+
 func TestCampaignReviewProgressValidAndTerminal(t *testing.T) {
 	for _, progress := range []CampaignReviewProgress{
 		CampaignReviewProgressProcessing,
@@ -548,6 +628,18 @@ func TestCampaignReviewApprovalEligible(t *testing.T) {
 		if err := review.RecordAIResult(CampaignReviewAIResult{Decision: ai}, now); err != nil {
 			t.Fatalf("RecordAIResult() error = %v", err)
 		}
+		result := CampaignReviewFinalResultApproved
+		complete := true
+		if algorithmic != ReviewPass || ai != ReviewPass {
+			result = CampaignReviewFinalResultSuspicious
+			complete = false
+		}
+		if err := review.RecordFinalResult(CampaignReviewFinalOutcome{
+			Result:   result,
+			Complete: complete,
+		}, now); err != nil {
+			t.Fatalf("RecordFinalResult() error = %v", err)
+		}
 	}
 
 	t.Run("both stages passing on the frozen input is eligible", func(t *testing.T) {
@@ -640,6 +732,42 @@ func TestCampaignReviewApprovalEligible(t *testing.T) {
 		}
 		if eligible {
 			t.Fatal("ApprovalEligible() = true for an edited campaign, want false")
+		}
+	})
+
+	t.Run("a suspicious final result blocks approval even when both stages passed", func(t *testing.T) {
+		review := freshReview(t)
+		recordStages(t, review, ReviewPass, ReviewPass)
+		if err := review.RecordFinalResult(CampaignReviewFinalOutcome{
+			Result:   CampaignReviewFinalResultSuspicious,
+			Complete: true,
+		}, now); err != nil {
+			t.Fatalf("RecordFinalResult() error = %v", err)
+		}
+		eligible, err := review.ApprovalEligible(input)
+		if err != nil {
+			t.Fatalf("ApprovalEligible() error = %v", err)
+		}
+		if eligible {
+			t.Fatal("ApprovalEligible() = true for a suspicious final result, want false")
+		}
+	})
+
+	t.Run("an incomplete score blocks approval", func(t *testing.T) {
+		review := freshReview(t)
+		recordStages(t, review, ReviewPass, ReviewPass)
+		if err := review.RecordFinalResult(CampaignReviewFinalOutcome{
+			Result:   CampaignReviewFinalResultApproved,
+			Complete: false,
+		}, now); err != nil {
+			t.Fatalf("RecordFinalResult() error = %v", err)
+		}
+		eligible, err := review.ApprovalEligible(input)
+		if err != nil {
+			t.Fatalf("ApprovalEligible() error = %v", err)
+		}
+		if eligible {
+			t.Fatal("ApprovalEligible() = true for an incomplete score, want false")
 		}
 	})
 
