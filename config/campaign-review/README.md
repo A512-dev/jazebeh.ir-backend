@@ -1,12 +1,11 @@
 # Campaign review configuration
 
-Tracked templates and development fixtures for the automatic campaign review
-feature described in
+Tracked example templates for the automatic campaign review feature described in
 [`docs/changes/18-campaign-automatic-review-design.md`](../../docs/changes/18-campaign-automatic-review-design.md).
-This directory contains production templates and development fixtures.
-Production uses a private, operator-managed bundle. Development and staging use
-the checked-in development policy and prompt fixtures so review runs by default
-without live AI credentials.
+This directory contains only examples and a versioned production-capable
+prompt. Production uses a private, operator-managed bundle. Development and
+staging use local runtime files copied or prepared from the examples; those
+files are ignored by Git and must be configured locally.
 
 Development and staging default to enabled, including regular campaign review,
 test preview review, and AI evaluation with mock transport. Explicit false
@@ -24,7 +23,7 @@ The `template` profile can never enable review. Startup loads and validates the
 manifest only when `CAMPAIGN_REVIEW_ENABLED` or `CAMPAIGN_REVIEW_TEST_ENABLED`
 is `true`; an invalid bundle or profile produces a sanitized diagnostic instead
 of stopping the application. When both enforcement gates are disabled, the
-development fixtures remain unused.
+local runtime inputs remain unused.
 
 ## Configuration
 
@@ -54,18 +53,18 @@ complete AI configuration. A development profile requires mocked external
 services; a production profile requires `APP_ENV=production` and live external
 services. The `template` profile is rejected whenever enforcement is enabled.
 
-Startup normalizes hostnames and UUIDs and validates the phrase file. Review configuration errors produce sanitized diagnostics while the application continues. The regular review and test-send preview paths are implemented but ship disabled. The preview timeout must exceed the AI plus SMS timeouts and remain below both the server write timeout and the 300-second route-specific `/test-send` proxy budget.
+Startup normalizes hostnames and UUIDs and validates the phrase file. Review configuration errors produce sanitized diagnostics while the application continues. The regular review and test-send preview paths are implemented but ship disabled. The preview timeout must exceed the AI plus SMS timeouts and remain below the server write timeout. `/test-send` uses the generic `/api/` proxy location and its default proxy timeout settings.
 
 ## Files
 
 | File | Purpose |
 |---|---|
 | `policy.example.json` | Production manifest template: `profile: template`, unresolved `REPLACE_ME` versions, empty UUID lists, `brand_domains: {}`, references `prohibited-phrases.txt`. Copy and complete it outside Git. |
-| `policy.development.json` | Development fixture manifest: `profile: development`, synthetic UUIDs, references `prohibited-phrases.development.txt`. Valid only with mocked external services. |
+| `policy.development.json` | Local development manifest. It references the local-only development phrase file and is valid only with mocked external services. Keep it out of Git. |
 | `prohibited-phrases.example.txt` | Clearly synthetic placeholder. It is not, and must not be presented as, the real prohibited list. |
-| `prohibited-phrases.development.txt` | Synthetic development phrases that exercise comma splitting and a leading `!`. |
+| `prohibited-phrases.development.txt` | Local development phrase fixture. Keep its contents out of Git. |
 | `system-prompt.example.txt` | Starts with `TEMPLATE_NOT_CONFIGURED`. It is invalid for enabled review. |
-| `system-prompt.development.txt` | Development prompt for the same findings contract as production. Not the production prompt. |
+| `system-prompt.development.txt` | Local development prompt. Keep its contents out of Git. |
 | `system-prompt.v1.txt` | Versioned production-capable findings prompt. Copy it into the private policy bundle before use. |
 
 `prohibited_phrases.file` is resolved relative to the manifest's own directory,
@@ -87,7 +86,7 @@ so keep the manifest, phrase file and prompt together when copying a bundle.
 | `profile` | `template`, `development` or `production`, as above. |
 | `regular_exempt_account_uuids` | R01 general exemption list. Permanent owning-account UUIDs only; never display names, and never inherited through a referring agency. |
 | `coefficient_1_5_exempt_account_uuids` | R02 dedicated exemption list. R02 still applies to an account that appears only in the general list. |
-| `authorized_shortener_hosts` | Exact, case-normalized parsed hostnames. Subdomains need their own entries. Hostname substring matching is never used. The initial entries reflect the domains the application already accepts and stay explicitly configurable. |
+| `authorized_shortener_hosts` | Exact, case-normalized parsed hostnames. Development policies also accept bare IPv4 addresses, such as `127.0.0.1`. Subdomains need their own entries. Hostname substring matching is never used. The initial entries reflect the domains the application already accepts and stay explicitly configurable. |
 | `tracking.placeholder` | Literal, case-sensitive `{uid}`. Encoded spellings delivery cannot substitute are not accepted. |
 | `tracking.allowed_components` | Where the placeholder may appear: `path` or `query_value`. Hostname and fragment occurrences, plain `uid` text and fixed identifiers do not qualify. |
 | `prohibited_phrases.file` | Path to the phrase file, relative to the manifest directory. |
@@ -151,8 +150,9 @@ to at least one mentioned brand avoids it.
 
 ## Development fixtures
 
-`policy.development.json`, `prohibited-phrases.development.txt` and
-`system-prompt.development.txt` are synthetic and safe to commit:
+The named development manifest, phrase list and prompt support mock-mode
+development. Keep the manifest, phrase and prompt files as ignored local files;
+Git tracks example templates for those inputs. The examples are templates only:
 
 - Account UUIDs (`1111…`, `2222…`, `3333…`, `4444…`) are placeholders, not
   real accounts. Replace them with isolated development account UUIDs when
@@ -160,23 +160,24 @@ to at least one mentioned brand avoids it.
 - The phrase file contains harmless placeholder phrases, including entries
   produced by comma splitting and a leading `!`. It is not a subset of the real
   prohibited list.
-- The development prompt implements the same contract as production but is not
-  the production prompt. Use `system-prompt.v1.txt` for production-capable review.
+- The example prompt starts with `TEMPLATE_NOT_CONFIGURED` and cannot enable
+  review. Prepare a local prompt from the documented findings contract, or use
+  `system-prompt.v1.txt` when the deployment is ready for production-capable review.
 
-To run with fixtures, copy them into ignored private storage (never commit that
-copy):
+To prepare local files, copy the examples into ignored private storage (never
+commit local prompt or phrase contents):
 
 ```bash
 mkdir -p data/campaign-review
-cp config/campaign-review/policy.development.json data/campaign-review/policy.json
-cp config/campaign-review/prohibited-phrases.development.txt data/campaign-review/prohibited-phrases.development.txt
-cp config/campaign-review/system-prompt.development.txt data/campaign-review/system-prompt.txt
+cp config/campaign-review/policy.example.json data/campaign-review/policy.json
+cp config/campaign-review/prohibited-phrases.example.txt data/campaign-review/prohibited-phrases.txt
+cp config/campaign-review/system-prompt.example.txt data/campaign-review/system-prompt.txt
 ```
 
-The copied manifest already references `prohibited-phrases.development.txt`.
-Development must use `APP_ENV=development` and `EXTERNAL_SERVICES_MODE=mock`;
-exact variable values and verification steps are documented with the loading
-milestone and in `docs/DEVELOPMENT.md`.
+The examples are intentionally incomplete and need to be prepared for the
+chosen environment. Development must use `APP_ENV=development` and
+`EXTERNAL_SERVICES_MODE=mock`; see `docs/DEVELOPMENT.md` for the environment
+variables and verification steps.
 
 ## Deployment
 
