@@ -24,6 +24,25 @@ because `dev` does not contain the skeleton commits (`1abef06b` … `683ab2bb`).
 
 Every enforcement flag stays disabled while implementation milestones land.
 
+## Milestone index
+
+| Milestone | Status | Record |
+|---|---|---|
+| 0 — Baseline | complete | this section |
+| 1 — Configuration templates and fixtures | complete, `7c0b5d2a` | this section |
+| 2 — Configuration loading and deployment wiring | complete, `dff7ee8c` | this section |
+| 3 — Audit models and storage | complete, `4bf4750d` | this section |
+| 4 — Deterministic review | complete, `dedb4438` | this section |
+| 5 — Structured AI findings and usable prompt | complete, `5d2c7849` | this section |
+| 6 — Complete regular review orchestration | complete, `70a92d5c` | this section |
+| 7 — Guarded automatic approval | complete, `04b5d955` | this section |
+| 8 — Single-number preview idempotency gate | complete, `f4aa34aa`, `c5fa1e0e`, `0c8d30fe` | this section and [19](19-campaign-test-send-preview-gate.md) |
+| 9 — Admin review APIs and summary diagnostics | planned | section below |
+| 10 — Production deployment verification | planned | section below |
+
+The earlier skeleton milestones 1–5 remain recorded in
+[17-campaign-review-scoring-skeleton.md](17-campaign-review-scoring-skeleton.md).
+
 ## Milestone 0 — Baseline
 
 Milestone:
@@ -301,7 +320,7 @@ Next milestone: Milestone 5 — structured AI findings and usable prompt.
 
 ## Milestone 5 — structured AI findings and usable prompt
 
-Milestone: 5, completed and committed in this batch.
+Milestone: 5, completed and committed as `5d2c7849`.
 
 Completed changes:
 - Added the versioned findings contract (`campaign-review-ai-findings-v1`) with
@@ -358,8 +377,7 @@ Remaining problems:
 
 ## Milestone 6 — complete regular review orchestration
 
-Milestone: 6, implementation complete in the working tree; not committed (commit
-requires explicit approval).
+Milestone: 6, completed and committed as `70a92d5c`.
 
 Completed changes:
 - Wired the deterministic engine into the deployed review flow. When no usable
@@ -427,6 +445,8 @@ Remaining problems:
 Next milestone: Milestone 7 — connect the guarded automatic approval path.
 
 ## Milestone 7 — guarded automatic approval
+
+Milestone: 7, completed and committed as `04b5d955`.
 
 Implemented:
 
@@ -518,6 +538,10 @@ Next milestone: Milestone 8 — add the single-number preview idempotency gate.
 
 ## Milestone 8 — single-number preview idempotency gate
 
+Milestone: 8, completed and committed as `f4aa34aa`, `c5fa1e0e` and
+`0c8d30fe`. The consolidated implementation and verification record is
+[19-campaign-test-send-preview-gate.md](19-campaign-test-send-preview-gate.md).
+
 Completed changes:
 - Added a separate preview orchestration path for
   `POST /api/v1/campaigns/:uuid/test-send`, enabled only by
@@ -567,9 +591,6 @@ Completed changes:
 - Added a 300-second route-specific `/test-send` proxy budget to the beta and
   staging Nginx templates, ahead of the shorter general campaign route, and
   covered the directive and ordering in the edge-config test.
-- Added `docs/CAMPAIGN_TEST_PREVIEW_RUNBOOK.md` with read-only diagnosis, a
-  state decision table, guarded SQL for claimed deliveries and stale
-  pre-provider attempts, and a rule that `not_started` is never restored.
 
 Checks and results:
 - `go build ./...`, `go vet` on the changed packages, and `gofmt` on the edited
@@ -602,18 +623,58 @@ Checks and results:
 - `python3 -m unittest scripts/test_staging_edge_config.py -v`: pass, including
   the new check that both Nginx templates set 300-second send/read timeouts for
   `/test-send` before the general campaign regex.
-- The recovery runbook's SQL was reviewed against migration `0183` and the
-  allowed state constraints. It was not executed against production data.
 
 Remaining problems:
-- An uncertain delivery is terminal by design; the recovery runbook lets an
-  operator resolve `claimed`, `failed` or `uncertain` with a ticket and provider
-  evidence, but there is no audited admin API and no automatic lease recovery
-  for a process crash after a claim.
+- An uncertain delivery is terminal by design. Recovery is manual and
+  ticket-driven: an operator can resolve `claimed`, `failed` or `uncertain` with
+  a ticket and provider evidence, but there is no audited admin API and no
+  automatic lease recovery for a process crash after a claim.
 - A review failure is terminal for that idempotency key, so a transient
   provider outage requires a new key and waits for the existing customer-wide
   cooldown. The cooldown remains global per customer rather than per campaign.
-- Recovery remains manual. The runbook never resets delivery to `not_started`,
-  and a stale pre-provider attempt must be abandoned rather than re-driven.
+- Recovery remains manual. `delivery_state` is never reset to `not_started`, and
+  a stale pre-provider attempt must be abandoned rather than re-driven.
 - Admin review APIs, summary diagnostics and final deployment verification
   remain for milestones 9–10.
+
+Next milestone: Milestone 9 — admin review APIs and summary diagnostics.
+
+## Milestone 9 — admin review APIs and summary diagnostics
+
+Status: planned; not implemented.
+
+Planned scope:
+- Expose read-only administrator review detail with the authoritative final
+  result, criterion outcomes, evidence, stage decisions, technical diagnostics
+  and the frozen input hash.
+- Expose a bounded summary/list projection for admin approval surfaces using
+  `CampaignReviewSummary`, with stable ordering and explicit empty states.
+- Surface sanitized configuration and review diagnostics without exposing
+  prompts, provider payloads, credentials or raw AI responses.
+- Keep approval and rejection on the existing administrator campaign
+  endpoints and preserve the shared approval transaction.
+- Add handler and service tests for authorization, pagination, missing rows,
+  legacy rows without a final result and persistence failures.
+
+Exit criteria:
+- Administrators can inspect why a campaign was approved, kept in manual review
+  or classified as technically suspicious without direct database access.
+
+## Milestone 10 — production deployment verification
+
+Status: planned; not implemented.
+
+Planned scope:
+- Enable `CAMPAIGN_REVIEW_ENABLED` and `CAMPAIGN_REVIEW_TEST_ENABLED` in an
+  isolated staging deployment with the production bundle mounted read-only.
+- Exercise approved, suspicious, provider-failure, duplicate and uncertain
+  preview paths through the deployed Nginx route, confirming the 300-second
+  proxy budget and configured `CAMPAIGN_REVIEW_TEST_TIMEOUT`.
+- Verify notification at-most-once behavior, the customer-wide cooldown and
+  absence of pre-provider delivery retries.
+- Extend production preflight checks and record deployment and rollback
+  evidence.
+
+Exit criteria:
+- Staging verification passes, production flags remain disabled until approved,
+  and operators can manually diagnose a stuck or uncertain preview attempt.

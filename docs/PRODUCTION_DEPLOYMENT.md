@@ -95,9 +95,7 @@ the existing private environment handling. If preview enforcement is enabled,
 its timeout must exceed the AI timeout plus `SMS_TIMEOUT` and remain below both
 the 70-minute server write timeout and the 300-second route-specific
 `/test-send` proxy budget. Keep `CAMPAIGN_REVIEW_TEST_TIMEOUT` below 300s and
-raise the Nginx route and the variable together. See the
-[campaign test-send preview recovery runbook](CAMPAIGN_TEST_PREVIEW_RUNBOOK.md)
-for stuck or uncertain attempts.
+raise the Nginx route and the variable together.
 
 Apply the required migrations before enabling review. Once implementation is
 complete, validate the bundle, container access, provider settings and the
