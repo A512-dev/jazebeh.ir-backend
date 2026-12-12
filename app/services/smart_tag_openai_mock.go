@@ -25,7 +25,8 @@ func (c mockSmartTagOpenAIClient) CallResponsesAPI(ctx context.Context, payload 
 		return nil, err
 	}
 	var decoded struct {
-		Input []struct {
+		Metadata map[string]string `json:"metadata"`
+		Input    []struct {
 			Role    string `json:"role"`
 			Content []struct {
 				Text string `json:"text"`
@@ -44,7 +45,24 @@ func (c mockSmartTagOpenAIClient) CallResponsesAPI(ctx context.Context, payload 
 		}
 	}
 	output := "Simulated persona analysis for local testing."
-	if _, tagsJSON, found := strings.Cut(user, "\n\nTags:\n"); found {
+	// Campaign review requests carry an explicit purpose. The findings response
+	// must stay authoritative even when the untrusted message happens to contain
+	// the smart-tag marker, so tag simulation never overrides it.
+	campaignReviewRequest := decoded.Metadata["purpose"] == campaignReviewFindingsContract
+	if campaignReviewRequest {
+		findings := map[string]any{
+			"contract_version": campaignReviewFindingsContract,
+			"detections":       []map[string]any{{"code": "A01", "matched": false, "evidence": ""}, {"code": "A02", "matched": false, "evidence": ""}, {"code": "A03", "matched": false, "evidence": ""}},
+			"brands":           map[string]any{"mentioned": []string{}, "destination_brands": []string{}, "relationship_unknown": false},
+			"explanation":      "موردی شناسایی نشد.",
+		}
+		encoded, encodeErr := json.Marshal(findings)
+		if encodeErr != nil {
+			return nil, encodeErr
+		}
+		output = string(encoded)
+	}
+	if _, tagsJSON, found := strings.Cut(user, "\n\nTags:\n"); found && !campaignReviewRequest {
 		var tags []models.BundleTagEvaluationTagSnapshot
 		if err = json.Unmarshal([]byte(tagsJSON), &tags); err != nil {
 			return nil, fmt.Errorf("mock OpenAI tags: %w", err)

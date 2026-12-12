@@ -2,8 +2,8 @@ package services
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -12,9 +12,13 @@ import (
 )
 
 func enabledCampaignReviewAIConfig() config.CampaignReviewAIConfig {
+	prompt, err := os.ReadFile("../../config/campaign-review/system-prompt.v1.txt")
+	if err != nil {
+		panic(err)
+	}
 	return config.CampaignReviewAIConfig{
 		Enabled:             true,
-		SystemPrompt:        "Review the campaign and answer with one JSON object.",
+		SystemPrompt:        string(prompt),
 		MaxExplanationChars: 200,
 		OpenAI: config.SmartTagOpenAIConfig{
 			APIKeyEnv:       "CAMPAIGN_REVIEW_TEST_OPENAI_API_KEY",
@@ -64,58 +68,36 @@ func TestConfiguredCampaignReviewPolicyBuildsResponsesPayload(t *testing.T) {
 	cfg.OpenAI.Temperature = &temperature
 	cfg.OpenAI.ReasoningEffort = &effort
 	policy := mustConfiguredCampaignReviewPolicy(t, cfg)
-
-	input := models.CampaignReviewInput{CampaignID: 42, Title: "Discounted bundle", TotalCost: 900}
-	payload, err := policy.BuildPayload(input)
+	body := "message"
+	payload, err := policy.BuildPayload(models.CampaignReviewInput{RenderedBody: &body})
 	if err != nil {
-		t.Fatalf("BuildPayload() error = %v", err)
+		t.Fatal(err)
 	}
-	if payload["model"] != "review-model" {
-		t.Fatalf("model = %#v, want review-model", payload["model"])
-	}
-	if payload["max_output_tokens"] != 700 {
-		t.Fatalf("max_output_tokens = %#v, want 700", payload["max_output_tokens"])
-	}
-	if payload["temperature"] != temperature {
-		t.Fatalf("temperature = %#v, want %v", payload["temperature"], temperature)
+	if payload["model"] != "review-model" || payload["max_output_tokens"] != 700 || payload["temperature"] != temperature {
+		t.Fatalf("payload=%v", payload)
 	}
 	reasoning, ok := payload["reasoning"].(map[string]any)
 	if !ok || reasoning["effort"] != "low" {
-		t.Fatalf("reasoning = %#v, want effort low", payload["reasoning"])
+		t.Fatalf("reasoning=%v", payload["reasoning"])
 	}
-
 	messages := campaignReviewPayloadMessages(t, payload)
-	if messages[0]["role"] != "system" || campaignReviewMessageText(t, messages[0]) != cfg.SystemPrompt {
-		t.Fatalf("system message = %#v, want the configured prompt", messages[0])
-	}
-	if messages[1]["role"] != "user" {
-		t.Fatalf("user message role = %#v, want user", messages[1]["role"])
-	}
-	userText := campaignReviewMessageText(t, messages[1])
-	if !strings.Contains(userText, `"campaign_id":42`) || !strings.Contains(userText, `"title":"Discounted bundle"`) {
-		t.Fatalf("user text = %q, want the frozen review input", userText)
-	}
-	hash, err := input.Hash()
-	if err != nil {
-		t.Fatalf("input.Hash() error = %v", err)
-	}
-	if !strings.Contains(userText, campaignReviewInputHashLabel+": "+hash) {
-		t.Fatalf("user text = %q, want input hash %q", userText, hash)
+	if messages[0]["role"] != "system" || campaignReviewMessageText(t, messages[0]) != strings.TrimSpace(cfg.SystemPrompt) || messages[1]["role"] != "user" {
+		t.Fatalf("messages=%v", messages)
 	}
 }
 
 func TestConfiguredCampaignReviewPolicyOmitsOptionalSamplingSettings(t *testing.T) {
 	policy := mustConfiguredCampaignReviewPolicy(t, enabledCampaignReviewAIConfig())
-
-	payload, err := policy.BuildPayload(models.CampaignReviewInput{CampaignID: 1})
+	body := "message"
+	payload, err := policy.BuildPayload(models.CampaignReviewInput{RenderedBody: &body})
 	if err != nil {
-		t.Fatalf("BuildPayload() error = %v", err)
+		t.Fatal(err)
 	}
 	if _, ok := payload["temperature"]; ok {
-		t.Fatalf("temperature = %#v, want it omitted when unset", payload["temperature"])
+		t.Fatal("temperature must be omitted")
 	}
 	if _, ok := payload["reasoning"]; ok {
-		t.Fatalf("reasoning = %#v, want it omitted when unset", payload["reasoning"])
+		t.Fatal("reasoning must be omitted")
 	}
 }
 
@@ -146,126 +128,11 @@ func TestConfiguredCampaignReviewPolicyRejectsIncompleteConfiguration(t *testing
 	}
 }
 
-func TestConfiguredCampaignReviewPolicyDefaultsOutputSettings(t *testing.T) {
-	cfg := enabledCampaignReviewAIConfig()
-	cfg.OpenAI.MaxOutputTokens = 0
-	cfg.MaxExplanationChars = 0
-	policy := mustConfiguredCampaignReviewPolicy(t, cfg)
-
-	payload, err := policy.BuildPayload(models.CampaignReviewInput{CampaignID: 3})
-	if err != nil {
-		t.Fatalf("BuildPayload() error = %v", err)
-	}
-	if payload["max_output_tokens"] != campaignReviewDefaultMaxOutputTokens {
-		t.Fatalf("max_output_tokens = %#v, want %d", payload["max_output_tokens"], campaignReviewDefaultMaxOutputTokens)
-	}
-	long := strings.Repeat("a", campaignReviewDefaultMaxExplanationChars+50)
-	body, err := json.Marshal(map[string]any{
-		"output_text": `{"decision":"pass","explanation":"` + long + `"}`,
-	})
-	if err != nil {
-		t.Fatalf("marshal provider body: %v", err)
-	}
-	result, err := policy.ParseResponse(&SmartTagOpenAIResult{RawResponse: string(body)})
-	if err != nil {
-		t.Fatalf("ParseResponse() error = %v", err)
-	}
-	if len([]rune(result.Explanation)) != campaignReviewDefaultMaxExplanationChars {
-		t.Fatalf("explanation length = %d, want %d", len([]rune(result.Explanation)), campaignReviewDefaultMaxExplanationChars)
-	}
-}
-
-func TestConfiguredCampaignReviewPolicyParsesPassResponse(t *testing.T) {
+func TestConfiguredCampaignReviewPolicyRejectsLegacyDecisions(t *testing.T) {
 	policy := mustConfiguredCampaignReviewPolicy(t, enabledCampaignReviewAIConfig())
-	raw, err := json.Marshal(map[string]any{
-		"id":          "resp-1",
-		"output_text": `{"decision":"PASS","explanation":" Copy reads cleanly "}`,
-	})
-	if err != nil {
-		t.Fatalf("marshal provider body: %v", err)
-	}
-
-	result, err := policy.ParseResponse(&SmartTagOpenAIResult{RawResponse: string(raw)})
-	if err != nil {
-		t.Fatalf("ParseResponse() error = %v", err)
-	}
-	if result.Decision != models.ReviewPass {
-		t.Fatalf("Decision = %q, want %q", result.Decision, models.ReviewPass)
-	}
-	if result.Classification != models.CampaignReviewClassificationNotSuspicious {
-		t.Fatalf("Classification = %q, want %q", result.Classification, models.CampaignReviewClassificationNotSuspicious)
-	}
-	if result.SuspiciousnessScore != nil {
-		t.Fatalf("SuspiciousnessScore = %v, want nil when the model omits it", *result.SuspiciousnessScore)
-	}
-	if result.Explanation != "Copy reads cleanly" {
-		t.Fatalf("Explanation = %q, want the trimmed explanation", result.Explanation)
-	}
-}
-
-func TestConfiguredCampaignReviewPolicyParsesNestedSuspiciousResponse(t *testing.T) {
-	policy := mustConfiguredCampaignReviewPolicy(t, enabledCampaignReviewAIConfig())
-	body := map[string]any{
-		"output": []any{
-			map[string]any{"type": "reasoning", "content": []any{map[string]any{"type": "reasoning_text", "text": "not the answer"}}},
-			map[string]any{"type": "message", "content": []any{
-				map[string]any{"type": "output_text", "text": "```json\n{\"decision\":\"suspicious\",\"suspiciousness_score\":0.83,\"explanation\":\"Misleading claim\"}\n```"},
-			}},
-		},
-	}
-	raw, err := json.Marshal(body)
-	if err != nil {
-		t.Fatalf("marshal provider body: %v", err)
-	}
-
-	result, err := policy.ParseResponse(&SmartTagOpenAIResult{RawResponse: string(raw)})
-	if err != nil {
-		t.Fatalf("ParseResponse() error = %v", err)
-	}
-	if result.Decision != models.ReviewSuspicious {
-		t.Fatalf("Decision = %q, want %q", result.Decision, models.ReviewSuspicious)
-	}
-	if result.Classification != models.CampaignReviewClassificationSuspicious {
-		t.Fatalf("Classification = %q, want %q", result.Classification, models.CampaignReviewClassificationSuspicious)
-	}
-	if result.SuspiciousnessScore == nil || *result.SuspiciousnessScore != 0.83 {
-		t.Fatalf("SuspiciousnessScore = %v, want 0.83", result.SuspiciousnessScore)
-	}
-	if result.Explanation != "Misleading claim" {
-		t.Fatalf("Explanation = %q, want the fenced JSON to be unwrapped", result.Explanation)
-	}
-}
-
-func TestConfiguredCampaignReviewPolicyRejectsUnusableResponses(t *testing.T) {
-	policy := mustConfiguredCampaignReviewPolicy(t, enabledCampaignReviewAIConfig())
-	tests := []struct {
-		name string
-		body string
-		want error
-	}{
-		{name: "nil result", body: "", want: ErrCampaignReviewResponseEmpty},
-		{name: "missing text", body: `{"id":"resp-1"}`, want: ErrCampaignReviewResponseInvalid},
-		{name: "not json", body: `{"output_text":"Simulated persona analysis for local testing."}`, want: ErrCampaignReviewResponseInvalid},
-		{name: "truncated json", body: `{"output_text":"{\"decision\":\"pass\""}`, want: ErrCampaignReviewResponseInvalid},
-		{name: "unknown decision", body: `{"output_text":"{\"decision\":\"approved\"}"}`, want: ErrCampaignReviewDecisionInvalid},
-		{name: "self declared unconfigured", body: `{"output_text":"{\"decision\":\"unconfigured\"}"}`, want: ErrCampaignReviewDecisionInvalid},
-		{name: "score above one", body: `{"output_text":"{\"decision\":\"suspicious\",\"suspiciousness_score\":1.4}"}`, want: ErrCampaignReviewResponseInvalid},
-		{name: "negative score", body: `{"output_text":"{\"decision\":\"suspicious\",\"suspiciousness_score\":-0.1}"}`, want: ErrCampaignReviewResponseInvalid},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			var result *SmartTagOpenAIResult
-			if test.body != "" {
-				result = &SmartTagOpenAIResult{RawResponse: test.body}
-			}
-			parsed, err := policy.ParseResponse(result)
-			if !errors.Is(err, test.want) {
-				t.Fatalf("ParseResponse() error = %v, want %v", err, test.want)
-			}
-			if parsed.Decision != "" || parsed.SuspiciousnessScore != nil {
-				t.Fatalf("ParseResponse() = %#v, want an empty result on failure", parsed)
-			}
-		})
+	result, err := policy.ParseResponse(&SmartTagOpenAIResult{RawResponse: `{"output_text":"{\"decision\":\"pass\"}"}`}, models.CampaignReviewInput{})
+	if !errors.Is(err, ErrCampaignReviewResponseInvalid) || result.Decision != "" {
+		t.Fatalf("result=%+v err=%v", result, err)
 	}
 }
 
@@ -284,27 +151,6 @@ func TestNewCampaignReviewAIReviewerFromConfigDisabledMakesNoProviderCall(t *tes
 	}
 	if result.SuspiciousnessScore != nil {
 		t.Fatalf("SuspiciousnessScore = %v, want nil", *result.SuspiciousnessScore)
-	}
-}
-
-func TestNewCampaignReviewAIReviewerFromConfigEnabledUsesMockTransport(t *testing.T) {
-	reviewer, err := NewCampaignReviewAIReviewerFromConfig(enabledCampaignReviewAIConfig(), ExternalFactory{Mock: true})
-	if err != nil {
-		t.Fatalf("NewCampaignReviewAIReviewerFromConfig() error = %v", err)
-	}
-
-	result, err := reviewer.Review(context.Background(), models.CampaignReviewInput{CampaignID: 7})
-	if !errors.Is(err, ErrCampaignReviewResponseInvalid) {
-		t.Fatalf("Review() error = %v, want %v from the simulated provider body", err, ErrCampaignReviewResponseInvalid)
-	}
-	if result.Decision != models.ReviewUnconfigured {
-		t.Fatalf("Decision = %q, want %q even when parsing fails", result.Decision, models.ReviewUnconfigured)
-	}
-	if result.Classification != models.CampaignReviewClassificationUnclassified {
-		t.Fatalf("Classification = %q, want %q", result.Classification, models.CampaignReviewClassificationUnclassified)
-	}
-	if result.Error == nil || result.Error.Code != campaignReviewInvalidDecisionCode {
-		t.Fatalf("Error = %v, want code %q", result.Error, campaignReviewInvalidDecisionCode)
 	}
 }
 

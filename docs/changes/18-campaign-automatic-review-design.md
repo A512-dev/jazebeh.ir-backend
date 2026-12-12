@@ -254,7 +254,7 @@ Next milestone: Milestone 4 — deterministic review rules.
 
 ## Milestone 4 — deterministic review
 
-Milestone: 4, completed; awaiting commit confirmation.
+Milestone: 4, completed and committed as `dedb4438`.
 
 Completed changes:
 - Added a side-effect-free deterministic rating engine with a separate function
@@ -298,3 +298,62 @@ Remaining problems:
   required when the unknown part matters.
 
 Next milestone: Milestone 5 — structured AI findings and usable prompt.
+
+## Milestone 5 — structured AI findings and usable prompt
+
+Milestone: 5, completed and committed in this batch.
+
+Completed changes:
+- Added the versioned findings contract (`campaign-review-ai-findings-v1`) with
+  A01–A03 immediate-rule detections, mentioned and destination brands, an
+  unknown-relationship flag, and one Persian explanation. The reviewer rejects
+  missing, extra, duplicate, reordered or mistyped fields, invalid UTF-8,
+  oversized explanations, non-literal evidence, unmatched rules with evidence,
+  destination brands that were not mentioned, contradictory all-clear
+  explanations, and provider errors or refusals.
+- Replaced AI probability-score decisions in the reviewer with the validated
+  contract: a matched immediate rule marks the stage suspicious and no match
+  marks it passed. The legacy score stays nil, and points plus final approval
+  remain outside the AI stage.
+- Persisted only the stage decision, explanation, model name, provider response
+  identifier and sanitized error code/message. Raw prompts, payloads and
+  provider response bodies never reach the review row.
+- Made exactly one provider request per AI stage attempt, with no automatic
+  retry and no redirect following. Provider failure, unavailable client,
+  invalid decision and invalid input produce distinct sanitized error codes and
+  zero requests where the stage cannot run.
+- Added production and development prompts that share the same contract section
+  from `## Untrusted input` onward. The development prompt is explicitly marked
+  as a fixture, and the production prompt contains no fixture language.
+- The policy rejects legacy decision instructions, embeds the frozen rendered
+  message and destination as untrusted data, labels the request purpose in
+  metadata, and never asks the model for scores.
+- The mock recognizes campaign-review requests by that metadata purpose and
+  returns the same contract the live transport is parsed against. Its
+  smart-tag responses are unchanged, and the findings response stays
+  authoritative even when an untrusted message contains the smart-tag marker.
+
+Checks and results:
+- `GOCACHE=/tmp/campaign-review-go-cache go test ./app/services/... ./models/... ./business_flow/... ./config/... -race -count=1`:
+  pass.
+- `GOCACHE=/tmp/campaign-review-go-cache go vet ./app/services/... ./models/...`:
+  pass.
+- Focused tests cover all immediate rules, multiple brands, unknown
+  destinations, evidence outside the message and destination, malformed and
+  incomplete responses, duplicates, provider failures and refusals, missing or
+  invalid configuration, embedded instructions, invalid UTF-8 input, redirects,
+  the one-request maximum, preserved model/response identifiers, prompt
+  alignment, and the unchanged smart-tag mock.
+- `GOCACHE=/tmp/campaign-review-go-cache go build ./...`, `gofmt -l` on the
+  edited files, and `git diff --check`: pass.
+
+Remaining problems:
+- The validated findings are consumed in memory only; criterion persistence and
+  point assignment belong to milestone 6. `relationship_unknown` therefore does
+  not yet affect scoring.
+- The deployed flow still wires the unavailable reviewer by default and has no
+  approver, so no review gate or automatic approval is enabled.
+- Candidate values are still not normalized before matching, as deferred by the
+  design.
+
+Next milestone: Milestone 6.

@@ -50,6 +50,8 @@ Do not report anything outside A01, A02 and A03.
   you cannot determine whether it belongs to a mentioned brand. Set `false`
   when you determined the relationship, including when the destination
   verifiably belongs to no mentioned brand, and when `destination` is null.
+  When several brands are mentioned, this can be true alongside verified
+  entries in `destination_brands` if another relationship is unknown.
 
 Never guess a brand-domain relationship. An unverifiable relationship is
 unknown, not negative.
@@ -70,7 +72,7 @@ Return exactly one JSON object, with no Markdown, comments or extra fields:
     "destination_brands": [],
     "relationship_unknown": false
   },
-  "explanation": ""
+  "explanation": "موردی شناسایی نشد."
 }
 
 Requirements:

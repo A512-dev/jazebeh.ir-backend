@@ -2,7 +2,11 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/amirphl/Yamata-no-Orochi/models"
 )
@@ -11,6 +15,7 @@ var (
 	// ErrCampaignReviewPolicyUnconfigured signals that no campaign review
 	// policy exists yet. It is a configuration state, not a provider failure.
 	ErrCampaignReviewPolicyUnconfigured = errors.New("campaign review policy is not configured")
+	ErrCampaignReviewInputUnavailable   = errors.New("campaign review input is unavailable")
 	// ErrCampaignReviewPolicyPayloadMissing signals a policy adapter bug: a
 	// configured policy built no request payload.
 	ErrCampaignReviewPolicyPayloadMissing = errors.New("campaign review policy produced no payload")
@@ -55,7 +60,7 @@ type CampaignReviewPolicyAdapter interface {
 	// BuildPayload returns the provider payload for one campaign review.
 	BuildPayload(input models.CampaignReviewInput) (map[string]any, error)
 	// ParseResponse turns a provider response into a typed AI result.
-	ParseResponse(result *SmartTagOpenAIResult) (models.CampaignReviewAIResult, error)
+	ParseResponse(result *SmartTagOpenAIResult, input models.CampaignReviewInput) (models.CampaignReviewAIResult, error)
 }
 
 // UnconfiguredCampaignReviewPolicyAdapter is the deployed skeleton policy. It
@@ -75,7 +80,7 @@ func (UnconfiguredCampaignReviewPolicyAdapter) BuildPayload(_ models.CampaignRev
 
 // ParseResponse is unreachable while BuildPayload refuses to run; it still
 // reports unconfigured rather than inventing a decision.
-func (UnconfiguredCampaignReviewPolicyAdapter) ParseResponse(_ *SmartTagOpenAIResult) (models.CampaignReviewAIResult, error) {
+func (UnconfiguredCampaignReviewPolicyAdapter) ParseResponse(_ *SmartTagOpenAIResult, _ models.CampaignReviewInput) (models.CampaignReviewAIResult, error) {
 	return models.CampaignReviewAIResult{
 		Decision:       models.ReviewUnconfigured,
 		Classification: models.ReviewUnconfigured.Classification(),
@@ -98,6 +103,13 @@ type CampaignReviewOpenAIReviewer struct {
 // tolerated and reported as unconfigured outcomes instead of panicking, so a
 // partially configured deployment cannot take finalization down.
 func NewCampaignReviewOpenAIReviewer(client SmartTagOpenAIClient, policy CampaignReviewPolicyAdapter) CampaignReviewAIReviewer {
+	if live, ok := client.(*smartTagOpenAIClient); ok && live != nil && live.httpClient != nil {
+		copyClient := *live
+		copyHTTP := *live.httpClient
+		copyHTTP.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		copyClient.httpClient = &copyHTTP
+		client = &copyClient
+	}
 	return &CampaignReviewOpenAIReviewer{client: client, policy: policy}
 }
 
@@ -115,7 +127,14 @@ func (r *CampaignReviewOpenAIReviewer) Review(ctx context.Context, input models.
 		return campaignReviewUnconfiguredAIResult(), nil
 	}
 	if err != nil {
-		return campaignReviewFailedAIResult(campaignReviewInvalidDecisionCode, err), err
+		code := campaignReviewInvalidDecisionCode
+		if errors.Is(err, ErrCampaignReviewPolicyIncomplete) {
+			code = "AI_CONFIGURATION_INVALID"
+		}
+		if errors.Is(err, ErrCampaignReviewInputUnavailable) {
+			code = "INPUT_UNAVAILABLE"
+		}
+		return campaignReviewFailedAIResult(code, err), err
 	}
 	if payload == nil {
 		return campaignReviewFailedAIResult(campaignReviewInvalidDecisionCode, ErrCampaignReviewPolicyPayloadMissing),
@@ -128,20 +147,49 @@ func (r *CampaignReviewOpenAIReviewer) Review(ctx context.Context, input models.
 
 	response, err := r.client.CallResponsesAPI(ctx, payload)
 	if err != nil {
-		return campaignReviewFailedAIResult(campaignReviewProviderFailureCode, err), err
+		result := campaignReviewFailedAIResult(campaignReviewProviderFailureCode, errors.New(campaignReviewProviderFailureExplanation))
+		return campaignReviewWithProviderIdentity(result, response), err
 	}
 
-	result, err := r.policy.ParseResponse(response)
+	result, err := r.policy.ParseResponse(response, input)
 	if err != nil {
-		return campaignReviewFailedAIResult(campaignReviewInvalidDecisionCode, err), err
+		result := campaignReviewFailedAIResult(campaignReviewInvalidDecisionCode, err)
+		return campaignReviewWithProviderIdentity(result, response), err
 	}
-	if !result.Decision.Valid() {
-		return campaignReviewFailedAIResult(campaignReviewInvalidDecisionCode, ErrCampaignReviewDecisionInvalid),
-			ErrCampaignReviewDecisionInvalid
+	if result.Findings == nil || input.RenderedBody == nil {
+		return campaignReviewWithProviderIdentity(campaignReviewFailedAIResult(campaignReviewInvalidDecisionCode, ErrCampaignReviewDecisionInvalid), response), ErrCampaignReviewDecisionInvalid
 	}
-	if result.Classification == "" {
-		result.Classification = result.Decision.Classification()
+	encoded, err := json.Marshal(result.Findings)
+	if err != nil {
+		return campaignReviewWithProviderIdentity(campaignReviewFailedAIResult(campaignReviewInvalidDecisionCode, ErrCampaignReviewDecisionInvalid), response), ErrCampaignReviewDecisionInvalid
 	}
+	findings, err := parseCampaignReviewFindings(encoded, *input.RenderedBody, campaignReviewDestination(input.DestinationTemplate), utf8.RuneCountInString(result.Findings.Explanation))
+	if err != nil {
+		return campaignReviewWithProviderIdentity(campaignReviewFailedAIResult(campaignReviewInvalidDecisionCode, err), response), err
+	}
+	result.Findings = findings
+	result.Decision = models.ReviewPass
+	for _, detection := range findings.Detections {
+		if detection.Matched {
+			result.Decision = models.ReviewSuspicious
+			break
+		}
+	}
+	result.Classification = result.Decision.Classification()
+	result.SuspiciousnessScore = nil
+	var matchedCodes []string
+	for _, detection := range findings.Detections {
+		if detection.Matched {
+			matchedCodes = append(matchedCodes, detection.Code)
+		}
+	}
+	result.Explanation = "موردی شناسایی نشد."
+	if len(matchedCodes) > 0 {
+		result.Explanation = "موارد شناسایی‌شده: " + strings.Join(matchedCodes, "، ") + "."
+	}
+	// Do not expose unverified free-form provider prose as an authoritative
+	// explanation; the evidence remains available in the structured findings.
+	result.Findings.Explanation = result.Explanation
 	if response != nil {
 		if result.ModelName == "" {
 			result.ModelName = response.ModelName
@@ -151,6 +199,14 @@ func (r *CampaignReviewOpenAIReviewer) Review(ctx context.Context, input models.
 		}
 	}
 	return result, nil
+}
+
+func campaignReviewWithProviderIdentity(result models.CampaignReviewAIResult, response *SmartTagOpenAIResult) models.CampaignReviewAIResult {
+	if response != nil {
+		result.ModelName = response.ModelName
+		result.ProviderResponseID = response.ProviderResponseID
+	}
+	return result
 }
 
 func campaignReviewUnconfiguredAIResult() models.CampaignReviewAIResult {
@@ -169,10 +225,14 @@ func campaignReviewFailedAIResult(code string, err error) models.CampaignReviewA
 	if err != nil {
 		message = err.Error()
 	}
+	explanation := "campaign review evaluation is unavailable"
+	if code == campaignReviewProviderFailureCode {
+		explanation = campaignReviewProviderFailureExplanation
+	}
 	return models.CampaignReviewAIResult{
 		Decision:       models.ReviewUnconfigured,
 		Classification: models.ReviewUnconfigured.Classification(),
-		Explanation:    campaignReviewProviderFailureExplanation,
+		Explanation:    explanation,
 		Error:          &models.CampaignReviewStageError{Code: code, Message: message},
 	}
 }

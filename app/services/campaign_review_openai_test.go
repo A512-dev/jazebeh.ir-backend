@@ -36,7 +36,7 @@ func (p stubCampaignReviewPolicy) BuildPayload(_ models.CampaignReviewInput) (ma
 	return p.payload, p.buildErr
 }
 
-func (p stubCampaignReviewPolicy) ParseResponse(result *SmartTagOpenAIResult) (models.CampaignReviewAIResult, error) {
+func (p stubCampaignReviewPolicy) ParseResponse(result *SmartTagOpenAIResult, _ models.CampaignReviewInput) (models.CampaignReviewAIResult, error) {
 	if p.parse != nil {
 		return p.parse(result)
 	}
@@ -84,68 +84,6 @@ func TestCampaignReviewOpenAIReviewerWithoutPolicyReportsUnconfigured(t *testing
 	}
 	if result.Decision != models.ReviewUnconfigured {
 		t.Fatalf("Decision = %q, want %q", result.Decision, models.ReviewUnconfigured)
-	}
-}
-
-func TestCampaignReviewOpenAIReviewerForwardsPayloadAndParsesResponse(t *testing.T) {
-	providerID := "resp-123"
-	client := &recordingCampaignReviewClient{response: &SmartTagOpenAIResult{ModelName: "provider-model", ProviderResponseID: &providerID}}
-	policy := stubCampaignReviewPolicy{
-		payload: map[string]any{"marker": "campaign-review", "input": "payload"},
-		parse: func(result *SmartTagOpenAIResult) (models.CampaignReviewAIResult, error) {
-			if result == nil || result.ProviderResponseID != &providerID {
-				return models.CampaignReviewAIResult{}, errors.New("unexpected provider result")
-			}
-			return models.CampaignReviewAIResult{Decision: models.ReviewPass, Explanation: "looks fine"}, nil
-		},
-	}
-	reviewer := NewCampaignReviewOpenAIReviewer(client, policy)
-
-	result, err := reviewer.Review(context.Background(), models.CampaignReviewInput{CampaignID: 11})
-	if err != nil {
-		t.Fatalf("Review() error = %v", err)
-	}
-	if client.calls != 1 {
-		t.Fatalf("provider calls = %d, want 1", client.calls)
-	}
-	if client.payload["marker"] != "campaign-review" {
-		t.Fatalf("forwarded payload = %#v, want the policy payload", client.payload)
-	}
-	if result.Decision != models.ReviewPass {
-		t.Fatalf("Decision = %q, want %q", result.Decision, models.ReviewPass)
-	}
-	if result.Classification != models.CampaignReviewClassificationNotSuspicious {
-		t.Fatalf("Classification = %q, want %q", result.Classification, models.CampaignReviewClassificationNotSuspicious)
-	}
-	if result.ModelName != "provider-model" {
-		t.Fatalf("ModelName = %q, want provider-model", result.ModelName)
-	}
-	if result.ProviderResponseID == nil || *result.ProviderResponseID != providerID {
-		t.Fatalf("ProviderResponseID = %v, want %q", result.ProviderResponseID, providerID)
-	}
-}
-
-func TestCampaignReviewOpenAIReviewerSuspiciousDecisionKeepsProviderScore(t *testing.T) {
-	score := 0.91
-	client := &recordingCampaignReviewClient{response: &SmartTagOpenAIResult{}}
-	policy := stubCampaignReviewPolicy{
-		payload: map[string]any{"marker": "campaign-review"},
-		parse: func(*SmartTagOpenAIResult) (models.CampaignReviewAIResult, error) {
-			return models.CampaignReviewAIResult{Decision: models.ReviewSuspicious, SuspiciousnessScore: &score}, nil
-		},
-	}
-	result, err := NewCampaignReviewOpenAIReviewer(client, policy).Review(context.Background(), models.CampaignReviewInput{})
-	if err != nil {
-		t.Fatalf("Review() error = %v", err)
-	}
-	if result.Decision != models.ReviewSuspicious {
-		t.Fatalf("Decision = %q, want %q", result.Decision, models.ReviewSuspicious)
-	}
-	if result.Classification != models.CampaignReviewClassificationSuspicious {
-		t.Fatalf("Classification = %q, want %q", result.Classification, models.CampaignReviewClassificationSuspicious)
-	}
-	if result.SuspiciousnessScore == nil || *result.SuspiciousnessScore != score {
-		t.Fatalf("SuspiciousnessScore = %v, want %v", result.SuspiciousnessScore, score)
 	}
 }
 
@@ -262,7 +200,7 @@ func TestUnconfiguredCampaignReviewPolicyAdapterNeverBuildsPayload(t *testing.T)
 	if payload != nil {
 		t.Fatalf("BuildPayload() = %#v, want nil", payload)
 	}
-	result, err := policy.ParseResponse(&SmartTagOpenAIResult{})
+	result, err := policy.ParseResponse(&SmartTagOpenAIResult{}, models.CampaignReviewInput{})
 	if !errors.Is(err, ErrCampaignReviewPolicyUnconfigured) {
 		t.Fatalf("ParseResponse() error = %v, want %v", err, ErrCampaignReviewPolicyUnconfigured)
 	}

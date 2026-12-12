@@ -217,10 +217,29 @@ type CampaignReviewAlgorithmicResult struct {
 	Error                 *CampaignReviewStageError        `json:"error,omitempty"`
 }
 
+// CampaignReviewAIFindings contains validated model observations, not scores.
+type CampaignReviewAIFindings struct {
+	ContractVersion string                      `json:"contract_version"`
+	Detections      []CampaignReviewAIDetection `json:"detections"`
+	Brands          CampaignReviewAIBrands      `json:"brands"`
+	Explanation     string                      `json:"explanation"`
+}
+type CampaignReviewAIDetection struct {
+	Code     string `json:"code"`
+	Matched  bool   `json:"matched"`
+	Evidence string `json:"evidence"`
+}
+type CampaignReviewAIBrands struct {
+	Mentioned           []string `json:"mentioned"`
+	DestinationBrands   []string `json:"destination_brands"`
+	RelationshipUnknown bool     `json:"relationship_unknown"`
+}
+
 // CampaignReviewAIResult is the outcome of the AI review stage. Provider
 // bookkeeping fields are kept for auditing the decision without retaining the
 // raw provider body.
 type CampaignReviewAIResult struct {
+	Findings            *CampaignReviewAIFindings `json:"findings,omitempty"`
 	Decision            ReviewDecision            `json:"decision"`
 	Classification      string                    `json:"classification"`
 	SuspiciousnessScore *float64                  `json:"suspiciousness_score,omitempty"`
