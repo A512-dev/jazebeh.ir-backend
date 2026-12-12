@@ -508,6 +508,120 @@ func TestCampaignReviewRepositoryIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("preview transitions are guarded and single use", func(t *testing.T) {
+		db := newCampaignReviewIntegrationDB(t, dsn)
+		repo := NewCampaignReviewPreviewAttemptRepository(db)
+		ctx := context.Background()
+		key := "client-key-concurrent"
+		fingerprint := strings.Repeat("f", 64)
+		attempts := []*models.CampaignReviewPreviewAttempt{
+			{
+				CampaignID: 7, CustomerID: 8, IdempotencyKey: key,
+				InputFingerprint: fingerprint, Recipient: "+989121234567",
+				PreparationState: models.CampaignReviewPreviewPreparationPending,
+				ReviewState:      models.CampaignReviewPreviewReviewPending,
+				DeliveryState:    models.CampaignReviewPreviewDeliveryNotStarted,
+			},
+			{
+				CampaignID: 7, CustomerID: 8, IdempotencyKey: key,
+				InputFingerprint: fingerprint, Recipient: "+989121234567",
+				PreparationState: models.CampaignReviewPreviewPreparationPending,
+				ReviewState:      models.CampaignReviewPreviewReviewPending,
+				DeliveryState:    models.CampaignReviewPreviewDeliveryNotStarted,
+			},
+		}
+
+		results := make(chan error, len(attempts))
+		start := make(chan struct{})
+		for _, attempt := range attempts {
+			go func(attempt *models.CampaignReviewPreviewAttempt) {
+				<-start
+				results <- repo.Claim(ctx, attempt)
+			}(attempt)
+		}
+		close(start)
+		var claimed, conflicted int
+		for range attempts {
+			err := <-results
+			switch {
+			case err == nil:
+				claimed++
+			case errors.Is(err, ErrCampaignReviewPreviewAttemptExists):
+				conflicted++
+			default:
+				t.Fatalf("concurrent claim error = %v", err)
+			}
+		}
+		if claimed != 1 || conflicted != 1 {
+			t.Fatalf("concurrent claims = claimed:%d conflicted:%d, want 1/1", claimed, conflicted)
+		}
+
+		stored, err := repo.ByIdempotencyKey(ctx, 8, key)
+		if err != nil {
+			t.Fatalf("load claimed attempt: %v", err)
+		}
+		stored.Preparation = []byte(`{"body":"rendered"}`)
+		stored.PreparationState = models.CampaignReviewPreviewPreparationCompleted
+		if err := repo.CompletePreparation(ctx, stored); err != nil {
+			t.Fatalf("complete preparation: %v", err)
+		}
+		if err := repo.CompletePreparation(ctx, stored); !errors.Is(err, ErrCampaignReviewPreviewAttemptTransition) {
+			t.Fatalf("second preparation completion error = %v", err)
+		}
+		if err := repo.ClaimDelivery(ctx, stored.ID); !errors.Is(err, ErrCampaignReviewPreviewAttemptTransition) {
+			t.Fatalf("delivery before review approval error = %v", err)
+		}
+
+		if err := repo.ClaimReview(ctx, stored.ID); err != nil {
+			t.Fatalf("claim review: %v", err)
+		}
+		if err := repo.ClaimReview(ctx, stored.ID); !errors.Is(err, ErrCampaignReviewPreviewAttemptTransition) {
+			t.Fatalf("second review claim error = %v", err)
+		}
+		zero := 0
+		complete := true
+		stored.ReviewState = models.CampaignReviewPreviewReviewCompleted
+		stored.FinalResult = stringPtr(models.CampaignReviewFinalResultApproved)
+		stored.TotalPoints = &zero
+		stored.ScoreComplete = &complete
+		stored.Criteria = []byte(`[{"code":"R01","status":"clear"}]`)
+		if err := repo.CompleteReview(ctx, stored); err != nil {
+			t.Fatalf("complete review: %v", err)
+		}
+		if err := repo.CompleteReview(ctx, stored); !errors.Is(err, ErrCampaignReviewPreviewAttemptTransition) {
+			t.Fatalf("second review completion error = %v", err)
+		}
+
+		if err := repo.ClaimDelivery(ctx, stored.ID); err != nil {
+			t.Fatalf("claim delivery: %v", err)
+		}
+		if err := repo.ClaimDelivery(ctx, stored.ID); !errors.Is(err, ErrCampaignReviewPreviewAttemptTransition) {
+			t.Fatalf("second delivery claim error = %v", err)
+		}
+		if err := repo.RecordDelivery(ctx, stored.ID, models.CampaignReviewPreviewDeliveryNotStarted, ""); !errors.Is(err, ErrCampaignReviewPreviewAttemptTransition) {
+			t.Fatalf("invalid delivery record error = %v", err)
+		}
+		if err := repo.RecordDelivery(ctx, stored.ID, models.CampaignReviewPreviewDeliveryUncertain, "DELIVERY_UNCERTAIN"); err != nil {
+			t.Fatalf("record uncertain delivery: %v", err)
+		}
+		if err := repo.RecordDelivery(ctx, stored.ID, models.CampaignReviewPreviewDeliveryAccepted, ""); !errors.Is(err, ErrCampaignReviewPreviewAttemptTransition) {
+			t.Fatalf("second delivery record error = %v", err)
+		}
+
+		stored, err = repo.ByIdempotencyKey(ctx, 8, key)
+		if err != nil {
+			t.Fatalf("reload attempt: %v", err)
+		}
+		if stored.DeliveryState != models.CampaignReviewPreviewDeliveryUncertain ||
+			stored.TechnicalErrorCode == nil || *stored.TechnicalErrorCode != "DELIVERY_UNCERTAIN" {
+			t.Fatalf("guarded delivery outcome = %q/%v", stored.DeliveryState, stored.TechnicalErrorCode)
+		}
+		if stored.ScoreComplete == nil || !*stored.ScoreComplete || stored.FinalResult == nil ||
+			*stored.FinalResult != models.CampaignReviewFinalResultApproved {
+			t.Fatalf("approved review facts were not preserved: %+v", stored)
+		}
+	})
+
 	t.Run("notification claim deduplicates normalized recipients", func(t *testing.T) {
 		db := newCampaignReviewIntegrationDB(t, dsn)
 		repo := NewCampaignReviewNotificationRepository(db)
