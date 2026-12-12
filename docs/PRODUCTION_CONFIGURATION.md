@@ -165,11 +165,16 @@ variable, not the prompt files, with the credential.
 
 For the complete private bundle setup and updates, see
 [`PRODUCTION_DEPLOYMENT.md`](PRODUCTION_DEPLOYMENT.md#campaign-review-policy-bundle).
-The new automatic review and third-page preview enforcement are still under
-implementation; keep `CAMPAIGN_REVIEW_ENABLED`, `CAMPAIGN_REVIEW_TEST_ENABLED`
-and `CAMPAIGN_REVIEW_AI_ENABLED` false until the remaining milestones have
-been implemented and verified. `CAMPAIGN_REVIEW_TEST_ENABLED` refers only to
-the single-number `/test-send` preview, not campaigns with `phase=test`.
+The automated review and third-page preview enforcement are implemented but
+remain disabled pending deployment verification; keep
+`CAMPAIGN_REVIEW_ENABLED`, `CAMPAIGN_REVIEW_TEST_ENABLED` and
+`CAMPAIGN_REVIEW_AI_ENABLED` false until the remaining admin API milestones have
+been verified. `CAMPAIGN_REVIEW_TEST_ENABLED` refers only to the single-number
+`/test-send` preview, not campaigns with `phase=test`. The `/test-send` route
+has a 300-second proxy budget; keep `CAMPAIGN_REVIEW_TEST_TIMEOUT` below it and
+follow the
+[campaign test-send preview recovery runbook](CAMPAIGN_TEST_PREVIEW_RUNBOOK.md)
+for stuck or uncertain attempts.
 
 Campaign review AI ships disabled (`CAMPAIGN_REVIEW_AI_ENABLED=false`), so no
 prompt file is needed and every finalized campaign continues to manual admin

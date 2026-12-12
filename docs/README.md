@@ -46,6 +46,7 @@ Use these files when documentation and implementation differ:
 | [Production migration](../PRODUCTION_MIGRATION.md) | Canonical server move, restore, imports, and cutover |
 | [Production configuration](PRODUCTION_CONFIGURATION.md) | Current environment parsing, required values, worker ownership, and runtime caveats |
 | [Production security checklist](PRODUCTION_SECURITY_CHECKLIST.md) | Implementation-aware host, application, container, and operational review |
+| [Campaign test-send preview recovery](CAMPAIGN_TEST_PREVIEW_RUNBOOK.md) | Operator procedure for stuck, uncertain or claimed single-number preview attempts |
 | [Local development](DEVELOPMENT.md) | Supported mock-mode workstation setup, migrations, local admin bootstrap, and egress limitations |
 | [Staging deployment](STAGING.md) | Isolated mock-mode staging host, deployment, validation, and administration |
 | [PostgreSQL vacuum maintenance](POSTGRESQL_VACUUM_MAINTENANCE_RUNBOOK.md) | Online, cancel-safe table vacuum/analyze operations, monitoring, and autovacuum tuning |

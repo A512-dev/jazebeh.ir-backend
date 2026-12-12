@@ -91,8 +91,13 @@ read-only, which prevents container writes but still allows authorized host
 operators to edit their host copies. If the source is missing, Compose creates
 an empty directory that contains none of the private configuration files.
 Supply the approved model and API key via
-the existing private environment handling. If preview enforcement is enabled
-later, its timeout must exceed the AI timeout plus `SMS_TIMEOUT` and be less than the server write timeout. The existing proxy timeout may end the HTTP response sooner.
+the existing private environment handling. If preview enforcement is enabled,
+its timeout must exceed the AI timeout plus `SMS_TIMEOUT` and remain below both
+the 70-minute server write timeout and the 300-second route-specific
+`/test-send` proxy budget. Keep `CAMPAIGN_REVIEW_TEST_TIMEOUT` below 300s and
+raise the Nginx route and the variable together. See the
+[campaign test-send preview recovery runbook](CAMPAIGN_TEST_PREVIEW_RUNBOOK.md)
+for stuck or uncertain attempts.
 
 Apply the required migrations before enabling review. Once implementation is
 complete, validate the bundle, container access, provider settings and the
