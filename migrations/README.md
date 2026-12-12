@@ -8,9 +8,10 @@ Orochi. The current schema head is:
 0181_create_transaction_invoice_pdfs.sql
 0182_create_campaign_reviews.sql
 0183_extend_campaign_review_audit.sql
+0184_add_campaign_review_auto_approval_audit.sql
 ```
 
-There are 183 numbered up files and 180 numbered down files. Both aggregate
+There are 184 numbered up files and 181 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -30,15 +31,15 @@ number—is the migration identity:
 - `0104_create_sent_rubika_messages`
 - `0104_create_splus_status_results`
 
-New changes should use the next unused ordinal (`0184` after the current head),
+New changes should use the next unused ordinal (`0185` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 183 up files.
-[`run_all_down.sql`](run_all_down.sql) includes all 180 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 184 up files.
+[`run_all_down.sql`](run_all_down.sql) includes all 181 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.
@@ -397,3 +398,9 @@ delivery states, and a unique customer/idempotency-key constraint. Notification
 uniqueness is scoped to campaign, notification kind and normalized recipient.
 Rolling back drops these new tables and fields while preserving the original
 review rows and legacy probability scores.
+
+### `0184`: campaign review automatic approval audit
+
+Adds the `campaign_review_auto_approved` value to `audit_action_enum` before the
+approver writes it. The down migration is intentionally a no-op because
+PostgreSQL cannot safely remove enum values in place.

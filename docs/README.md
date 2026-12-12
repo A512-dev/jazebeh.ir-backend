@@ -158,28 +158,37 @@ The scheduler poll interval, maximum parallel runs, tag batch size, validation s
 
 ## Campaign Review
 
-Campaign review scoring is not configured yet, so every finalized campaign still
-needs manual admin approval:
+Campaign review ships in manual mode:
 
 - Leave `CAMPAIGN_REVIEW_AI_ENABLED=false` (the default). The AI stage then
-  reports `unconfigured` and makes no provider call.
-- If the stage is enabled, put the prompt text in the file named by
-  `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` and configure
-  `CAMPAIGN_REVIEW_OPENAI_MODEL` and the rest of `CAMPAIGN_REVIEW_OPENAI_*`
-  through `env.template`.
+  reports `unconfigured` and makes no provider call, so every finalized
+  campaign still waits for an administrator.
+- To enable automatic approval, configure a valid
+  `CAMPAIGN_REVIEW_POLICY_FILE`, set `CAMPAIGN_REVIEW_AI_ENABLED=true`, put the
+  prompt text in the file named by `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT`, and
+  configure `CAMPAIGN_REVIEW_OPENAI_MODEL` plus the rest of
+  `CAMPAIGN_REVIEW_OPENAI_*` through `env.template`.
 - Set the environment variable named by `CAMPAIGN_REVIEW_OPENAI_API_KEY_ENV`
   (defaults to `OPENAI_API_KEY`) with the credential itself.
 
-Enabling the AI stage still cannot approve a campaign: both review stages must
-pass before the platform approves automatically, and no automatic approver is
-wired yet.
+Automatic approval requires more than an AI pass: the final result must be
+`approved` with a complete score, both stages must explicitly pass, the campaign
+must still be waiting for approval, and the frozen input hash and campaign facts
+must be unchanged. The guarded path then uses the same campaign/budget
+transaction as an administrator, claims the approval once, records the
+`campaign_review_auto_approved` audit action, and marks the review approved only
+when that transaction commits. A missing or failed approval path returns the
+review to manual handling; it never retries the budget transaction
+automatically.
 
 The pipeline itself is live: a campaign finalized through the customer update
 endpoint gets exactly one review row, written after the budget transaction
 commits. With the shipped configuration that row stays in `manual_review` with
-an `unclassified` decision, so the administrator keeps deciding every campaign.
-A review failure is logged and never blocks finalization, because the campaign
-and its reserved budget are already persisted at that point.
+an `unclassified` decision. Approved campaigns send best-effort customer/admin
+SMS notifications guarded by the campaign-review notification ledger, so a
+repeated dispatch does not send the same message twice. A review failure is
+logged and never blocks finalization, because the campaign and its reserved
+budget are already persisted at that point.
 
 ## Production Deployment Stack
 

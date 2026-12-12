@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -216,6 +217,74 @@ func (i CampaignReviewInput) Hash() (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// MatchesCampaign reports whether the review snapshot still describes the
+// mutable campaign facts. The approval transaction runs this check while it
+// holds the campaign row lock, so an edit made between the final eligibility
+// check and the approval cannot be approved from stale inputs. Snapshot-only
+// facts such as pricing factors are not part of this comparison because they
+// cannot change after finalization; callers retain them from the frozen input.
+func (i CampaignReviewInput) MatchesCampaign(campaign *Campaign) bool {
+	if campaign == nil {
+		return false
+	}
+	if i.CampaignID != campaign.ID ||
+		i.CampaignUUID != campaign.UUID.String() ||
+		i.CustomerID != campaign.CustomerID ||
+		i.Platform != campaign.Spec.Platform ||
+		i.Phase != campaign.Phase ||
+		i.TargetingMethod != campaign.Spec.EffectiveAudienceTargetingMethod() ||
+		i.Title != campaignReviewInputText(campaign.Spec.Title) ||
+		i.Content != campaignReviewInputText(campaign.Spec.Content) {
+		return false
+	}
+	if !campaignReviewUintPointerEqual(i.BundleID, campaign.BundleID) ||
+		!campaignReviewStringPointerEqual(i.AdLink, campaign.Spec.AdLink) ||
+		!campaignReviewStringPointerEqual(i.Level1, campaign.Spec.Level1) ||
+		!slices.Equal(i.Level2s, campaign.Spec.Level2s) ||
+		!slices.Equal(i.Level3s, campaign.Spec.Level3s) ||
+		!slices.Equal(i.Tags, campaign.Spec.Tags) ||
+		!campaignReviewUint64PointerEqual(i.NumAudience, campaign.NumAudience) ||
+		!campaignReviewUint64PointerEqual(i.Budget, campaign.Spec.Budget) {
+		return false
+	}
+	switch {
+	case i.ScheduleAt == nil && campaign.Spec.ScheduleAt == nil:
+		return true
+	case i.ScheduleAt == nil || campaign.Spec.ScheduleAt == nil:
+		return false
+	default:
+		return i.ScheduleAt.Equal(*campaign.Spec.ScheduleAt)
+	}
+}
+
+func campaignReviewInputText(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
+func campaignReviewStringPointerEqual(left, right *string) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	return *left == *right
+}
+
+func campaignReviewUintPointerEqual(left, right *uint) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	return *left == *right
+}
+
+func campaignReviewUint64PointerEqual(left, right *uint64) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	return *left == *right
+}
+
 // CampaignReviewRuleContribution explains how a single rule affected the
 // algorithmic decision. RuleVersion stays optional until real rules exist.
 type CampaignReviewRuleContribution struct {
@@ -273,6 +342,61 @@ type CampaignReviewAIResult struct {
 	ModelName           string                    `json:"model_name,omitempty"`
 	ProviderResponseID  *string                   `json:"provider_response_id,omitempty"`
 	Error               *CampaignReviewStageError `json:"error,omitempty"`
+}
+
+// CampaignReviewApprovalProgress is the durable state of the separate
+// automatic-approval step. It is intentionally independent of Progress: a
+// review can be approved while the campaign approval transaction is still
+// running, and a failed approval must hand the campaign back to an
+// administrator without rewriting the review result.
+type CampaignReviewApprovalProgress string
+
+const (
+	CampaignReviewApprovalInProgress CampaignReviewApprovalProgress = "in_progress"
+	CampaignReviewApprovalApproved   CampaignReviewApprovalProgress = "approved"
+	CampaignReviewApprovalFailed     CampaignReviewApprovalProgress = "failed"
+)
+
+// String returns the string representation of the approval progress.
+func (p CampaignReviewApprovalProgress) String() string {
+	return string(p)
+}
+
+// Valid reports whether the value is a persisted approval state.
+func (p CampaignReviewApprovalProgress) Valid() bool {
+	switch p {
+	case CampaignReviewApprovalInProgress, CampaignReviewApprovalApproved, CampaignReviewApprovalFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Scan implements sql.Scanner so persisted approval states load into the typed
+// value.
+func (p *CampaignReviewApprovalProgress) Scan(value any) error {
+	if value == nil {
+		*p = ""
+		return nil
+	}
+	switch v := value.(type) {
+	case string:
+		*p = CampaignReviewApprovalProgress(v)
+	case []byte:
+		*p = CampaignReviewApprovalProgress(string(v))
+	default:
+		return fmt.Errorf("cannot scan %T into CampaignReviewApprovalProgress", value)
+	}
+	return nil
+}
+
+// Value implements driver.Valuer so an unknown state is rejected before it can
+// reach the database.
+func (p CampaignReviewApprovalProgress) Value() (driver.Value, error) {
+	if !p.Valid() {
+		return nil, fmt.Errorf("invalid CampaignReviewApprovalProgress: %s", p)
+	}
+	return string(p), nil
 }
 
 // CampaignReviewProgress is the lifecycle of the single persisted review row.
@@ -355,14 +479,14 @@ type CampaignReview struct {
 	// SHA-256 of that snapshot and is checked again before any automatic
 	// approval, so a campaign edited after the review started is never
 	// approved from stale inputs.
-	InputSnapshot    json.RawMessage `gorm:"column:input_snapshot;type:jsonb;not null;default:'{}'" json:"input_snapshot"`
-	InputHash        string          `gorm:"column:input_hash;type:char(64);not null"                     json:"input_hash"`
-	FinalResult      *string         `gorm:"column:final_result;type:varchar(32)" json:"final_result,omitempty"`
-	FinalExplanation *string         `gorm:"column:final_explanation;type:text" json:"final_explanation,omitempty"`
-	TotalPoints      *int            `gorm:"column:total_points" json:"total_points,omitempty"`
-	ScoreComplete    *bool           `gorm:"column:score_complete" json:"score_complete,omitempty"`
-	Criteria         json.RawMessage `gorm:"column:criteria;type:jsonb" json:"criteria,omitempty"`
-	ApprovalProgress *string         `gorm:"column:approval_progress;type:varchar(32)" json:"approval_progress,omitempty"`
+	InputSnapshot    json.RawMessage                 `gorm:"column:input_snapshot;type:jsonb;not null;default:'{}'" json:"input_snapshot"`
+	InputHash        string                          `gorm:"column:input_hash;type:char(64);not null"                     json:"input_hash"`
+	FinalResult      *string                         `gorm:"column:final_result;type:varchar(32)" json:"final_result,omitempty"`
+	FinalExplanation *string                         `gorm:"column:final_explanation;type:text" json:"final_explanation,omitempty"`
+	TotalPoints      *int                            `gorm:"column:total_points" json:"total_points,omitempty"`
+	ScoreComplete    *bool                           `gorm:"column:score_complete" json:"score_complete,omitempty"`
+	Criteria         json.RawMessage                 `gorm:"column:criteria;type:jsonb" json:"criteria,omitempty"`
+	ApprovalProgress *CampaignReviewApprovalProgress `gorm:"column:approval_progress;type:varchar(32)" json:"approval_progress,omitempty"`
 
 	AlgorithmicDecision          *ReviewDecision `gorm:"column:algorithmic_decision;type:varchar(32)"    json:"algorithmic_decision,omitempty"`
 	AlgorithmicScore             *float64        `gorm:"column:algorithmic_score;type:double precision"   json:"algorithmic_score,omitempty"`
@@ -589,11 +713,67 @@ func (r *CampaignReview) RequireManualReview(at time.Time) error {
 	return r.complete(CampaignReviewProgressManualReview, at)
 }
 
+// MarkApprovalInProgress records the durable claim that owns the single
+// automatic-approval attempt. The repository claims this state atomically; this
+// method only mirrors the claim in memory so a later failure can be recorded
+// without losing which attempt owned the approval.
+func (r *CampaignReview) MarkApprovalInProgress(at time.Time) error {
+	if r == nil {
+		return errors.New("campaign review is nil")
+	}
+	if r.Progress.Terminal() {
+		return fmt.Errorf("%w: progress %s", ErrCampaignReviewClosed, r.Progress)
+	}
+	if r.Progress != CampaignReviewProgressProcessing {
+		return fmt.Errorf("campaign review approval requires a processing review, got %s", r.Progress)
+	}
+	if r.ApprovalProgress != nil && *r.ApprovalProgress != CampaignReviewApprovalInProgress {
+		return fmt.Errorf("campaign review approval already recorded as %s", *r.ApprovalProgress)
+	}
+	progress := CampaignReviewApprovalInProgress
+	r.ApprovalProgress = &progress
+	r.UpdatedAt = at.UTC()
+	return nil
+}
+
+// MarkApprovalFailed records that the guarded approval path failed and returns
+// the review to manual review. The review result stays intact: an approval
+// failure is not a new review outcome.
+func (r *CampaignReview) MarkApprovalFailed(at time.Time) error {
+	if r == nil {
+		return errors.New("campaign review is nil")
+	}
+	if r.Progress.Terminal() {
+		return fmt.Errorf("%w: progress %s", ErrCampaignReviewClosed, r.Progress)
+	}
+	progress := CampaignReviewApprovalFailed
+	r.ApprovalProgress = &progress
+	return r.complete(CampaignReviewProgressManualReview, at)
+}
+
 // MarkApproved records an automatic approval. Callers must first run the shared
 // gate (ApprovalEligible) against freshly read inputs; the row itself only
 // records the outcome and never decides eligibility.
 func (r *CampaignReview) MarkApproved(at time.Time) error {
-	return r.complete(CampaignReviewProgressApproved, at)
+	if err := r.complete(CampaignReviewProgressApproved, at); err != nil {
+		return err
+	}
+	progress := CampaignReviewApprovalApproved
+	r.ApprovalProgress = &progress
+	return nil
+}
+
+// MarkSuperseded records that an administrator resolved the campaign outside
+// the automatic path while this review was still open. An already approved
+// review is never overwritten.
+func (r *CampaignReview) MarkSuperseded(at time.Time) error {
+	if r == nil {
+		return errors.New("campaign review is nil")
+	}
+	if r.Progress == CampaignReviewProgressSuperseded {
+		return nil
+	}
+	return r.complete(CampaignReviewProgressSuperseded, at)
 }
 
 func (r *CampaignReview) complete(progress CampaignReviewProgress, at time.Time) error {
