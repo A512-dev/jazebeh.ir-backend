@@ -1,0 +1,23 @@
+{
+  "version": "REPLACE_ME",
+  "profile": "template",
+  "regular_exempt_account_uuids": [],
+  "coefficient_1_5_exempt_account_uuids": [],
+  "authorized_shortener_hosts": [
+    "jo1n.ir",
+    "joinsahel.ir",
+    "jzbe.ir"
+  ],
+  "tracking": {
+    "placeholder": "{uid}",
+    "allowed_components": [
+      "path",
+      "query_value"
+    ]
+  },
+  "prohibited_phrases": {
+    "file": "prohibited-phrases.txt",
+    "version": "REPLACE_ME"
+  },
+  "brand_domains": {}
+}

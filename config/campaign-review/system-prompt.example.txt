@@ -1,0 +1,8 @@
+TEMPLATE_NOT_CONFIGURED
+
+This file is a placeholder. It is not a usable campaign-review prompt.
+
+Enabled production startup must reject the template profile, this placeholder
+prompt and unresolved version markers before any request is reviewed. Install
+the real versioned prompt as `system-prompt.txt` in the private, read-only
+configuration bundle instead of editing this tracked file.

@@ -13,7 +13,7 @@ Working branch: `feat/campaign-automatic-review`, created from `arshiaDev`
 because `dev` does not contain the skeleton commits (`1abef06b` … `683ab2bb`).
 `dev` and `arshiaDev` are untouched.
 
-Every enforcement flag stays disabled while milestones 0–7 land.
+Every enforcement flag stays disabled while implementation milestones land.
 
 ## Milestone 0 — Baseline
 
@@ -78,3 +78,73 @@ Next milestone:
 Milestone 1 — create the tracked `config/campaign-review/` templates and
 development fixtures (manifest, phrase files, prompts, README) without enabling
 anything.
+
+## Milestone 1 — Configuration templates and fixtures
+
+Milestone:
+Create the tracked `config/campaign-review/` templates and synthetic fixtures.
+No loading code and no enforcement.
+
+Completed changes:
+- Added `config/campaign-review/README.md` documenting the file roles, profile
+  matrix, every manifest field, the phrase-file format, the AI findings
+  contract, fixture usage and deployment expectations.
+- Added `policy.example.json` with the exact manifest shape from the handoff:
+  `version`/`prohibited_phrases.version` = `REPLACE_ME`, `profile: template`,
+  empty UUID lists, exact shortener hosts `jo1n.ir`, `joinsahel.ir`, `jzbe.ir`,
+  `tracking.placeholder = {uid}` with `path`/`query_value` components,
+  `prohibited-phrases.txt` reference, `brand_domains: {}`.
+- Added `policy.development.json` (`version: development-fixture-v1`,
+  `profile: development`) with four synthetic v4 UUIDs across the two exemption
+  lists, the same shortener/tracking settings, and a reference to
+  `prohibited-phrases.development.txt`.
+- Added synthetic phrase files. `prohibited-phrases.development.txt` yields six
+  entries after splitting on newlines/commas and removing one leading `!`
+  (including `synthetic-comma-left`, `synthetic-comma-right`,
+  `synthetic-leading-bang`); `prohibited-phrases.example.txt` is an explicitly
+  synthetic placeholder.
+- Added `system-prompt.example.txt` beginning with `TEMPLATE_NOT_CONFIGURED`.
+- Added `system-prompt.development.txt` implementing the same response contract:
+  contract version, untrusted-input handling, literal A01/A02/A03 behavior,
+  brand/domain relationship fields, exact evidence rules and a Persian
+  explanation, with no points or final decision.
+- Fixed the AI findings contract for later milestones in the README and both
+  prompts: `campaign-review-ai-findings-v1` with ordered A01/A02/A03 detections,
+  `brands.mentioned`, `brands.destination_brands`,
+  `brands.relationship_unknown`, and `explanation`. Code owns validation,
+  points (including S03/S04) and the final decision; Milestone 5 will implement
+  the parser and add the production prompt (`system-prompt.v1.txt`).
+- No real account UUIDs, real prohibited phrases, credentials or provider
+  settings are included, and no flag is enabled.
+
+Checks and results:
+- `python3` manifest validation (shape, key order, profile enum, UUID v4 format,
+  placeholder/components, referenced phrase file, template version markers and
+  empty template UUID lists): pass for both manifests.
+- Phrase parsing simulation (newline/comma split, trim, one leading `!`
+  removed): example → 5 entries, development → 6 entries, no empties or
+  duplicates.
+- `system-prompt.example.txt` starts with `TEMPLATE_NOT_CONFIGURED`: pass.
+- `system-prompt.development.txt` contains the contract version, A01/A02/A03,
+  `relationship_unknown`, untrusted-input instructions and the fixture marker:
+  pass.
+- Every file decodes as UTF-8: pass.
+- No Go packages changed, so build/test results are unchanged from Milestone 0.
+
+Remaining problems:
+- Nothing loads these files yet; all flags stay false and the template profile
+  currently has no runtime rejection.
+- The template manifest references `prohibited-phrases.txt`, which intentionally
+  does not exist in Git; operators supply it in the private bundle.
+- The production-capable prompt is still missing (Milestone 5).
+- UUID fixtures must be replaced with isolated development accounts before any
+  positive-path exemption test (documented in the README).
+
+Next milestone:
+Milestone 2 — parse and validate the manifest and phrase/prompt files, add
+`CAMPAIGN_REVIEW_ENABLED`, `CAMPAIGN_REVIEW_TEST_ENABLED`,
+`CAMPAIGN_REVIEW_POLICY_FILE` and `CAMPAIGN_REVIEW_TEST_TIMEOUT`, fix
+`CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` path handling, compute the policy hash, and
+wire the read-only `/etc/yamata/campaign-review` mount with
+`create_host_path: false`, keeping every flag disabled.
+
