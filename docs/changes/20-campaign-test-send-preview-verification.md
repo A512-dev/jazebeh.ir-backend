@@ -59,6 +59,6 @@ and record the Milestone 8 implementation ledger.
 - `CAMPAIGN_REVIEW_TEST_ENABLED` stays disabled by default; the legacy path is
   unchanged when it is off.
 - An `uncertain` delivery and a claim that was never advanced are terminal for
-  the idempotency key and require an operator or a future audited admin path.
-- `/test-send` still has no route-specific Nginx timeout; the preview request
-  budget can exceed the generic proxy timeout.
+  the idempotency key. The operator runbook added in
+  [21-campaign-test-send-edge-timeout-and-recovery.md](21-campaign-test-send-edge-timeout-and-recovery.md)
+  resolves them manually; there is no audited admin API.

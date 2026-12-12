@@ -50,7 +50,6 @@ unchanged when the flag is off.
 
 ## Follow-ups
 
-- Add a route-specific Nginx timeout for `/test-send`; the 120-second preview
-  budget can exceed the generic proxy timeout.
-- Document an operator path for `uncertain` deliveries and for attempts claimed
-  before any transition was recorded.
+- Resolved in
+  [21-campaign-test-send-edge-timeout-and-recovery.md](21-campaign-test-send-edge-timeout-and-recovery.md):
+  route-specific Nginx timeout and operator recovery runbook.

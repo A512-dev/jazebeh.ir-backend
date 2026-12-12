@@ -47,6 +47,26 @@ class StagingEdgeConfigTests(unittest.TestCase):
             self.assertIn("include /etc/nginx/staging-vendor-security.conf", line)
             self.assertNotIn("proxy_pass_header Content-Security-Policy", line)
 
+    def test_campaign_test_send_has_route_specific_timeout(self):
+        marker = "location ~ ^/api/v1/campaigns/[^/]+/test-send$"
+        general_campaign = "location ~ ^/api/v1/campaigns/[^/]+$"
+        templates = (
+            "docker/nginx/sites-available/yamata-beta.conf",
+            "docker/nginx/sites-available/staging.conf.template",
+        )
+        for relative in templates:
+            template = (ROOT / relative).read_text()
+            self.assertIn(marker, template)
+            block = template.split(marker, 1)[1].split("location ", 1)[0]
+            self.assertIn("proxy_send_timeout 300s;", block)
+            self.assertIn("proxy_read_timeout 300s;", block)
+            self.assertLess(
+                template.index(marker),
+                template.index(general_campaign),
+                f"{relative} must evaluate the test-send route before the "
+                "shorter general campaign timeout",
+            )
+
     def test_pgadmin_proxy_uses_vendor_csp_and_common_headers(self):
         template = (
             ROOT / "docker/nginx/sites-available/staging-pgadmin.conf.template"

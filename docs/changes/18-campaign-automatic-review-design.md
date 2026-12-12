@@ -180,11 +180,11 @@ Completed changes:
 - No policy/prompt digest was restored. The existing campaign input hash is
   retained for later approval checks.
 
-Proxy behavior: `/test-send` has no route-specific Nginx timeout. In beta and
-staging it falls through to the generic `/api/` route, which inherits Nginx's
-60-second proxy read/send defaults; this is shorter than the default 120-second
-preview budget and can end the response early. The test-send exception remains
-absent.
+Proxy behavior at Milestone 2: `/test-send` had no route-specific Nginx
+timeout, so it fell through to the generic `/api/` route and its shorter proxy
+budget. This was resolved by the Milestone 8 follow-up, which added a
+300-second route-specific `/test-send` location to the beta and staging
+templates; see the Milestone 8 section below.
 
 Checks and results:
 - `gofmt` on changed Go files: pass.
@@ -564,6 +564,12 @@ Completed changes:
   (`runClaimedCampaignTestPreview`) and extracted provider-failure recording
   (`failCampaignTestPreviewDelivery`) so the transition and classification
   behavior is directly testable without bypassing the public request gate.
+- Added a 300-second route-specific `/test-send` proxy budget to the beta and
+  staging Nginx templates, ahead of the shorter general campaign route, and
+  covered the directive and ordering in the edge-config test.
+- Added `docs/CAMPAIGN_TEST_PREVIEW_RUNBOOK.md` with read-only diagnosis, a
+  state decision table, guarded SQL for claimed deliveries and stale
+  pre-provider attempts, and a rule that `not_started` is never restored.
 
 Checks and results:
 - `go build ./...`, `go vet` on the changed packages, and `gofmt` on the edited
@@ -593,15 +599,21 @@ Checks and results:
   one winner and one `ErrCampaignReviewPreviewAttemptExists`, then exercises
   the guarded preparation, review, delivery-claim and delivery-record
   transitions including rejection of a second delivery claim.
+- `python3 -m unittest scripts/test_staging_edge_config.py -v`: pass, including
+  the new check that both Nginx templates set 300-second send/read timeouts for
+  `/test-send` before the general campaign regex.
+- The recovery runbook's SQL was reviewed against migration `0183` and the
+  allowed state constraints. It was not executed against production data.
 
 Remaining problems:
-- An uncertain delivery is terminal by design; resolving it requires an
-  operator or a future audited admin path. There is no automatic lease recovery
+- An uncertain delivery is terminal by design; the recovery runbook lets an
+  operator resolve `claimed`, `failed` or `uncertain` with a ticket and provider
+  evidence, but there is no audited admin API and no automatic lease recovery
   for a process crash after a claim.
 - A review failure is terminal for that idempotency key, so a transient
   provider outage requires a new key and waits for the existing customer-wide
   cooldown. The cooldown remains global per customer rather than per campaign.
-- Nginx still has no route-specific `/test-send` timeout; the 120-second request
-  budget can exceed the generic proxy timeout documented in Milestone 2.
+- Recovery remains manual. The runbook never resets delivery to `not_started`,
+  and a stale pre-provider attempt must be abandoned rather than re-driven.
 - Admin review APIs, summary diagnostics and final deployment verification
   remain for milestones 9–10.
