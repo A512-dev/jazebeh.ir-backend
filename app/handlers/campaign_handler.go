@@ -1858,6 +1858,7 @@ func (h *CampaignHandler) SendCampaignTestMessage(c fiber.Ctx) error {
 				"CAMPAIGN_TEST_SEND_RECIPIENT_INVALID":
 				status = fiber.StatusBadRequest
 			case "CAMPAIGN_TEST_SEND_IDEMPOTENCY_CONFLICT",
+				"CAMPAIGN_TEST_SEND_INPUTS_CHANGED",
 				"CAMPAIGN_TEST_SEND_REVIEW_IN_PROGRESS",
 				"CAMPAIGN_TEST_SEND_DELIVERY_UNCERTAIN":
 				status = fiber.StatusConflict

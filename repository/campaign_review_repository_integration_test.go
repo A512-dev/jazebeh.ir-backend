@@ -719,6 +719,40 @@ func TestCampaignReviewRepositoryIntegration(t *testing.T) {
 			t.Fatalf("review writes touched campaigns.updated_at: %v -> %v", beforeUpdatedAt, afterUpdatedAt)
 		}
 	})
+
+	t.Run("changed campaign invalidates completed preview review", func(t *testing.T) {
+		db := newCampaignReviewIntegrationDB(t, dsn)
+		repo := NewCampaignReviewPreviewAttemptRepository(db)
+		ctx := context.Background()
+		complete := true
+		attempt := &models.CampaignReviewPreviewAttempt{
+			CampaignID: 7, CustomerID: 8, IdempotencyKey: "campaign-changed-after-review",
+			InputFingerprint: strings.Repeat("e", 64), Recipient: "+989121234567",
+			PreparationState: models.CampaignReviewPreviewPreparationCompleted,
+			ReviewState:      models.CampaignReviewPreviewReviewCompleted,
+			FinalResult:      stringPtr(models.CampaignReviewFinalResultApproved),
+			ScoreComplete:    &complete,
+			DeliveryState:    models.CampaignReviewPreviewDeliveryNotStarted,
+		}
+		if err := repo.Claim(ctx, attempt); err != nil {
+			t.Fatalf("claim preview attempt: %v", err)
+		}
+		if err := repo.InvalidateReview(ctx, attempt.ID, "CAMPAIGN_INPUTS_CHANGED"); err != nil {
+			t.Fatalf("invalidate stale preview review: %v", err)
+		}
+		if err := repo.ClaimDelivery(ctx, attempt.ID); !errors.Is(err, ErrCampaignReviewPreviewAttemptTransition) {
+			t.Fatalf("delivery claim after invalidation = %v, want guarded transition error", err)
+		}
+		stored, err := repo.ByIdempotencyKey(ctx, 8, attempt.IdempotencyKey)
+		if err != nil {
+			t.Fatalf("reload invalidated attempt: %v", err)
+		}
+		if stored.ReviewState != models.CampaignReviewPreviewReviewFailed ||
+			stored.TechnicalErrorCode == nil || *stored.TechnicalErrorCode != "CAMPAIGN_INPUTS_CHANGED" ||
+			stored.FinalResult == nil || *stored.FinalResult != models.CampaignReviewFinalResultApproved {
+			t.Fatalf("invalidated attempt did not preserve the review result: %+v", stored)
+		}
+	})
 }
 
 func newCampaignReviewIntegrationDB(t *testing.T, dsn string) *gorm.DB {
