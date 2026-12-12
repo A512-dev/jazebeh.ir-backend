@@ -436,13 +436,16 @@ func TestCampaignTestPreviewApprovedReviewSendsExactlyOnce(t *testing.T) {
 	lineNumber := "10001"
 	campaign.Spec.LineNumber = &lineNumber
 	attempt := previewTestPendingCampaignTestAttempt(campaign, "approved-send")
+	attempt.InputFingerprint, _ = campaignTestPreviewFingerprint(&campaign, attempt.Recipient)
 	repo := &fakeCampaignTestPreviewRepo{attempt: attempt}
 	flow := &previewTestReviewFlow{outcome: models.CampaignReviewFinalOutcome{
 		Result:      models.CampaignReviewFinalResultApproved,
 		Explanation: "approved",
 		Complete:    true,
 	}}
+	campaignRepo := &previewTestCampaignRepo{campaign: &campaign}
 	subject := &CampaignFlowImpl{
+		campaignRepo:       campaignRepo,
 		previewAttemptRepo: repo,
 		reviewFlow:         flow,
 		lineNumberRepo: &previewTestLineNumberRepo{line: &models.LineNumber{
@@ -562,6 +565,47 @@ type fakeCampaignTestPreviewRepo struct {
 	deliveryCodes       []string
 }
 
+func TestCampaignTestPreviewDoesNotDeliverWhenCampaignChangesDuringReview(t *testing.T) {
+	campaign := previewTestCampaign()
+	attempt := previewTestPendingCampaignTestAttempt(campaign, "changed-during-review")
+	attempt.InputFingerprint, _ = campaignTestPreviewFingerprint(&campaign, attempt.Recipient)
+	repo := &fakeCampaignTestPreviewRepo{attempt: attempt}
+	current := campaign
+	campaignRepo := &previewTestCampaignRepo{campaign: &current}
+	changedContent := "Edited while review was running"
+	flow := &previewTestReviewFlow{
+		outcome: models.CampaignReviewFinalOutcome{
+			Result:   models.CampaignReviewFinalResultApproved,
+			Complete: true,
+		},
+		afterReview: func() { current.Spec.Content = &changedContent },
+	}
+	subject := &CampaignFlowImpl{
+		campaignRepo:       campaignRepo,
+		previewAttemptRepo: repo,
+		reviewFlow:         flow,
+		mockExternal:       true,
+	}
+
+	response, err := subject.runClaimedCampaignTestPreview(
+		context.Background(), attempt, campaign.CustomerID, attempt.IdempotencyKey, &campaign,
+		models.CampaignPlatformSMS, "+989121234567", attempt.InputFingerprint, nil,
+	)
+	if response != nil {
+		t.Fatalf("changed-input preview response = %+v", response)
+	}
+	if got := previewTestError(t, err); got.Code != campaignTestPreviewInputsChangedCode {
+		t.Fatalf("changed-input preview error = %+v", got)
+	}
+	if repo.claimDelivery != 0 || len(repo.recordedDelivery) != 0 {
+		t.Fatalf("changed-input preview reached delivery: claims=%d records=%v", repo.claimDelivery, repo.recordedDelivery)
+	}
+	if repo.attempt.ReviewState != models.CampaignReviewPreviewReviewFailed ||
+		repo.attempt.TechnicalErrorCode == nil || *repo.attempt.TechnicalErrorCode != "CAMPAIGN_INPUTS_CHANGED" {
+		t.Fatalf("stale review was not invalidated: %+v", repo.attempt)
+	}
+}
+
 func (f *fakeCampaignTestPreviewRepo) Claim(_ context.Context, attempt *models.CampaignReviewPreviewAttempt) error {
 	f.claim++
 	if attempt.ID == 0 {
@@ -632,6 +676,15 @@ func (f *fakeCampaignTestPreviewRepo) FailReview(_ context.Context, _ uint64, co
 	return nil
 }
 
+func (f *fakeCampaignTestPreviewRepo) InvalidateReview(_ context.Context, _ uint64, code string) error {
+	f.reviewCode = code
+	if f.attempt != nil {
+		f.attempt.ReviewState = models.CampaignReviewPreviewReviewFailed
+		f.attempt.TechnicalErrorCode = &code
+	}
+	return nil
+}
+
 func (f *fakeCampaignTestPreviewRepo) ClaimDelivery(context.Context, uint64) error {
 	f.claimDelivery++
 	if f.attempt != nil {
@@ -679,9 +732,10 @@ func (r *previewTestShortLinkRepo) ByAllocationKey(context.Context, string) ([]*
 // previewTestReviewFlow implements both review interfaces so the preview state
 // machine can be driven without the deterministic or AI pipeline.
 type previewTestReviewFlow struct {
-	outcome models.CampaignReviewFinalOutcome
-	err     error
-	calls   int
+	outcome     models.CampaignReviewFinalOutcome
+	err         error
+	calls       int
+	afterReview func()
 }
 
 func (f *previewTestReviewFlow) ReviewFinalizedCampaign(
@@ -700,7 +754,27 @@ func (f *previewTestReviewFlow) ReviewPreview(
 	*float64,
 ) (models.CampaignReviewFinalOutcome, error) {
 	f.calls++
+	if f.afterReview != nil {
+		f.afterReview()
+	}
 	return f.outcome, f.err
+}
+
+type previewTestCampaignRepo struct {
+	repository.CampaignRepository
+	campaign *models.Campaign
+	err      error
+}
+
+func (r *previewTestCampaignRepo) ByID(context.Context, uint) (*models.Campaign, error) {
+	if r.err != nil {
+		return nil, r.err
+	}
+	if r.campaign == nil {
+		return nil, ErrCampaignNotFound
+	}
+	campaign := *r.campaign
+	return &campaign, nil
 }
 
 func TestDeliverCampaignTestPreviewAttemptRecordsFailureOnceAndNeverResends(t *testing.T) {
@@ -712,7 +786,10 @@ func TestDeliverCampaignTestPreviewAttemptRecordsFailureOnceAndNeverResends(t *t
 	attempt := previewTestAttempt(t, campaign, fingerprint)
 	attempt.DeliveryState = models.CampaignReviewPreviewDeliveryNotStarted
 	repo := &fakeCampaignTestPreviewRepo{attempt: attempt}
-	subject := &CampaignFlowImpl{previewAttemptRepo: repo}
+	subject := &CampaignFlowImpl{
+		campaignRepo:       &previewTestCampaignRepo{campaign: &campaign},
+		previewAttemptRepo: repo,
+	}
 
 	// An unsupported provider fails before any provider call. The attempt is
 	// terminal and must be recorded as failed rather than uncertain.
