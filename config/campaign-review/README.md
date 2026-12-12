@@ -7,12 +7,14 @@ Nothing in this directory is runtime configuration. The application will read a
 private, operator-managed bundle; these files show its shape and let development
 exercise it with synthetic data.
 
-Every enforcement flag stays `false` by default:
+Development and staging default to enabled with mock AI; explicit false values
+opt out. Production defaults all enforcement flags to `false`:
 
 ```dotenv
 CAMPAIGN_REVIEW_ENABLED=false
 CAMPAIGN_REVIEW_TEST_ENABLED=false
 CAMPAIGN_REVIEW_AI_ENABLED=false
+CAMPAIGN_REVIEW_AI_TRANSPORT=live
 ```
 
 The `template` profile can never enable review. Startup loads and validates the
@@ -39,6 +41,7 @@ CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT=/etc/yamata/campaign-review/system-prompt.txt
 | `CAMPAIGN_REVIEW_POLICY_FILE` | Manifest path. Required whenever either enforcement gate is enabled. |
 | `CAMPAIGN_REVIEW_TEST_TIMEOUT` | Total preview timeout. Must exceed the AI plus SMS timeouts, because the endpoint passes it through to both stages. |
 | `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` | Path to the prompt text. Required when AI is enabled against live services or either enforcement gate is on; an optional startup falls back to that literal filename and treats a missing file as unconfigured. |
+| `CAMPAIGN_REVIEW_AI_TRANSPORT` | `mock` or `live`; defaults to mock in development/staging and live in production. Staging live mode affects campaign review only and requires a separately restricted egress proxy. |
 | `CAMPAIGN_REVIEW_CONFIG_DIR` | Host-only Compose variable for the bundle source; defaults to `/etc/yamata/campaign-review`. Compose creates the host directory if it is missing, then mounts it read-only at that same container path. An empty bundle produces configuration diagnostics when review is enabled. |
 
 Enabling either gate also requires `CAMPAIGN_REVIEW_AI_ENABLED=true` with a
