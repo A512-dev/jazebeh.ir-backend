@@ -3,6 +3,9 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0184_add_campaign_review_auto_approval_audit_down.sql...'
+\i migrations/0184_add_campaign_review_auto_approval_audit_down.sql
+
 \echo 'Running 0183_extend_campaign_review_audit_down.sql...'
 \i migrations/0183_extend_campaign_review_audit_down.sql
 

@@ -47,6 +47,7 @@ type AdminCampaignFlowImpl struct {
 	segmentPriceRepo     repository.SegmentPriceFactorRepository
 	pagePriceRepo        repository.PagePriceRepository
 	selectedTagRepo      repository.CampaignSelectedTagRepository
+	reviewRepo           repository.CampaignReviewRepository
 	notifier             services.NotificationService
 	adminConfig          config.AdminConfig
 	messageConfig        config.MessageConfig
@@ -119,6 +120,16 @@ func NewAdminCampaignFlow(
 		cacheConfig:          cacheConfig,
 		rc:                   rc,
 		db:                   db,
+	}
+}
+
+// SetCampaignReviewRepository connects review reconciliation to the shared
+// approval transaction without widening the constructor used by unrelated
+// admin flows. When absent, approval still works but leaves review rows
+// untouched.
+func (s *AdminCampaignFlowImpl) SetCampaignReviewRepository(reviewRepo repository.CampaignReviewRepository) {
+	if s != nil {
+		s.reviewRepo = reviewRepo
 	}
 }
 
@@ -509,15 +520,57 @@ func (s *AdminCampaignFlowImpl) ApproveCampaign(
 		return nil, NewBusinessError("ADMIN_APPROVE_CAMPAIGN_FAILED", "campaign_id is required", nil)
 	}
 
+	campaign, customer, err := s.approveCampaign(ctx, campaignApprovalInput{
+		campaignID: req.CampaignID,
+		comment:    req.Comment,
+		source:     "admin_campaign_approve",
+		operation:  "approve_campaign_budget_consume",
+	})
+	if err != nil {
+		logAdminAction(ctx, s.auditRepo, models.AuditActionAdminCampaignApproved, "Admin approved campaign", false, nil, map[string]any{
+			"campaign_id": req.CampaignID,
+		}, err)
+		return nil, NewBusinessError("ADMIN_APPROVE_CAMPAIGN_FAILED", "Failed to approve campaign", err)
+	}
+
+	logAdminAction(ctx, s.auditRepo, models.AuditActionAdminCampaignApproved, "Admin approved campaign", true, &customer.ID, map[string]any{
+		"campaign_id": campaign.ID,
+		"comment":     req.Comment,
+	}, nil)
+	return &dto.AdminApproveCampaignResponse{Message: "Campaign approved successfully"}, nil
+}
+
+// campaignApprovalInput describes one approval attempt. The same transaction
+// serves administrator and review-driven approval so both paths share the
+// schedule, bundle, targeting, platform-settings and wallet safeguards.
+type campaignApprovalInput struct {
+	campaignID uint
+	comment    *string
+	source     string
+	operation  string
+	review     *models.CampaignReview
+	at         time.Time
+}
+
+// approveCampaign performs the approval transaction and returns the updated
+// campaign plus its owning customer for post-commit notifications.
+func (s *AdminCampaignFlowImpl) approveCampaign(
+	ctx context.Context,
+	input campaignApprovalInput,
+) (*models.Campaign, *models.Customer, error) {
 	var campaign *models.Campaign
-	var customer models.Customer
+	var customer *models.Customer
+	approvedAt := input.at.UTC()
+	if approvedAt.IsZero() {
+		approvedAt = utils.UTCNow()
+	}
 
 	err := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
-		if err := repository.LockCampaignForUpdate(txCtx, req.CampaignID); err != nil {
+		if err := repository.LockCampaignForUpdate(txCtx, input.campaignID); err != nil {
 			return err
 		}
 		var err error
-		campaign, err = s.campaignRepo.ByID(txCtx, req.CampaignID)
+		campaign, err = s.campaignRepo.ByID(txCtx, input.campaignID)
 		if err != nil {
 			return err
 		}
@@ -563,10 +616,11 @@ func (s *AdminCampaignFlowImpl) ApproveCampaign(
 			return err
 		}
 
-		customer, err = getCustomer(txCtx, s.customerRepo, campaign.CustomerID)
+		loadedCustomer, err := getCustomer(txCtx, s.customerRepo, campaign.CustomerID)
 		if err != nil {
 			return err
 		}
+		customer = &loadedCustomer
 
 		// Find the frozen reservation transaction created during finalize
 		freezeTxs, err := s.transactionRepo.ByFilter(txCtx, models.TransactionFilter{
@@ -607,12 +661,16 @@ func (s *AdminCampaignFlowImpl) ApproveCampaign(
 		}
 
 		meta := map[string]any{
-			"source":      "admin_campaign_approve",
-			"operation":   "approve_campaign_budget_consume",
+			"source":      input.source,
+			"operation":   input.operation,
 			"campaign_id": campaign.ID,
 		}
-		if req.Comment != nil {
-			meta["comment"] = *req.Comment
+		if input.comment != nil {
+			meta["comment"] = *input.comment
+		}
+		if input.review != nil {
+			meta["review_id"] = input.review.ID
+			meta["automatic"] = true
 		}
 		metaBytes, _ := json.Marshal(meta)
 
@@ -666,40 +724,23 @@ func (s *AdminCampaignFlowImpl) ApproveCampaign(
 			return err
 		}
 
+		if input.review != nil {
+			if err := s.resolveReviewForApproval(txCtx, campaign, input.review, approvedAt, amount); err != nil {
+				return err
+			}
+		} else if err := s.supersedeOpenReview(txCtx, campaign, approvedAt); err != nil {
+			return err
+		}
+
 		campaign.Status = models.CampaignStatusApproved
-		campaign.Comment = req.Comment
-		campaign.UpdatedAt = utils.ToPtr(utils.UTCNow())
+		campaign.Comment = input.comment
+		campaign.UpdatedAt = utils.ToPtr(approvedAt)
 		if err := s.campaignRepo.Update(txCtx, *campaign); err != nil {
 			return err
 		}
 		return nil
 	})
-	if err != nil {
-		logAdminAction(ctx, s.auditRepo, models.AuditActionAdminCampaignApproved, "Admin approved campaign", false, nil, map[string]any{
-			"campaign_id": req.CampaignID,
-		}, err)
-		return nil, NewBusinessError("ADMIN_APPROVE_CAMPAIGN_FAILED", "Failed to approve campaign", err)
-	}
-
-	// Notify customer (best-effort, outside transaction)
-	// if s.notifier != nil {
-	// 	title := campaign.UUID.String()
-	// 	if campaign.Spec.Title != nil && *campaign.Spec.Title != "" {
-	// 		title = *campaign.Spec.Title
-	// 	}
-	// 	customerMobile := normalizeIranMobile(customer.RepresentativeMobile)
-	// 	msgCustomer := fmt.Sprintf("Your campaign '%s' has been approved.", title)
-	// 	id64 := int64(customer.ID)
-	// 	smsCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	// 	defer cancel()
-	// 	_ = s.notifier.SendSMS(smsCtx, customerMobile, msgCustomer, &id64)
-	// }
-
-	logAdminAction(ctx, s.auditRepo, models.AuditActionAdminCampaignApproved, "Admin approved campaign", true, &customer.ID, map[string]any{
-		"campaign_id": campaign.ID,
-		"comment":     req.Comment,
-	}, nil)
-	return &dto.AdminApproveCampaignResponse{Message: "Campaign approved successfully"}, nil
+	return campaign, customer, err
 }
 
 func (s *AdminCampaignFlowImpl) validateApprovalPlatformSettings(ctx context.Context, campaign *models.Campaign) error {
@@ -977,6 +1018,9 @@ func (s *AdminCampaignFlowImpl) RejectCampaign(
 			return err
 		}
 
+		if err := s.supersedeOpenReview(txCtx, campaign, utils.UTCNow()); err != nil {
+			return err
+		}
 		campaign.Status = models.CampaignStatusRejected
 		campaign.Comment = &req.Comment
 		campaign.UpdatedAt = utils.ToPtr(utils.UTCNow())

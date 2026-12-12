@@ -22,6 +22,13 @@ const (
 	campaignReviewAlgorithmicFailureCode = "ALGORITHMIC_ERROR"
 	// campaignReviewAIFailureCode records an AI stage that could not decide.
 	campaignReviewAIFailureCode = "AI_ERROR"
+	// campaignReviewRenderedBodyDiagnosticCode marks the preparation error for
+	// a destination that contains a recipient-specific value.
+	campaignReviewRenderedBodyDiagnosticCode = "RENDERED_BODY_UNAVAILABLE"
+	// campaignReviewAccountDiagnosticCode marks a review whose owning account
+	// could not be loaded. It is not campaign-derived, so approval preserves it
+	// from the frozen snapshot when it rebuilds the campaign facts.
+	campaignReviewAccountDiagnosticCode = "ACCOUNT_UNAVAILABLE"
 )
 
 // CampaignReviewApprover moves an eligible campaign from waiting-for-approval to
@@ -106,8 +113,9 @@ func NewCampaignReviewFlow(
 }
 
 // SetApprover wires the automatic approval path. It is deliberately separate
-// from the constructor: without it an eligible review still ends in manual
-// review, which is the shipped default until the guarded approval path lands.
+// from the constructor so tests and incomplete deployments can keep the
+// conservative behavior: without an approver an eligible review still ends in
+// manual review.
 func (s *CampaignReviewFlowImpl) SetApprover(approver CampaignReviewApprover) {
 	if s != nil {
 		s.approver = approver
@@ -193,6 +201,15 @@ func (s *CampaignReviewFlowImpl) recordFinalResult(
 		}
 	}
 	if err := s.reviewRepo.Update(ctx, review); err != nil {
+		if errors.Is(err, models.ErrCampaignReviewClosed) {
+			// An administrator resolved the campaign while this pipeline was
+			// still writing stages. Adopt that terminal row instead of
+			// overwriting it with a stale manual-review outcome.
+			if loadErr := s.adoptStoredReview(ctx, review); loadErr != nil {
+				return false, loadErr
+			}
+			return false, nil
+		}
 		return false, err
 	}
 	return outcome.Result == models.CampaignReviewFinalResultApproved, nil
@@ -271,7 +288,7 @@ func (s *CampaignReviewFlowImpl) approveIfEligible(
 		return ErrCampaignNotFound
 	}
 	if current.Status != models.CampaignStatusWaitingForApproval {
-		return s.requireManualReview(ctx, review)
+		return s.supersedeReview(ctx, review)
 	}
 	fresh, err := s.reviewInput(ctx, current, totalCost)
 	if err != nil {
@@ -285,51 +302,123 @@ func (s *CampaignReviewFlowImpl) approveIfEligible(
 		return s.requireManualReview(ctx, review)
 	}
 	if s.approver == nil {
-		// The skeleton ships no approval path: an eligible review still waits
-		// for an administrator instead of silently approving the campaign.
+		// Without an approver an eligible review still waits for an
+		// administrator instead of silently approving the campaign.
 		return s.requireManualReview(ctx, review)
 	}
+
+	now := utils.UTCNow()
+	claimed, err := s.reviewRepo.ClaimApproval(ctx, review.CampaignID, now)
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		stored, loadErr := s.reviewRepo.ByCampaignID(ctx, review.CampaignID)
+		if loadErr != nil {
+			return loadErr
+		}
+		if stored != nil {
+			*review = *stored
+			if stored.ApprovalProgress != nil && *stored.ApprovalProgress == models.CampaignReviewApprovalInProgress {
+				return ErrCampaignReviewApprovalInProgress
+			}
+			return nil
+		}
+		return s.requireManualReview(ctx, review)
+	}
+	if err := review.MarkApprovalInProgress(now); err != nil {
+		return err
+	}
 	if err := s.approver.ApproveReviewedCampaign(ctx, current, review); err != nil {
-		if reviewErr := s.requireManualReview(ctx, review); reviewErr != nil {
-			return errors.Join(err, reviewErr)
+		if _, failErr := s.reviewRepo.FailApproval(ctx, review.CampaignID, utils.UTCNow()); failErr != nil {
+			return errors.Join(err, failErr)
+		}
+		// Reload the authoritative row in both cases: a competing
+		// administrator leaves a terminal review, while a successful failure
+		// transition may differ from any in-memory mutation made by the
+		// approver before its transaction rolled back.
+		stored, loadErr := s.reviewRepo.ByCampaignID(ctx, review.CampaignID)
+		if loadErr != nil {
+			return errors.Join(err, loadErr)
+		}
+		if stored != nil {
+			*review = *stored
 		}
 		return err
+	}
+	if review.Progress.Terminal() {
+		// The production approver persists the terminal review inside its
+		// campaign transaction, so a second write is unnecessary.
+		return nil
 	}
 	if err := review.MarkApproved(utils.UTCNow()); err != nil {
 		return err
 	}
-	return s.reviewRepo.Update(ctx, review)
+	if err := s.reviewRepo.Update(ctx, review); err != nil {
+		if errors.Is(err, models.ErrCampaignReviewClosed) {
+			return s.adoptStoredReview(ctx, review)
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *CampaignReviewFlowImpl) requireManualReview(ctx context.Context, review *models.CampaignReview) error {
 	if err := review.RequireManualReview(utils.UTCNow()); err != nil {
 		return err
 	}
-	return s.reviewRepo.Update(ctx, review)
+	if err := s.reviewRepo.Update(ctx, review); err != nil {
+		if errors.Is(err, models.ErrCampaignReviewClosed) {
+			return s.adoptStoredReview(ctx, review)
+		}
+		return err
+	}
+	return nil
 }
 
-// reviewInput freezes the campaign facts a stage may inspect. The account type
-// comes from the customer because pricing depends on it, and totalCost is
-// supplied by the caller because campaigns persist neither.
-func (s *CampaignReviewFlowImpl) reviewInput(
-	ctx context.Context,
-	campaign *models.Campaign,
-	totalCost uint64,
-) (models.CampaignReviewInput, error) {
-	customer, customerErr := getCustomer(ctx, s.customerRepo, campaign.CustomerID)
-	var preparationDiagnostics []models.CampaignReviewStageError
-	if customerErr != nil {
-		preparationDiagnostics = append(preparationDiagnostics, models.CampaignReviewStageError{Code: "ACCOUNT_UNAVAILABLE", Message: "Owning account could not be loaded"})
+// adoptStoredReview replaces the in-memory review with the authoritative row
+// after a guarded update lost to an administrator's terminal decision. The
+// pipeline then reports that decision instead of resurrecting its stale state.
+func (s *CampaignReviewFlowImpl) adoptStoredReview(ctx context.Context, review *models.CampaignReview) error {
+	stored, err := s.reviewRepo.ByCampaignID(ctx, review.CampaignID)
+	if err != nil {
+		return err
 	}
-	var lineFactor, segmentFactor *float64
-	if s.priceFacts != nil {
-		lineFactor, segmentFactor = s.priceFacts(ctx, campaign.ID)
+	if stored != nil {
+		*review = *stored
+	}
+	return nil
+}
+
+// supersedeReview closes a review whose campaign was resolved outside the
+// automatic path while the stages were running. It never upgrades or rewrites
+// an administrator's outcome into a manual-review request.
+func (s *CampaignReviewFlowImpl) supersedeReview(ctx context.Context, review *models.CampaignReview) error {
+	if err := review.MarkSuperseded(utils.UTCNow()); err != nil {
+		if errors.Is(err, models.ErrCampaignReviewClosed) {
+			return nil
+		}
+		return err
+	}
+	if err := s.reviewRepo.Update(ctx, review); err != nil {
+		if errors.Is(err, models.ErrCampaignReviewClosed) {
+			return s.adoptStoredReview(ctx, review)
+		}
+		return err
+	}
+	return nil
+}
+
+// campaignReviewCampaignFacts rebuilds the campaign-derived portion of a review
+// input with the same preparation logic used when the review starts. Approval
+// calls it while holding the campaign row lock, so the resulting hash describes
+// the facts the reviewer would see now rather than a subset of mutable columns.
+func campaignReviewCampaignFacts(campaign *models.Campaign) models.CampaignReviewInput {
+	var input models.CampaignReviewInput
+	if campaign == nil {
+		return input
 	}
 	body, parts := prepareCampaignReviewMessage(campaign.Spec.Platform, campaign.Spec.Content, campaign.Spec.AdLink, campaign.Spec.ShortLinkDomain)
-	accountUUID := ""
-	if customer.UUID != uuid.Nil {
-		accountUUID = customer.UUID.String()
-	}
 	var shortenerHost *string
 	if campaign.Spec.ShortLinkDomain != nil {
 		raw := strings.TrimSpace(*campaign.Spec.ShortLinkDomain)
@@ -350,43 +439,68 @@ func (s *CampaignReviewFlowImpl) reviewInput(
 			replacement := strings.ReplaceAll(*campaign.Spec.AdLink, "{uid}", models.CampaignReviewUnknownText)
 			partial := buildCampaignTestMessageBody(campaign.Spec.Platform, campaign.Spec.Content, &replacement)
 			partialRenderedBody = &partial
-			preparationDiagnostics = append(preparationDiagnostics, models.CampaignReviewStageError{Code: "RENDERED_BODY_UNAVAILABLE", Message: "The direct destination contains a recipient-specific value"})
+			input.PreparationDiagnostics = append(input.PreparationDiagnostics, models.CampaignReviewStageError{Code: campaignReviewRenderedBodyDiagnosticCode, Message: "The direct destination contains a recipient-specific value"})
 		} else {
 			renderedBody = &body
 		}
 	}
-	return models.CampaignReviewInput{
-		PreparationDiagnostics: preparationDiagnostics,
-		ReviewType:             "regular",
-		PolicyVersion:          s.policyVersion,
-		LinePriceFactor:        lineFactor,
-		SegmentFactor:          segmentFactor,
-		AccountUUID:            accountUUID,
-		RenderedBody:           renderedBody,
-		PartialRenderedBody:    partialRenderedBody,
-		DestinationTemplate:    campaign.Spec.AdLink,
-		ShortenerHost:          shortenerHost,
-		PartCount:              partCount,
-		CampaignID:             campaign.ID,
-		CampaignUUID:           campaign.UUID.String(),
-		CustomerID:             campaign.CustomerID,
-		BundleID:               campaign.BundleID,
-		Platform:               campaign.Spec.Platform,
-		Phase:                  campaign.Phase,
-		TargetingMethod:        campaign.Spec.EffectiveAudienceTargetingMethod(),
-		Title:                  campaignReviewText(campaign.Spec.Title),
-		Content:                campaignReviewText(campaign.Spec.Content),
-		AdLink:                 campaign.Spec.AdLink,
-		Level1:                 campaign.Spec.Level1,
-		Level2s:                campaign.Spec.Level2s,
-		Level3s:                campaign.Spec.Level3s,
-		Tags:                   campaign.Spec.Tags,
-		ScheduleAt:             campaign.Spec.ScheduleAt,
-		NumAudience:            campaign.NumAudience,
-		Budget:                 campaign.Spec.Budget,
-		TotalCost:              totalCost,
-		AccountType:            customer.AccountType.TypeName,
-	}, nil
+	input.ReviewType = "regular"
+	input.RenderedBody = renderedBody
+	input.PartialRenderedBody = partialRenderedBody
+	input.DestinationTemplate = campaign.Spec.AdLink
+	input.ShortenerHost = shortenerHost
+	input.PartCount = partCount
+	input.CampaignID = campaign.ID
+	input.CampaignUUID = campaign.UUID.String()
+	input.CustomerID = campaign.CustomerID
+	input.BundleID = campaign.BundleID
+	input.Platform = campaign.Spec.Platform
+	input.Phase = campaign.Phase
+	input.TargetingMethod = campaign.Spec.EffectiveAudienceTargetingMethod()
+	input.Title = campaignReviewText(campaign.Spec.Title)
+	input.Content = campaignReviewText(campaign.Spec.Content)
+	input.AdLink = campaign.Spec.AdLink
+	input.Level1 = campaign.Spec.Level1
+	input.Level2s = campaign.Spec.Level2s
+	input.Level3s = campaign.Spec.Level3s
+	input.Tags = campaign.Spec.Tags
+	input.ScheduleAt = campaign.Spec.ScheduleAt
+	input.NumAudience = campaign.NumAudience
+	input.Budget = campaign.Spec.Budget
+	return input
+}
+
+// reviewInput freezes the campaign facts a stage may inspect. The account type
+// comes from the customer because pricing depends on it, and totalCost is
+// supplied by the caller because campaigns persist neither.
+func (s *CampaignReviewFlowImpl) reviewInput(
+	ctx context.Context,
+	campaign *models.Campaign,
+	totalCost uint64,
+) (models.CampaignReviewInput, error) {
+	customer, customerErr := getCustomer(ctx, s.customerRepo, campaign.CustomerID)
+	input := campaignReviewCampaignFacts(campaign)
+	if customerErr != nil {
+		input.PreparationDiagnostics = append(
+			[]models.CampaignReviewStageError{{Code: campaignReviewAccountDiagnosticCode, Message: "Owning account could not be loaded"}},
+			input.PreparationDiagnostics...,
+		)
+	}
+	var lineFactor, segmentFactor *float64
+	if s.priceFacts != nil {
+		lineFactor, segmentFactor = s.priceFacts(ctx, campaign.ID)
+	}
+	accountUUID := ""
+	if customer.UUID != uuid.Nil {
+		accountUUID = customer.UUID.String()
+	}
+	input.PolicyVersion = s.policyVersion
+	input.LinePriceFactor = lineFactor
+	input.SegmentFactor = segmentFactor
+	input.AccountUUID = accountUUID
+	input.TotalCost = totalCost
+	input.AccountType = customer.AccountType.TypeName
+	return input, nil
 }
 
 // campaignReviewAlgorithmicFailure keeps a stage failure from becoming a

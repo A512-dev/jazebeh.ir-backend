@@ -175,7 +175,12 @@ Campaign review AI ships disabled (`CAMPAIGN_REVIEW_AI_ENABLED=false`), so no
 prompt file is needed and every finalized campaign continues to manual admin
 review. When the stage is enabled in production, the file named by
 `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` must exist in the container (mount it
-read-only, like the smart-tag prompt files). Missing or invalid review settings produce sanitized diagnostics instead of aborting startup; the incomplete review skeleton remains in manual handling until the later enforcement milestones are implemented.
+read-only, like the smart-tag prompt files). Missing or invalid review settings
+produce sanitized diagnostics instead of aborting startup and leave the review
+in manual handling. With an enabled valid policy, a complete approved review can
+use the guarded automatic approval transaction; keep the review flags false
+until the remaining preview and admin API milestones have been implemented and
+verified.
 `CAMPAIGN_REVIEW_OPENAI_API_KEY_ENV` names the variable that holds the
 credential and defaults to `OPENAI_API_KEY`.
 

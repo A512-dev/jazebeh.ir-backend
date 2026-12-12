@@ -225,6 +225,60 @@ func TestCampaignReviewRepositoryIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("approval claim is atomic and single-use", func(t *testing.T) {
+		db := newCampaignReviewIntegrationDB(t, dsn)
+		repo := NewCampaignReviewRepository(db)
+		ctx := context.Background()
+		now := time.Date(2026, 6, 7, 8, 9, 10, 0, time.UTC)
+		createCampaignReview(t, repo, campaignReviewIntegrationInput(5), now)
+
+		claimed, err := repo.ClaimApproval(ctx, 5, now)
+		if err != nil {
+			t.Fatalf("ClaimApproval() error = %v", err)
+		}
+		if !claimed {
+			t.Fatal("ClaimApproval() = false for the first claim")
+		}
+		stored, err := repo.ByCampaignID(ctx, 5)
+		if err != nil {
+			t.Fatalf("ByCampaignID() error = %v", err)
+		}
+		if stored.ApprovalProgress == nil || *stored.ApprovalProgress != models.CampaignReviewApprovalInProgress {
+			t.Fatalf("approval progress = %v, want in_progress", stored.ApprovalProgress)
+		}
+
+		claimed, err = repo.ClaimApproval(ctx, 5, now.Add(time.Minute))
+		if err != nil {
+			t.Fatalf("second ClaimApproval() error = %v", err)
+		}
+		if claimed {
+			t.Fatal("ClaimApproval() = true for a review that already owns a claim")
+		}
+
+		failed, err := repo.FailApproval(ctx, 5, now.Add(2*time.Minute))
+		if err != nil {
+			t.Fatalf("FailApproval() error = %v", err)
+		}
+		if !failed {
+			t.Fatal("FailApproval() = false for the active claim")
+		}
+		stored, err = repo.ByCampaignID(ctx, 5)
+		if err != nil {
+			t.Fatalf("ByCampaignID() after failure error = %v", err)
+		}
+		if stored.Progress != models.CampaignReviewProgressManualReview ||
+			stored.ApprovalProgress == nil || *stored.ApprovalProgress != models.CampaignReviewApprovalFailed {
+			t.Fatalf("failed approval state = %q/%v, want manual_review/failed", stored.Progress, stored.ApprovalProgress)
+		}
+		failed, err = repo.FailApproval(ctx, 5, now.Add(3*time.Minute))
+		if err != nil {
+			t.Fatalf("second FailApproval() error = %v", err)
+		}
+		if failed {
+			t.Fatal("FailApproval() = true after the claim was already resolved")
+		}
+	})
+
 	t.Run("update of a missing review reports not found", func(t *testing.T) {
 		db := newCampaignReviewIntegrationDB(t, dsn)
 		repo := NewCampaignReviewRepository(db)
@@ -234,6 +288,36 @@ func TestCampaignReviewRepositoryIntegration(t *testing.T) {
 		}
 		if err := repo.Update(context.Background(), review); !errors.Is(err, ErrCampaignReviewNotFound) {
 			t.Fatalf("Update() error = %v, want ErrCampaignReviewNotFound", err)
+		}
+	})
+
+	t.Run("terminal reviews reject stale pipeline writes", func(t *testing.T) {
+		db := newCampaignReviewIntegrationDB(t, dsn)
+		repo := NewCampaignReviewRepository(db)
+		ctx := context.Background()
+		at := time.Date(2026, 7, 8, 9, 10, 11, 0, time.UTC)
+
+		review := createCampaignReview(t, repo, campaignReviewIntegrationInput(7), at)
+		if err := review.MarkApproved(at); err != nil {
+			t.Fatalf("MarkApproved() error = %v", err)
+		}
+		if err := repo.Update(ctx, review); err != nil {
+			t.Fatalf("Update() approved review error = %v", err)
+		}
+
+		stale := &models.CampaignReview{
+			CampaignID: 7,
+			Progress:   models.CampaignReviewProgressProcessing,
+		}
+		if err := repo.Update(ctx, stale); !errors.Is(err, models.ErrCampaignReviewClosed) {
+			t.Fatalf("Update() stale write error = %v, want ErrCampaignReviewClosed", err)
+		}
+		stored, err := repo.ByCampaignID(ctx, 7)
+		if err != nil {
+			t.Fatalf("ByCampaignID() error = %v", err)
+		}
+		if stored.Progress != models.CampaignReviewProgressApproved {
+			t.Fatalf("progress = %q, want the approved decision preserved", stored.Progress)
 		}
 	})
 
