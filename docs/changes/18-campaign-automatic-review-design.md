@@ -717,8 +717,8 @@ Exit criteria:
 
 ## Milestone 11 — final acceptance
 
-Status: incomplete; local code checks passed, but database and deployed staging
-acceptance could not run in this workspace.
+Status: incomplete; local code and isolated database checks passed, but deployed
+staging acceptance could not run in this workspace.
 
 Completed checks:
 - `GOCACHE=/tmp/jazebeh-m10-go-cache GOPROXY=off go test ./config ./app/services ./business_flow ./repository -count=1` — pass.
@@ -728,16 +728,23 @@ Completed checks:
 - `GOCACHE=/tmp/jazebeh-m10-go-cache GOPROXY=off make ci-test-unit` — pass, including race detection. Local socket access was required for the scheduler `httptest` server.
 - `GOCACHE=/tmp/jazebeh-m10-go-cache make build` and `make vet` — pass.
 - `python3 scripts/test_staging_edge_config.py` — pass; staging and beta Compose YAML parse successfully.
+- `docker compose ... config -q` with `config/staging.env.example` and a temporary
+  pgAdmin env-file path — pass; no containers were started.
+- Migrations `0182`–`0184` applied on a disposable PostgreSQL 15 container;
+  `0184` down (documented no-op), `0183`/`0182` down, then all three reapplied —
+  pass. Final review tables and audit enum value were present.
+- `go test ./repository -run '^TestCampaignReviewRepositoryIntegration$'` against
+  disposable PostgreSQL — pass, including guarded preview transitions and
+  stale-input invalidation.
 - `make graphify-update` — pass after indexed source changes.
 
 Blocked checks:
-- Docker is unavailable in this environment, so isolated Compose startup,
-  migration up/down/re-up, and deployed regular/preview flows were not run.
-- `pg_isready` reports no local PostgreSQL server; no isolated database DSN was
-  supplied.
-- Staging live-AI egress proxy and deployed Nginx route verification remain
-  unconfigured. No staging send or notification was attempted.
+- This checkout has no `.env.staging`, provisioned staging secrets/certificates,
+  frontend image, or remote deployment workflow. The staging deployment script
+  was not run and no live staging containers were changed.
+- The destination-restricted live-AI proxy and deployed Nginx route verification
+  remain unconfigured. No staging send or notification was attempted.
 
 Acceptance is not complete. Production review flags remain disabled by default.
 Request confirmation for the final milestone commit only after the remaining
-database and deployed staging checks pass and their evidence is recorded here.
+deployed staging checks pass and their evidence is recorded here.
