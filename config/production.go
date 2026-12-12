@@ -618,17 +618,25 @@ type SmartTagValidationConfig struct {
 	MaxMissingTagCount   int  `json:"max_missing_tag_count"`
 }
 
-// CampaignReviewConfig configures the campaign review stages. Every stage is
-// optional and disabled by default, so a deployment that does not opt in keeps
-// sending each finalized campaign to manual admin review.
+// CampaignReviewConfig configures the campaign review stages and the loaded
+// policy bundle. Enforcement is disabled by default, so a deployment that does
+// not opt in keeps sending each finalized campaign to manual admin review.
 type CampaignReviewConfig struct {
-	AI CampaignReviewAIConfig `json:"ai"`
+	Diagnostics []CampaignReviewDiagnostic `json:"diagnostics,omitempty"`
+	Enabled     bool                       `json:"enabled"`
+	TestEnabled bool                       `json:"test_enabled"`
+	PolicyFile  string                     `json:"policy_file"`
+	TestTimeout time.Duration              `json:"test_timeout"`
+	Policy      *CampaignReviewPolicy      `json:"policy,omitempty"`
+	AI          CampaignReviewAIConfig     `json:"ai"`
 }
 
 // CampaignReviewAIConfig configures the AI review stage and its Responses API
-// transport. SystemPrompt holds the prompt text read from the file named by
-// CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT, and MaxExplanationChars caps the persisted
-// explanation length so one verbose response cannot bloat the review row.
+// transport. SystemPrompt holds the prompt text read from the path in
+// CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT, which is required whenever AI runs against
+// live services or an enforcement gate is enabled. MaxExplanationChars caps the
+// persisted explanation length so one verbose response cannot bloat the review
+// row.
 type CampaignReviewAIConfig struct {
 	Enabled             bool                 `json:"enabled"`
 	SystemPrompt        string               `json:"system_prompt"`
@@ -685,13 +693,32 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to load smart tag scoring system prompt: %w", err)
 	}
+	campaignReviewEnabled := getEnvBool("CAMPAIGN_REVIEW_ENABLED", false)
+	campaignReviewTestEnabled := getEnvBool("CAMPAIGN_REVIEW_TEST_ENABLED", false)
+	campaignReviewPolicyFile := strings.TrimSpace(getEnvString("CAMPAIGN_REVIEW_POLICY_FILE", ""))
+	campaignReviewTestTimeout := getEnvDuration("CAMPAIGN_REVIEW_TEST_TIMEOUT", 120*time.Second)
 	campaignReviewAIEnabled := getEnvBool("CAMPAIGN_REVIEW_AI_ENABLED", false)
-	campaignReviewAISystemPrompt, err := readConfigTextFile(
-		campaignReviewAISystemPromptFile,
-		campaignReviewAIEnabled && !mockExternal,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load campaign review AI system prompt: %w", err)
+	campaignReviewEnforcementEnabled := campaignReviewEnabled || campaignReviewTestEnabled
+	campaignReviewPromptRequired := campaignReviewAIEnabled && (!mockExternal || campaignReviewEnforcementEnabled)
+	campaignReviewPromptPath := strings.TrimSpace(os.Getenv(campaignReviewAISystemPromptFile))
+	promptPathMissing := campaignReviewPromptPath == "" && campaignReviewPromptRequired
+	if campaignReviewPromptPath == "" {
+		campaignReviewPromptPath = campaignReviewAISystemPromptFile
+	}
+	campaignReviewAISystemPrompt, promptErr := readConfigTextFile(campaignReviewPromptPath, campaignReviewPromptRequired)
+	if promptPathMissing {
+		promptErr = fmt.Errorf("campaign review prompt path is missing")
+	}
+	var campaignReviewPolicy *CampaignReviewPolicy
+	var policyErr error
+	if campaignReviewEnforcementEnabled {
+		campaignReviewPolicy, policyErr = LoadCampaignReviewPolicy(campaignReviewPolicyFile)
+		if policyErr == nil {
+			policyErr = ValidateCampaignReviewPolicyEnvironment(campaignReviewPolicy, environment, mockExternal)
+			if policyErr != nil {
+				campaignReviewPolicy = nil
+			}
+		}
 	}
 
 	cfg := &ProductionConfig{
@@ -1002,6 +1029,11 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 			},
 		},
 		CampaignReview: CampaignReviewConfig{
+			Enabled:     campaignReviewEnabled,
+			TestEnabled: campaignReviewTestEnabled,
+			PolicyFile:  campaignReviewPolicyFile,
+			TestTimeout: campaignReviewTestTimeout,
+			Policy:      campaignReviewPolicy,
 			AI: CampaignReviewAIConfig{
 				Enabled:             campaignReviewAIEnabled,
 				SystemPrompt:        campaignReviewAISystemPrompt,
@@ -1045,6 +1077,8 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 			}
 		}
 	}
+
+	cfg.CampaignReview.Diagnostics = campaignReviewDiagnostics(cfg, promptErr, policyErr)
 
 	// Validate the loaded configuration
 	if err := ValidateProductionConfig(cfg); err != nil {
@@ -1536,24 +1570,6 @@ func ValidateProductionConfig(cfg *ProductionConfig) error {
 		}
 		if cfg.SmartTagEvaluation.Scheduler.MaxParallelRuns <= 0 {
 			errors = append(errors, "SMART_TAG_EVALUATION_SCHEDULER_MAX_PARALLEL_RUNS must be positive")
-		}
-	}
-
-	if cfg.CampaignReview.AI.Enabled {
-		if strings.TrimSpace(cfg.CampaignReview.AI.SystemPrompt) == "" {
-			errors = append(errors, "CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT must name a readable prompt file when campaign review AI is enabled")
-		}
-		if strings.TrimSpace(cfg.CampaignReview.AI.OpenAI.Model) == "" {
-			errors = append(errors, "CAMPAIGN_REVIEW_OPENAI_MODEL is required when campaign review AI is enabled")
-		}
-		if cfg.CampaignReview.AI.OpenAI.Timeout <= 0 {
-			errors = append(errors, "CAMPAIGN_REVIEW_OPENAI_TIMEOUT must be positive")
-		}
-		if cfg.CampaignReview.AI.OpenAI.MaxOutputTokens <= 0 {
-			errors = append(errors, "CAMPAIGN_REVIEW_OPENAI_MAX_OUTPUT_TOKENS must be positive")
-		}
-		if cfg.CampaignReview.AI.MaxExplanationChars <= 0 {
-			errors = append(errors, "CAMPAIGN_REVIEW_AI_MAX_EXPLANATION_CHARS must be positive")
 		}
 	}
 

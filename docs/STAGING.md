@@ -29,3 +29,11 @@ Run `APP_ENV=staging EXTERNAL_SERVICES_MODE=mock ./scripts/verify-staging-observ
 Production-only operational tools now require `APP_ENV=production`; live publishing requires their explicit `--execute` option, and restore requires `--confirm-production-restore`. Existing production automation must be updated accordingly. The Dockerfile no longer persists proxy variables; production deployments needing a runtime proxy must explicitly configure it in their runtime environment.
 
 For the production reference-data importer, use `sudo env APP_ENV=production EXTERNAL_SERVICES_MODE=live ... --confirm-maintenance-window` so `sudo` passes the environment to the launcher. Its transient service receives these environment settings explicitly. This import is production-only and should never use staging data or containers.
+
+Campaign review stays disabled in staging. The staging Compose overlay mounts
+`./config/campaign-review` read-only at `/etc/yamata/campaign-review` and points
+`CAMPAIGN_REVIEW_POLICY_FILE` and `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` at the
+development fixtures, but every enforcement gate remains `false`. Enabling a
+gate in staging would require the AI prompt and OpenAI mock settings and is
+rejected for a production profile; see
+[`config/campaign-review/README.md`](../config/campaign-review/README.md).

@@ -163,11 +163,19 @@ variable, not the prompt files, with the credential.
 
 ## Campaign review AI prompt handling
 
+For the complete private bundle setup and updates, see
+[`PRODUCTION_DEPLOYMENT.md`](PRODUCTION_DEPLOYMENT.md#campaign-review-policy-bundle).
+The new automatic review and third-page preview enforcement are still under
+implementation; keep `CAMPAIGN_REVIEW_ENABLED`, `CAMPAIGN_REVIEW_TEST_ENABLED`
+and `CAMPAIGN_REVIEW_AI_ENABLED` false until the remaining milestones have
+been implemented and verified. `CAMPAIGN_REVIEW_TEST_ENABLED` refers only to
+the single-number `/test-send` preview, not campaigns with `phase=test`.
+
 Campaign review AI ships disabled (`CAMPAIGN_REVIEW_AI_ENABLED=false`), so no
 prompt file is needed and every finalized campaign continues to manual admin
 review. When the stage is enabled in production, the file named by
 `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` must exist in the container (mount it
-read-only, like the smart-tag prompt files); startup fails otherwise.
+read-only, like the smart-tag prompt files). Missing or invalid review settings produce sanitized diagnostics instead of aborting startup; the incomplete review skeleton remains in manual handling until the later enforcement milestones are implemented.
 `CAMPAIGN_REVIEW_OPENAI_API_KEY_ENV` names the variable that holds the
 credential and defaults to `OPENAI_API_KEY`.
 

@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDevelopmentTemplateLoadsWithMissingProviderCredentials(t *testing.T) {
@@ -30,6 +31,59 @@ func TestDevelopmentTemplateLoadsWithMissingProviderCredentials(t *testing.T) {
 	}
 	if cfg.CampaignReview.AI.Enabled {
 		t.Fatal("campaign review AI must stay disabled in the development template")
+	}
+	if cfg.CampaignReview.Enabled || cfg.CampaignReview.TestEnabled {
+		t.Fatal("campaign review enforcement must stay disabled in the development template")
+	}
+	if cfg.CampaignReview.Policy != nil {
+		t.Fatal("campaign review policy must not load while enforcement is disabled")
+	}
+	if cfg.CampaignReview.TestTimeout != 120*time.Second {
+		t.Fatalf("campaign review test timeout = %s, want 2m", cfg.CampaignReview.TestTimeout)
+	}
+	t.Setenv("CAMPAIGN_REVIEW_TEST_ENABLED", "true")
+	t.Setenv("CAMPAIGN_REVIEW_AI_ENABLED", "true")
+	t.Setenv("CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT", "")
+	cfg, err = LoadProductionConfig()
+	if err != nil {
+		t.Fatalf("review configuration must not stop startup: %v", err)
+	}
+	if len(cfg.CampaignReview.Diagnostics) == 0 {
+		t.Fatal("missing prompt must produce a review diagnostic")
+	}
+	t.Setenv("CAMPAIGN_REVIEW_POLICY_FILE", "campaign-review/policy.development.json")
+	t.Setenv("CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT", "campaign-review/system-prompt.development.txt")
+	t.Setenv("CAMPAIGN_REVIEW_OPENAI_MODEL", "mock")
+	validReviewConfig, err := LoadProductionConfig()
+	if err != nil {
+		t.Fatalf("valid mocked review configuration stopped startup: %v", err)
+	}
+	if validReviewConfig.CampaignReview.Policy == nil || validReviewConfig.CampaignReview.Policy.Profile != CampaignReviewProfileDevelopment {
+		t.Fatalf("valid mocked review policy = %+v", validReviewConfig.CampaignReview.Policy)
+	}
+	if len(validReviewConfig.CampaignReview.Diagnostics) != 0 {
+		t.Fatalf("valid mocked review configuration produced diagnostics: %+v", validReviewConfig.CampaignReview.Diagnostics)
+	}
+	for _, tc := range []struct{ name, key, value, code string }{
+		{"missing policy", "CAMPAIGN_REVIEW_POLICY_FILE", "/missing/policy", "POLICY_CONFIGURATION_INVALID"},
+		{"missing prompt", "CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT", "/missing/prompt", "AI_CONFIGURATION_INVALID"},
+		{"missing model", "CAMPAIGN_REVIEW_OPENAI_MODEL", "", "AI_CONFIGURATION_INVALID"},
+		{"invalid timeout", "CAMPAIGN_REVIEW_TEST_TIMEOUT", "not-a-duration", "AI_CONFIGURATION_INVALID"},
+		{"disabled ai", "CAMPAIGN_REVIEW_AI_ENABLED", "false", "AI_DISABLED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(tc.key, tc.value)
+			loaded, err := LoadProductionConfig()
+			if err != nil {
+				t.Fatalf("review configuration stopped startup: %v", err)
+			}
+			for _, d := range loaded.CampaignReview.Diagnostics {
+				if d.Code == tc.code {
+					return
+				}
+			}
+			t.Fatalf("missing %s: %+v", tc.code, loaded.CampaignReview.Diagnostics)
+		})
 	}
 	t.Setenv("EXTERNAL_SERVICES_MODE", "live")
 	if _, err := LoadProductionConfig(); err == nil {

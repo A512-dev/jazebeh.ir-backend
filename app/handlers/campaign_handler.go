@@ -292,12 +292,13 @@ func (h *CampaignHandler) GetSmartTargetingTestSamplingByID(c fiber.Ctx) error {
 
 // CampaignHandler handles campaign-related HTTP requests
 type CampaignHandler struct {
-	campaignFlow       businessflow.CampaignFlow
-	smartTargetingFlow businessflow.SmartTargetingFlow
-	capacityFlow       businessflow.SmartTargetingCapacityFlow
-	actionFlow         businessflow.BundleActionFlow
-	reportJobFlow      businessflow.CampaignAudienceReportJobFlow
-	validator          *validator.Validate
+	campaignFlow              businessflow.CampaignFlow
+	smartTargetingFlow        businessflow.SmartTargetingFlow
+	capacityFlow              businessflow.SmartTargetingCapacityFlow
+	actionFlow                businessflow.BundleActionFlow
+	reportJobFlow             businessflow.CampaignAudienceReportJobFlow
+	campaignReviewTestTimeout time.Duration
+	validator                 *validator.Validate
 }
 
 func (h *CampaignHandler) ErrorResponse(c fiber.Ctx, statusCode int, message, errorCode string, details any) error {
@@ -326,14 +327,16 @@ func NewCampaignHandler(
 	capacityFlow businessflow.SmartTargetingCapacityFlow,
 	actionFlow businessflow.BundleActionFlow,
 	reportJobFlow businessflow.CampaignAudienceReportJobFlow,
+	campaignReviewTestTimeout time.Duration,
 ) *CampaignHandler {
 	handler := &CampaignHandler{
-		campaignFlow:       campaignFlow,
-		smartTargetingFlow: smartTargetingFlow,
-		capacityFlow:       capacityFlow,
-		actionFlow:         actionFlow,
-		reportJobFlow:      reportJobFlow,
-		validator:          validator.New(),
+		campaignFlow:              campaignFlow,
+		smartTargetingFlow:        smartTargetingFlow,
+		capacityFlow:              capacityFlow,
+		actionFlow:                actionFlow,
+		reportJobFlow:             reportJobFlow,
+		campaignReviewTestTimeout: campaignReviewTestTimeout,
+		validator:                 validator.New(),
 	}
 
 	// Setup custom validations
@@ -1830,7 +1833,11 @@ func (h *CampaignHandler) SendCampaignTestMessage(c fiber.Ctx) error {
 	req.CustomerID = customerID
 	metadata := businessflow.NewClientMetadata(c.IP(), c.Get("User-Agent"))
 
-	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/campaigns/"+campaignUUID+"/test-send", 30*time.Second)
+	timeout := h.campaignReviewTestTimeout
+	if timeout <= 0 {
+		timeout = 120 * time.Second
+	}
+	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/campaigns/"+campaignUUID+"/test-send", timeout)
 	defer cancel()
 	res, err := h.campaignFlow.SendCampaignTestMessage(ctx, &req, metadata)
 	if err != nil {

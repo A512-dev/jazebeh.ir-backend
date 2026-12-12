@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/services"
+	"github.com/amirphl/Yamata-no-Orochi/config"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
@@ -52,6 +53,13 @@ type CampaignReviewFlowImpl struct {
 	algorithmic  services.CampaignRatingEngine
 	aiReviewer   services.CampaignReviewAIReviewer
 	approver     CampaignReviewApprover
+	diagnostics  []config.CampaignReviewDiagnostic
+}
+
+// SetConfigurationDiagnostics retains sanitized availability information for
+// the review orchestration; policy diagnostics are not content violations.
+func (s *CampaignReviewFlowImpl) SetConfigurationDiagnostics(diagnostics []config.CampaignReviewDiagnostic) {
+	s.diagnostics = append([]config.CampaignReviewDiagnostic(nil), diagnostics...)
 }
 
 var _ CampaignReviewFlow = (*CampaignReviewFlowImpl)(nil)

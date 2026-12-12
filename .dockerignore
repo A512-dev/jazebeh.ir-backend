@@ -13,6 +13,13 @@ backups/
 SMART_TAG_EVALUATION_PERSONA_ANALYSIS_SYSTEM_PROMPT
 SMART_TAG_EVALUATION_TAG_SCORING_SYSTEM_PROMPT
 
+# Private campaign-review bundles are host mounts, not image content. Tracked
+# examples and development fixtures remain in the build context.
+config/campaign-review/policy.json
+config/campaign-review/prohibited-phrases.txt
+config/campaign-review/system-prompt.txt
+config/campaign-review/*.private.*
+
 # Git directory (contains commit history)
 .git/
 .gitignore

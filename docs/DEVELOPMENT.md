@@ -150,3 +150,27 @@ In mock mode, provider sends and status lookups, certificate alerts, short-link 
 The backend's default Go HTTP transport blocks remote destinations in development. Staging additionally permits its own host and internal application/GlitchTip names. This is defense in depth, not a firewall: a custom transport or another process can bypass it, so use OS/container egress restrictions when validating complete isolation.
 
 The Atipay backend returns a mock token and accepts a simulated callback; it cannot control a separately built frontend that may redirect the browser to the real gateway. The frontend must recognize mock tokens and use a local mock-payment flow before end-to-end payment testing. The OxaPay mock returns a local wallet path, but does not emulate a complete gateway UI.
+
+## Campaign review configuration
+
+Automatic campaign review stays disabled: `CAMPAIGN_REVIEW_ENABLED`,
+`CAMPAIGN_REVIEW_TEST_ENABLED` and `CAMPAIGN_REVIEW_AI_ENABLED` default to
+`false`, and finalized campaigns continue to manual admin review. The loader and
+the read-only Compose mount are wired but only load the policy when an
+enforcement gate is enabled.
+
+The tracked development fixture can be used in place without copying:
+
+```dotenv
+CAMPAIGN_REVIEW_POLICY_FILE=./config/campaign-review/policy.development.json
+CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT=./config/campaign-review/system-prompt.development.txt
+CAMPAIGN_REVIEW_TEST_TIMEOUT=120s
+```
+
+A development profile is accepted only with `EXTERNAL_SERVICES_MODE=mock`.
+Production and staging Compose mount the bundle directory read-only at
+`/etc/yamata/campaign-review`; staging mounts `./config/campaign-review`, while
+the beta Compose file reads the host-only `CAMPAIGN_REVIEW_CONFIG_DIR` variable
+and fails if the directory is missing. See
+[`config/campaign-review/README.md`](../config/campaign-review/README.md) for the
+manifest fields, phrase format and bundle procedure.
