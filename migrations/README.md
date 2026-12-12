@@ -6,9 +6,11 @@ Orochi. The current schema head is:
 ```text
 0180_add_invoice_item_total.sql
 0181_create_transaction_invoice_pdfs.sql
+0182_create_campaign_reviews.sql
+0183_extend_campaign_review_audit.sql
 ```
 
-There are 181 numbered up files and 178 numbered down files. Both aggregate
+There are 183 numbered up files and 180 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -28,15 +30,15 @@ number—is the migration identity:
 - `0104_create_sent_rubika_messages`
 - `0104_create_splus_status_results`
 
-New changes should use the next unused ordinal (`0182` after the current head),
+New changes should use the next unused ordinal (`0184` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 181 up files.
-[`run_all_down.sql`](run_all_down.sql) includes all 178 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 183 up files.
+[`run_all_down.sql`](run_all_down.sql) includes all 180 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.
@@ -385,3 +387,13 @@ each stage decision is constrained to `pass`, `suspicious`, or `unconfigured`
 so a provider outage can never be read as a suspicion verdict. The down
 migration drops the table and discards every stored review; reviews are derived
 data that a later review run can regenerate.
+
+### `0183`: campaign review audit storage
+
+Adds nullable final-result, score, criteria and approval-progress fields without
+converting legacy scores. Adds separate preview attempts and a deduplicated
+notification ledger. Preview attempts have independent preparation, review and
+delivery states, and a unique customer/idempotency-key constraint. Notification
+uniqueness is scoped to campaign, notification kind and normalized recipient.
+Rolling back drops these new tables and fields while preserving the original
+review rows and legacy probability scores.
