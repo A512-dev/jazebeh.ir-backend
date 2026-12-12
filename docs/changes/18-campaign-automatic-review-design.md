@@ -634,31 +634,48 @@ Remaining problems:
   cooldown. The cooldown remains global per customer rather than per campaign.
 - Recovery remains manual. `delivery_state` is never reset to `not_started`, and
   a stale pre-provider attempt must be abandoned rather than re-driven.
-- Admin review APIs, summary diagnostics and final deployment verification
-  remain for milestones 9–10.
+- Admin review APIs and summary diagnostics are implemented. Staging deployment
+  verification remains for milestone 10.
 
-Next milestone: Milestone 9 — admin review APIs and summary diagnostics.
+Next milestone: Milestone 10 — production deployment verification.
 
 ## Milestone 9 — admin review APIs and summary diagnostics
 
-Status: planned; not implemented.
+Status: implemented.
 
-Planned scope:
-- Expose read-only administrator review detail with the authoritative final
-  result, criterion outcomes, evidence, stage decisions, technical diagnostics
-  and the frozen input hash.
-- Expose a bounded summary/list projection for admin approval surfaces using
-  `CampaignReviewSummary`, with stable ordering and explicit empty states.
-- Surface sanitized configuration and review diagnostics without exposing
-  prompts, provider payloads, credentials or raw AI responses.
-- Keep approval and rejection on the existing administrator campaign
-  endpoints and preserve the shared approval transaction.
-- Add handler and service tests for authorization, pagination, missing rows,
-  legacy rows without a final result and persistence failures.
+- Added `review_summary` to the bounded admin campaign-list projection, with
+  explicit missing, processing, legacy, suspicious, approved, unclassified and
+  unavailable states.
+- Added a read-only `GET /api/v1/admin/campaigns/{id}/review` endpoint under
+  the existing admin authentication and `campaign:read` authorization.
+- Returned criteria/evidence, stage results, safe technical diagnostics,
+  timestamps, policy version, frozen input hash and approval progress without
+  exposing frozen campaign text, prompts, credentials, raw provider payloads or
+  provider response identifiers.
+- Kept approval/rejection on the existing transactional campaign endpoints.
+- Regenerated OpenAPI output.
+- Added focused flow tests for review states, missing reviews and diagnostic
+  sanitization, plus route authorization coverage.
 
-Exit criteria:
-- Administrators can inspect why a campaign was approved, kept in manual review
-  or classified as technically suspicious without direct database access.
+### Frontend integration
+
+- The existing `GET /api/v1/admin/campaigns` response now includes a
+  `review_summary` on every item. Use its `status` for a badge: `missing`,
+  `processing`, `legacy`, `suspicious`, `approved`, `unclassified`, or
+  `unavailable`.
+- Fetch `GET /api/v1/admin/campaigns/{id}/review` when an admin opens the review
+  panel. A valid campaign with no review returns `200` and `status: "missing"`;
+  an unknown campaign returns `404`. The route uses existing admin auth and
+  `campaign:read` permission.
+- Show criterion evidence and stage explanations from the detail response.
+  Diagnostic messages are generic and sanitized; the response omits prompts,
+  credentials, raw provider payloads, provider response IDs, and frozen
+  campaign text.
+- Keep approve/reject buttons on their existing endpoints. No new workflow
+  step is needed for routine campaign actions; if review detail returns `503`,
+  show an unavailable/retry state.
+
+Next milestone: Milestone 10 — production deployment verification.
 
 ## Milestone 10 — production deployment verification
 
