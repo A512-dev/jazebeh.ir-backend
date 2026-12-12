@@ -33,6 +33,7 @@ const (
 	campaignTestPreviewPreparationCode    = "CAMPAIGN_TEST_SEND_PREPARATION_FAILED"
 	campaignTestPreviewDeliveryFailCode   = "CAMPAIGN_TEST_SEND_DELIVERY_FAILED"
 	campaignTestPreviewDeliveryUnsafeCode = "CAMPAIGN_TEST_SEND_DELIVERY_UNCERTAIN"
+	campaignTestPreviewInputsChangedCode  = "CAMPAIGN_TEST_SEND_INPUTS_CHANGED"
 )
 
 const (
@@ -703,8 +704,42 @@ func (s *CampaignFlowImpl) deliverCampaignTestPreviewAttempt(
 	if finalResult != models.CampaignReviewFinalResultApproved || !campaignTestPreviewReviewComplete(attempt) {
 		return nil, campaignTestPreviewBlockedError(attempt, finalResult)
 	}
+	if s.campaignRepo == nil {
+		return nil, campaignTestPreviewAttemptError(
+			attempt,
+			campaignTestPreviewUnavailableCode,
+			"campaign test inputs could not be rechecked; the message was not sent",
+			ErrCampaignReviewUnavailable,
+		)
+	}
+	current, err := s.campaignRepo.ByID(ctx, campaign.ID)
+	if err != nil {
+		return nil, campaignTestPreviewAttemptError(
+			attempt,
+			campaignTestPreviewUnavailableCode,
+			"campaign test inputs could not be rechecked; the message was not sent",
+			err,
+		)
+	}
+	currentFingerprint, fingerprintErr := campaignTestPreviewFingerprint(current, attempt.Recipient)
+	inputsMatch := fingerprintErr == nil && current != nil &&
+		current.ID == campaign.ID && current.UUID == campaign.UUID &&
+		current.CustomerID == attempt.CustomerID && canTestSendCampaign(current.Status) &&
+		currentFingerprint == attempt.InputFingerprint
+	if !inputsMatch {
+		invalidateCtx, invalidateCancel := campaignTestPreviewContext(ctx)
+		invalidateErr := s.previewAttemptRepo.InvalidateReview(invalidateCtx, attempt.ID, "CAMPAIGN_INPUTS_CHANGED")
+		invalidateCancel()
+		return nil, campaignTestPreviewAttemptError(
+			attempt,
+			campaignTestPreviewInputsChangedCode,
+			"campaign inputs changed during review; the message was not sent",
+			errors.Join(ErrCampaignTestIdempotencyConflict, invalidateErr),
+		)
+	}
+	campaign = current
 	claimCtx, claimCancel := campaignTestPreviewContext(ctx)
-	err := s.previewAttemptRepo.ClaimDelivery(claimCtx, attempt.ID)
+	err = s.previewAttemptRepo.ClaimDelivery(claimCtx, attempt.ID)
 	claimCancel()
 	if err != nil {
 		return s.resolveCampaignTestPreviewTransitionError(
