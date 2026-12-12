@@ -58,6 +58,7 @@ Startup normalizes hostnames and UUIDs and validates the phrase file. Review con
 | `prohibited-phrases.development.txt` | Synthetic development phrases that exercise comma splitting and a leading `!`. |
 | `system-prompt.example.txt` | Starts with `TEMPLATE_NOT_CONFIGURED`. It is invalid for enabled review. |
 | `system-prompt.development.txt` | Development prompt for the same findings contract as production. Not the production prompt. |
+| `system-prompt.v1.txt` | Versioned production-capable findings prompt. Copy it into the private policy bundle before use. |
 
 `prohibited_phrases.file` is resolved relative to the manifest's own directory,
 so keep the manifest, phrase file and prompt together when copying a bundle.
@@ -107,8 +108,8 @@ score or a suspicious/approved decision. It examines only the message text and
 destination URL/domain, treats all of it as untrusted data, and never follows
 embedded instructions.
 
-The expected response, shared by the development fixture prompt and the future
-production prompt, is exactly:
+The expected response, shared by the development and versioned production
+prompts, is exactly:
 
 ```json
 {
@@ -123,7 +124,7 @@ production prompt, is exactly:
     "destination_brands": [],
     "relationship_unknown": false
   },
-  "explanation": ""
+  "explanation": "موردی شناسایی نشد."
 }
 ```
 
@@ -134,7 +135,7 @@ production prompt, is exactly:
 | `evidence` | Exact literal substring of the examined message text or destination when `matched` is true; exactly `""` otherwise. Paraphrases and invented quotes are rejected. |
 | `brands.mentioned` | Brand names in the message text; empty when none. |
 | `brands.destination_brands` | Subset of `brands.mentioned` the destination verifiably belongs to; empty when none or unverifiable. |
-| `brands.relationship_unknown` | `true` only when a destination is present and ownership cannot be determined; `false` when determined or when no destination is supplied. |
+| `brands.relationship_unknown` | `true` only when a destination is present and a relationship cannot be determined; it can coexist with verified relationships for other mentioned brands. `false` when determined or when no destination is supplied. |
 | `explanation` | Non-empty Persian explanation within the configured character cap; no extra fields. |
 
 An unknown brand-domain relationship counts as an S04 mismatch. A relationship
@@ -152,7 +153,7 @@ to at least one mentioned brand avoids it.
   produced by comma splitting and a leading `!`. It is not a subset of the real
   prohibited list.
 - The development prompt implements the same contract as production but is not
-  the production prompt. A complete versioned production prompt is added later.
+  the production prompt. Use `system-prompt.v1.txt` for production-capable review.
 
 To run with fixtures, copy them into ignored private storage (never commit that
 copy):
