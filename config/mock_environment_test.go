@@ -19,6 +19,8 @@ func TestDevelopmentTemplateLoadsWithMissingProviderCredentials(t *testing.T) {
 		}
 	}
 	t.Setenv("DB_PASSWORD", "test-password")
+	t.Setenv("CAMPAIGN_REVIEW_POLICY_FILE", "./campaign-review/policy.development.json")
+	t.Setenv("CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT", "./campaign-review/system-prompt.development.txt")
 	for _, key := range []string{"SMS_API_KEY", "ATIPAY_API_KEY", "PAYAM_SMS_ROOT_ACCESS_TOKEN", "BALE_API_ACCESS_KEY", "OPENAI_API_KEY", "EXTERNAL_SHORTLINK_API_TOKEN", "CANDOO_SMS_API_KEY"} {
 		t.Setenv(key, "")
 	}
@@ -29,14 +31,14 @@ func TestDevelopmentTemplateLoadsWithMissingProviderCredentials(t *testing.T) {
 	if !cfg.MockExternal || !cfg.Scheduler.MessageSendMockEnabled || !cfg.ExternalShortLink.Mock || !cfg.SmartTagEvaluation.OpenAI.Mock || !cfg.CampaignReview.AI.OpenAI.Mock || !cfg.Atipay.Mock {
 		t.Fatal("mock integrations not selected")
 	}
-	if cfg.CampaignReview.AI.Enabled {
-		t.Fatal("campaign review AI must stay disabled in the development template")
+	if !cfg.CampaignReview.AI.Enabled || cfg.CampaignReview.AI.Transport != "mock" {
+		t.Fatal("campaign review AI must default to enabled mock transport in the development template")
 	}
-	if cfg.CampaignReview.Enabled || cfg.CampaignReview.TestEnabled {
-		t.Fatal("campaign review enforcement must stay disabled in the development template")
+	if !cfg.CampaignReview.Enabled || !cfg.CampaignReview.TestEnabled {
+		t.Fatal("campaign review enforcement must default to enabled in the development template")
 	}
-	if cfg.CampaignReview.Policy != nil {
-		t.Fatal("campaign review policy must not load while enforcement is disabled")
+	if cfg.CampaignReview.Policy == nil {
+		t.Fatal("development policy fixture should load while enforcement is enabled")
 	}
 	if cfg.CampaignReview.TestTimeout != 120*time.Second {
 		t.Fatalf("campaign review test timeout = %s, want 2m", cfg.CampaignReview.TestTimeout)

@@ -639,6 +639,7 @@ type CampaignReviewConfig struct {
 // row.
 type CampaignReviewAIConfig struct {
 	Enabled             bool                 `json:"enabled"`
+	Transport           string               `json:"transport"`
 	SystemPrompt        string               `json:"system_prompt"`
 	MaxExplanationChars int                  `json:"max_explanation_chars"`
 	OpenAI              SmartTagOpenAIConfig `json:"openai"`
@@ -693,11 +694,17 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to load smart tag scoring system prompt: %w", err)
 	}
-	campaignReviewEnabled := getEnvBool("CAMPAIGN_REVIEW_ENABLED", false)
-	campaignReviewTestEnabled := getEnvBool("CAMPAIGN_REVIEW_TEST_ENABLED", false)
+	reviewDefault := environment == "development" || environment == "staging"
+	campaignReviewEnabled := getEnvBool("CAMPAIGN_REVIEW_ENABLED", reviewDefault)
+	campaignReviewTestEnabled := getEnvBool("CAMPAIGN_REVIEW_TEST_ENABLED", reviewDefault)
 	campaignReviewPolicyFile := strings.TrimSpace(getEnvString("CAMPAIGN_REVIEW_POLICY_FILE", ""))
 	campaignReviewTestTimeout := getEnvDuration("CAMPAIGN_REVIEW_TEST_TIMEOUT", 120*time.Second)
-	campaignReviewAIEnabled := getEnvBool("CAMPAIGN_REVIEW_AI_ENABLED", false)
+	campaignReviewAIEnabled := getEnvBool("CAMPAIGN_REVIEW_AI_ENABLED", reviewDefault)
+	campaignReviewAITransportDefault := "mock"
+	if environment == "production" {
+		campaignReviewAITransportDefault = "live"
+	}
+	campaignReviewAITransport := strings.ToLower(strings.TrimSpace(getEnvString("CAMPAIGN_REVIEW_AI_TRANSPORT", campaignReviewAITransportDefault)))
 	campaignReviewEnforcementEnabled := campaignReviewEnabled || campaignReviewTestEnabled
 	campaignReviewPromptRequired := campaignReviewAIEnabled && (!mockExternal || campaignReviewEnforcementEnabled)
 	campaignReviewPromptPath := strings.TrimSpace(os.Getenv(campaignReviewAISystemPromptFile))
@@ -1036,6 +1043,7 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 			Policy:      campaignReviewPolicy,
 			AI: CampaignReviewAIConfig{
 				Enabled:             campaignReviewAIEnabled,
+				Transport:           campaignReviewAITransport,
 				SystemPrompt:        campaignReviewAISystemPrompt,
 				MaxExplanationChars: getEnvInt("CAMPAIGN_REVIEW_AI_MAX_EXPLANATION_CHARS", 1000),
 				OpenAI: SmartTagOpenAIConfig{
@@ -1058,7 +1066,7 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 		cfg.Scheduler.MessageSendMockEnabled = true
 		cfg.ExternalShortLink.Mock = true
 		cfg.SmartTagEvaluation.OpenAI.Mock = true
-		cfg.CampaignReview.AI.OpenAI.Mock = true
+		cfg.CampaignReview.AI.OpenAI.Mock = cfg.CampaignReview.AI.Transport == "mock"
 		cfg.Atipay.Mock = true
 		if environment == "development" {
 			cfg.Sentry.DSN = ""
@@ -1076,6 +1084,9 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 				return nil, fmt.Errorf("BOT_API_DOMAIN must point to the local application in mock mode")
 			}
 		}
+	}
+	if cfg.CampaignReview.AI.Transport != "live" {
+		cfg.CampaignReview.AI.OpenAI.Mock = true
 	}
 
 	cfg.CampaignReview.Diagnostics = campaignReviewDiagnostics(cfg, promptErr, policyErr)

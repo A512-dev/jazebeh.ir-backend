@@ -677,20 +677,35 @@ Status: implemented.
 
 Next milestone: Milestone 10 — production deployment verification.
 
-## Milestone 10 — production deployment verification
+## Milestone 10 — environment defaults and deployment verification
 
-Status: planned; not implemented.
+Status: implementation in progress; live staging verification is blocked by
+the unavailable local Docker runtime and has not been claimed complete.
 
-Planned scope:
-- Enable `CAMPAIGN_REVIEW_ENABLED` and `CAMPAIGN_REVIEW_TEST_ENABLED` in an
-  isolated staging deployment with the production bundle mounted read-only.
-- Exercise approved, suspicious, provider-failure, duplicate and uncertain
-  preview paths through the deployed Nginx route, confirming the 300-second
-  proxy budget and configured `CAMPAIGN_REVIEW_TEST_TIMEOUT`.
-- Verify notification at-most-once behavior, the customer-wide cooldown and
-  absence of pre-provider delivery retries.
-- Extend production preflight checks and record deployment and rollback
-  evidence.
+Implemented in this milestone:
+- Development and staging config defaults enable regular review, preview review,
+  and AI with mock transport; explicit false values remain opt-outs. Production
+  defaults remain disabled.
+- Staging Compose exposes those opt-outs and keeps the campaign scheduler review
+  gates disabled.
+- `CAMPAIGN_REVIEW_AI_TRANSPORT=mock|live` is independent of
+  `EXTERNAL_SERVICES_MODE`; staging can select live campaign-review AI while
+  other services remain mocked. The configured private key and endpoint are
+  passed only to the application, and live transport requires a restricted proxy.
+- Development fixture policy is rejected in production. Missing or invalid
+  review configuration continues to produce sanitized technical diagnostics.
+- Updated staging, production configuration, fixture-bundle, and milestone
+  guidance in their existing documents.
+
+Still required before completion:
+- Configure and verify a destination-restricted staging egress proxy; default
+  staging network isolation remains unchanged.
+- Deploy with Docker on the staging host and exercise approved, suspicious,
+  provider-failure, duplicate and uncertain preview through Nginx. Verify the
+  300-second proxy budget, notification at-most-once behavior, customer-wide
+  cooldown, and absence of pre-provider retries.
+- Extend production preflight as needed and record staging deployment and
+  rollback evidence.
 
 Exit criteria:
 - Staging verification passes, production flags remain disabled until approved,
