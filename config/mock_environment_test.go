@@ -18,6 +18,14 @@ func TestDevelopmentTemplateLoadsWithMissingProviderCredentials(t *testing.T) {
 			t.Setenv(key, value)
 		}
 	}
+	for _, key := range []string{
+		"CAMPAIGN_REVIEW_ENABLED",
+		"CAMPAIGN_REVIEW_TEST_ENABLED",
+		"CAMPAIGN_REVIEW_AI_ENABLED",
+		"CAMPAIGN_REVIEW_AI_TRANSPORT",
+	} {
+		t.Setenv(key, "")
+	}
 	t.Setenv("DB_PASSWORD", "test-password")
 	t.Setenv("CAMPAIGN_REVIEW_POLICY_FILE", "./campaign-review/policy.development.json")
 	t.Setenv("CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT", "./campaign-review/system-prompt.development.txt")
@@ -123,6 +131,14 @@ func TestStagingRequiresInternalGlitchTipDSN(t *testing.T) {
 			t.Setenv(key, value)
 		}
 	}
+	for _, key := range []string{
+		"CAMPAIGN_REVIEW_ENABLED",
+		"CAMPAIGN_REVIEW_TEST_ENABLED",
+		"CAMPAIGN_REVIEW_AI_ENABLED",
+		"CAMPAIGN_REVIEW_AI_TRANSPORT",
+	} {
+		t.Setenv(key, "")
+	}
 	t.Setenv("DB_PASSWORD", "test-password")
 	t.Setenv("JWT_SECRET_KEY", "staging-test-secret-0123456789abcdef")
 	t.Setenv("SMART_TAG_EVALUATION_OPENAI_MODEL", "mock")
@@ -131,7 +147,24 @@ func TestStagingRequiresInternalGlitchTipDSN(t *testing.T) {
 		t.Fatalf("public staging DSN error = %v, want internal endpoint rejection", err)
 	}
 	t.Setenv("SENTRY_DSN", "http://key@sentry-beta:8000/sentry/1")
-	if _, err := LoadProductionConfig(); err != nil {
+	cfg, err := LoadProductionConfig()
+	if err != nil {
 		t.Fatalf("internal staging DSN error = %v", err)
+	}
+	if !cfg.CampaignReview.Enabled || !cfg.CampaignReview.TestEnabled || !cfg.CampaignReview.AI.Enabled {
+		t.Fatalf("staging campaign review defaults = enabled:%t preview:%t AI:%t; want all enabled", cfg.CampaignReview.Enabled, cfg.CampaignReview.TestEnabled, cfg.CampaignReview.AI.Enabled)
+	}
+	if cfg.CampaignReview.AI.Transport != "mock" || !cfg.CampaignReview.AI.OpenAI.Mock {
+		t.Fatalf("staging campaign review transport = %q mock:%t; want mock transport", cfg.CampaignReview.AI.Transport, cfg.CampaignReview.AI.OpenAI.Mock)
+	}
+	t.Setenv("CAMPAIGN_REVIEW_ENABLED", "false")
+	t.Setenv("CAMPAIGN_REVIEW_TEST_ENABLED", "false")
+	t.Setenv("CAMPAIGN_REVIEW_AI_ENABLED", "false")
+	cfg, err = LoadProductionConfig()
+	if err != nil {
+		t.Fatalf("explicit staging opt-out stopped startup: %v", err)
+	}
+	if cfg.CampaignReview.Enabled || cfg.CampaignReview.TestEnabled || cfg.CampaignReview.AI.Enabled {
+		t.Fatalf("explicit staging opt-out was ignored: regular:%t preview:%t AI:%t", cfg.CampaignReview.Enabled, cfg.CampaignReview.TestEnabled, cfg.CampaignReview.AI.Enabled)
 	}
 }

@@ -722,6 +722,9 @@ acceptance could not run in this workspace.
 
 Completed checks:
 - `GOCACHE=/tmp/jazebeh-m10-go-cache GOPROXY=off go test ./config ./app/services ./business_flow ./repository -count=1` — pass.
+- Config tests clear review environment variables and confirm development and
+  staging default all three review gates on with mock transport; explicit false
+  values remain supported as opt-outs.
 - `GOCACHE=/tmp/jazebeh-m10-go-cache GOPROXY=off make ci-test-unit` — pass, including race detection. Local socket access was required for the scheduler `httptest` server.
 - `GOCACHE=/tmp/jazebeh-m10-go-cache make build` and `make vet` — pass.
 - `python3 scripts/test_staging_edge_config.py` — pass; staging and beta Compose YAML parse successfully.
