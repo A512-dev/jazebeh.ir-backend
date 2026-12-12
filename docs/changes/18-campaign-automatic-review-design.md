@@ -712,3 +712,27 @@ Still required before completion:
 Exit criteria:
 - Staging verification passes, production flags remain disabled until approved,
   and operators can manually diagnose a stuck or uncertain preview attempt.
+
+## Milestone 11 — final acceptance
+
+Status: incomplete; local code checks passed, but database and deployed staging
+acceptance could not run in this workspace.
+
+Completed checks:
+- `GOCACHE=/tmp/jazebeh-m10-go-cache GOPROXY=off go test ./config ./app/services ./business_flow ./repository -count=1` — pass.
+- `GOCACHE=/tmp/jazebeh-m10-go-cache GOPROXY=off make ci-test-unit` — pass, including race detection. Local socket access was required for the scheduler `httptest` server.
+- `GOCACHE=/tmp/jazebeh-m10-go-cache make build` and `make vet` — pass.
+- `python3 scripts/test_staging_edge_config.py` — pass; staging and beta Compose YAML parse successfully.
+- `make graphify-update` — pass after indexed source changes.
+
+Blocked checks:
+- Docker is unavailable in this environment, so isolated Compose startup,
+  migration up/down/re-up, and deployed regular/preview flows were not run.
+- `pg_isready` reports no local PostgreSQL server; no isolated database DSN was
+  supplied.
+- Staging live-AI egress proxy and deployed Nginx route verification remain
+  unconfigured. No staging send or notification was attempted.
+
+Acceptance is not complete. Production review flags remain disabled by default.
+Request confirmation for the final milestone commit only after the remaining
+database and deployed staging checks pass and their evidence is recorded here.
