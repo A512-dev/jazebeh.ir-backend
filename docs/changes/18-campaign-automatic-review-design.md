@@ -515,3 +515,93 @@ Remaining problems:
   deployment verification remain for milestones 8–10.
 
 Next milestone: Milestone 8 — add the single-number preview idempotency gate.
+
+## Milestone 8 — single-number preview idempotency gate
+
+Completed changes:
+- Added a separate preview orchestration path for
+  `POST /api/v1/campaigns/:uuid/test-send`, enabled only by
+  `CAMPAIGN_REVIEW_TEST_ENABLED`. With the gate disabled the endpoint keeps its
+  legacy cooldown and best-effort asynchronous behavior and does not require an
+  idempotency key.
+- When the gate is enabled, `Idempotency-Key` is required and bounded to 128
+  characters (not bytes). The flow claims one
+  `campaign_review_preview_attempts` row per customer and key before any preview
+  preparation or provider work. The row freezes the campaign UUID, normalized
+  recipient, full campaign specification fingerprint and exact rendered body,
+  short-link result and billed factors.
+- Added guarded repository transitions for preparation, review and delivery.
+  Every transition updates only mutable columns and only from the expected
+  state, so concurrent requests cannot overwrite another worker's review or
+  delivery outcome. Delivery can only be claimed for a completed, approved
+  review with a complete score, and only once.
+- Retries read the stored attempt instead of resending. Accepted delivery
+  returns the original result as a duplicate; failed, claimed, uncertain,
+  blocked, incomplete and processing attempts return stable error codes without
+  another provider call. A key reused with a different campaign, recipient or
+  campaign specification returns an idempotency conflict.
+- Added the exact preview review path. It reuses the deterministic and AI
+  stages against the exact delivered body, calculates SMS parts from that body
+  without adding the opt-out suffix twice, and never writes a regular campaign
+  review, campaign status, approval progress or notification row.
+- Provider dispatch in the gated path is synchronous with a detached 60-second
+  timeout. A provider error or panic after contact records `uncertain`, not
+  `failed`, and is never retried automatically. Persistence failure after a
+  provider accepts the message returns success with a warning rather than
+  inviting a duplicate send.
+- Added `review_id` and `review_result` to successful and failed responses and
+  mapped stable preview errors to 400, 409, 422, 502 and 503. Audit writes are
+  best-effort and tolerate a nil audit repository.
+- Wired the preview repository in `main.go` with the test-review flag and added
+  focused tests for fingerprints, preparation round trips, stored outcomes,
+  conflicts, blocked and incomplete reviews, preparation failure, review
+  failure and invalid result handling, uncertain and claimed deliveries,
+  failed delivery replay, provider-failure classification, approved send-once,
+  the per-customer cooldown, the disabled-flag legacy path, duplicate
+  responses, exact body part counts, and the test double used by the delivery
+  tests.
+- Split the claimed-attempt state machine from key validation and cooldown
+  (`runClaimedCampaignTestPreview`) and extracted provider-failure recording
+  (`failCampaignTestPreviewDelivery`) so the transition and classification
+  behavior is directly testable without bypassing the public request gate.
+
+Checks and results:
+- `go build ./...`, `go vet` on the changed packages, and `gofmt` on the edited
+  files: pass.
+- `go test ./business_flow/... ./models/... ./app/services/...
+  ./app/handlers/... ./repository/... -count=1`: pass.
+- `make ci-test-unit` (`go test -race` for DTO, middleware, scheduler and
+  business-flow packages): pass.
+- Focused preview tests
+  `go test ./business_flow/ -run 'CampaignTestPreview|PreviewPreparation|ResolveExistingCampaignTestPreview|DeliverCampaignTestPreview|FailCampaignTestPreview|CampaignTestSendCooldown|CampaignTestSendWithoutPreviewFlag|CampaignReviewRenderedBodyPartCount' -count=1`:
+  pass, including a `-race` run. The new cases verify that preparation,
+  review and invalid-result failures are terminal without a delivery claim,
+  that an approved complete review claims and sends exactly once before a
+  replay returns the stored duplicate, that a provider error is recorded
+  as `failed` before contact or `uncertain` after contact, that the customer
+  cooldown rejects a second claim, and that the disabled flag keeps the
+  idempotency-free legacy response and audit path.
+- Confirmed migration `0183_extend_campaign_review_audit.sql` defines every
+  preview transition field, including `score_complete`, `delivery_state`,
+  `technical_error_code`, and the unique customer/idempotency-key constraint.
+- Regenerated `docs/docs.go`, `docs/swagger.json`, and `docs/swagger.yaml` for
+  the conditional `Idempotency-Key` header, the review-aware endpoint
+  description, the added response fields, and the 422/502/503 mappings.
+- `go test ./repository -run TestCampaignReviewRepositoryIntegration -race
+  -count=1` against the development PostgreSQL server passed, including a new
+  subtest that races two claims for the same customer/idempotency key, verifies
+  one winner and one `ErrCampaignReviewPreviewAttemptExists`, then exercises
+  the guarded preparation, review, delivery-claim and delivery-record
+  transitions including rejection of a second delivery claim.
+
+Remaining problems:
+- An uncertain delivery is terminal by design; resolving it requires an
+  operator or a future audited admin path. There is no automatic lease recovery
+  for a process crash after a claim.
+- A review failure is terminal for that idempotency key, so a transient
+  provider outage requires a new key and waits for the existing customer-wide
+  cooldown. The cooldown remains global per customer rather than per campaign.
+- Nginx still has no route-specific `/test-send` timeout; the 120-second request
+  budget can exceed the generic proxy timeout documented in Milestone 2.
+- Admin review APIs, summary diagnostics and final deployment verification
+  remain for milestones 9–10.
