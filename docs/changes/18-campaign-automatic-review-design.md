@@ -741,7 +741,8 @@ Completed checks:
 Blocked checks:
 - This checkout has no `.env.staging`, provisioned staging secrets/certificates,
   frontend image, or remote deployment workflow. The staging deployment script
-  was not run and no live staging containers were changed.
+  was not run and no live staging containers were changed. The staging hostname
+  also did not resolve from this workspace, so its health route was inaccessible.
 - The destination-restricted live-AI proxy and deployed Nginx route verification
   remain unconfigured. No staging send or notification was attempted.
 
