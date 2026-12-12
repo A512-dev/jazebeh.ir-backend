@@ -6,15 +6,15 @@ production scheduler script filters the review environment as a single group.
 
 Production documentation follow-up: added host bundle creation, editing,
 container paths, release updates, and rollback instructions to the deployment
-guide. The new review gates and production prompt remain unfinished; the guide
-keeps enforcement disabled until implementation and verification are complete.
+guide. Review is enabled by default in development and staging with mock AI;
+production defaults remain disabled pending deployment verification.
 
 This note tracks the implementation of the fixed campaign review contract on top
 of the skeleton recorded in
 [17-campaign-review-scoring-skeleton.md](17-campaign-review-scoring-skeleton.md).
 The skeleton (milestones 1–5 there) already ships: typed review decisions and the
 frozen `CampaignReviewInput`, one persisted `campaign_reviews` row per campaign,
-a configured-but-disabled AI policy, the two-stage orchestrator, and the
+a configured AI policy, the two-stage orchestrator, and the
 post-finalization dispatch goroutine. Everything below extends that base; the
 skeleton's public behavior stays intact until a milestone explicitly changes it.
 
@@ -22,7 +22,9 @@ Working branch: `feat/campaign-automatic-review`, created from `arshiaDev`
 because `dev` does not contain the skeleton commits (`1abef06b` … `683ab2bb`).
 `dev` and `arshiaDev` are untouched.
 
-Every enforcement flag stays disabled while implementation milestones land.
+Environment defaults: development and staging enable regular review, preview
+review, and AI with mock transport. Explicit false values opt out. Production
+keeps all review gates disabled by default until deployment verification passes.
 
 ## Milestone index
 
@@ -67,7 +69,7 @@ Located components (baseline, before any functional change):
 | Two-stage orchestrator and approval seam | `business_flow/campaign_review_flow.go` |
 | Finalization dispatcher goroutine (2 min bound, error swallowed) | `business_flow/campaign_flow_review.go`, called from `business_flow/campaign_flow.go` `UpdateCampaign` |
 | Runtime wiring | `main.go` (`NewCampaignReviewRepository`, `NewCampaignReviewAIReviewerFromConfig`, `NewCampaignReviewFlow`, `SetCampaignReviewFlow`) |
-| AI config (disabled by default) | `config/production.go` `CampaignReviewConfig` / `CampaignReviewAIConfig` |
+| AI config (environment-specific defaults) | `config/production.go` `CampaignReviewConfig` / `CampaignReviewAIConfig` |
 | Env/Compose forwarding | `env.template`, `docker-compose.beta.yml`, `config/*.env.example`, `docs/PRODUCTION_CONFIGURATION.md` |
 
 Rendering, pricing and delivery surfaces the contract must reuse:

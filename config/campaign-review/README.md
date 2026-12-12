@@ -3,12 +3,15 @@
 Tracked templates and development fixtures for the automatic campaign review
 feature described in
 [`docs/changes/18-campaign-automatic-review-design.md`](../../docs/changes/18-campaign-automatic-review-design.md).
-Nothing in this directory is runtime configuration. The application will read a
-private, operator-managed bundle; these files show its shape and let development
-exercise it with synthetic data.
+This directory contains production templates and development fixtures.
+Production uses a private, operator-managed bundle. Development and staging use
+the checked-in development policy and prompt fixtures so review runs by default
+without live AI credentials.
 
-Development and staging default to enabled with mock AI; explicit false values
-opt out. Production defaults all enforcement flags to `false`:
+Development and staging default to enabled, including regular campaign review,
+test preview review, and AI evaluation with mock transport. Explicit false
+values opt out. The following example is for production, which defaults all
+enforcement flags to `false`:
 
 ```dotenv
 CAMPAIGN_REVIEW_ENABLED=false
@@ -19,11 +22,13 @@ CAMPAIGN_REVIEW_AI_TRANSPORT=live
 
 The `template` profile can never enable review. Startup loads and validates the
 manifest only when `CAMPAIGN_REVIEW_ENABLED` or `CAMPAIGN_REVIEW_TEST_ENABLED`
-is `true`; an invalid bundle or profile produces a sanitized diagnostic instead of stopping the application. Until an
-enforcement gate is enabled, this directory remains documentation plus
-fixtures.
+is `true`; an invalid bundle or profile produces a sanitized diagnostic instead
+of stopping the application. When both enforcement gates are disabled, the
+development fixtures remain unused.
 
 ## Configuration
+
+Production environment sample:
 
 ```dotenv
 CAMPAIGN_REVIEW_ENABLED=false
@@ -36,8 +41,8 @@ CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT=/etc/yamata/campaign-review/system-prompt.txt
 
 | Variable | Meaning |
 |---|---|
-| `CAMPAIGN_REVIEW_ENABLED` | Runs automatic review for finalized production campaigns. Disabled by default. |
-| `CAMPAIGN_REVIEW_TEST_ENABLED` | Enables the guarded test/preview path. Disabled by default. |
+| `CAMPAIGN_REVIEW_ENABLED` | Runs automatic review for finalized campaigns. Enabled by default in development/staging; disabled by default in production. |
+| `CAMPAIGN_REVIEW_TEST_ENABLED` | Enables the guarded test/preview path. Enabled by default in development/staging; disabled by default in production. |
 | `CAMPAIGN_REVIEW_POLICY_FILE` | Manifest path. Required whenever either enforcement gate is enabled. |
 | `CAMPAIGN_REVIEW_TEST_TIMEOUT` | Total preview timeout. Must exceed the AI plus SMS timeouts, because the endpoint passes it through to both stages. |
 | `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` | Path to the prompt text. Required when AI is enabled against live services or either enforcement gate is on; an optional startup falls back to that literal filename and treats a missing file as unconfigured. |
