@@ -1,5 +1,14 @@
 # 18. Campaign automatic review — implementation ledger
 
+Follow-up: removed the policy/prompt hash at the user’s request and separated
+scheduler review settings from the API; review is not a scheduler task. The
+production scheduler script filters the review environment as a single group.
+
+Production documentation follow-up: added host bundle creation, editing,
+container paths, release updates, and rollback instructions to the deployment
+guide. The new review gates and production prompt remain unfinished; the guide
+keeps enforcement disabled until implementation and verification are complete.
+
 This note tracks the implementation of the fixed campaign review contract on top
 of the skeleton recorded in
 [17-campaign-review-scoring-skeleton.md](17-campaign-review-scoring-skeleton.md).
@@ -144,7 +153,65 @@ Next milestone:
 Milestone 2 — parse and validate the manifest and phrase/prompt files, add
 `CAMPAIGN_REVIEW_ENABLED`, `CAMPAIGN_REVIEW_TEST_ENABLED`,
 `CAMPAIGN_REVIEW_POLICY_FILE` and `CAMPAIGN_REVIEW_TEST_TIMEOUT`, fix
-`CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` path handling, compute the policy hash, and
-wire the read-only `/etc/yamata/campaign-review` mount with
-`create_host_path: false`, keeping every flag disabled.
+`CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` path handling, and
+wire the read-only `/etc/yamata/campaign-review` mount so the application can
+start with a missing host bundle, keeping every flag disabled.
+
+
+## Milestone 2 — configuration loading and deployment wiring
+
+Completed changes:
+- Added strict policy and phrase-file parsing, profile/environment validation,
+  prompt path loading, and sanitized diagnostics. Stable diagnostic codes
+  include `POLICY_CONFIGURATION_INVALID`, `AI_DISABLED`, and
+  `AI_CONFIGURATION_INVALID`; they are passed to the review flow without
+  becoming content violations or penalty points.
+- AI reviewer setup failures use an unavailable reviewer that makes no provider
+  calls. Missing/corrupt policies and prompts, invalid profiles and UUIDs,
+  placeholder prompts, disabled AI, missing model/credentials, and invalid
+  timeout values are covered.
+- Wired the two enforcement gates, policy path and preview timeout. Production
+  and staging gates stay disabled. The API loads the policy only when an
+  enforcement gate is enabled; the campaign scheduler does not receive review
+  settings or mount the private bundle.
+- Compose mounts private files read-only, excludes private bundle names from
+  Git and the image, and can create a missing host bundle directory so the app
+  can start. An empty bundle reports diagnostics when review is attempted.
+- No policy/prompt digest was restored. The existing campaign input hash is
+  retained for later approval checks.
+
+Proxy behavior: `/test-send` has no route-specific Nginx timeout. In beta and
+staging it falls through to the generic `/api/` route, which inherits Nginx's
+60-second proxy read/send defaults; this is shorter than the default 120-second
+preview budget and can end the response early. The test-send exception remains
+absent.
+
+Checks and results:
+- `gofmt` on changed Go files: pass.
+- `GOCACHE=/tmp/campaign-review-go-cache go test ./config/... ./app/services/... ./business_flow/... -count=1`: pass.
+- `GOCACHE=/tmp/campaign-review-go-cache go build ./...`: pass.
+- `GOCACHE=/tmp/campaign-review-go-cache go vet ./config/... ./app/handlers/...`: pass.
+- `bash -n scripts/deploy-campaign-scheduler-beta.sh`, `git diff --check`,
+  and PyYAML parsing of both Compose files: pass.
+- Added checks that the bundle bind mount creates a missing host directory,
+  stays read-only, and the proxy files add no `/test-send` timeout exception.
+  Missing files yield sanitized configuration diagnostics, and valid
+  development fixtures load under mocked external services.
+- `make graphify-update`: pass.
+- Full `docker compose config` and container startup could not run: the Docker
+  Snap launcher refuses to start because the host's `snapd.apparmor` service is
+  unavailable. YAML parsing and focused static checks passed; this leaves the
+  real Compose startup behavior unverified in this environment.
+
+Remaining problems: Final suspicious review results, preserving deterministic
+findings, preview blocking, notification deduplication and admin diagnostics
+require milestones 3–10. Diagnostics are carried into the existing skeleton but
+are not yet translated into authoritative final results. The current proxy
+timeout interaction is documented and route configuration is checked; the
+end-to-end timeout behavior remains to be exercised during preview integration.
+Development and staging must not enable the gates before these enforcement
+paths work.
+
+Next milestone: Resume milestone 3 audit model and storage review after this
+commit, preserving the existing unfinished changes for reassessment.
 

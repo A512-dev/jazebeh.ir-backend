@@ -320,3 +320,11 @@ func TestNewCampaignReviewAIReviewerFromConfigEnabledRequiresAPICredential(t *te
 		t.Fatalf("reviewer = %#v, want nil when the transport cannot be built", reviewer)
 	}
 }
+
+func TestUnavailableCampaignReviewAIReviewerReturnsTechnicalError(t *testing.T) {
+	reviewer := NewUnavailableCampaignReviewAIReviewer("AI_CONFIGURATION_INVALID", "review settings are invalid")
+	result, err := reviewer.Review(context.Background(), models.CampaignReviewInput{})
+	if err == nil || result.Decision != models.ReviewUnconfigured || result.Error == nil || result.Error.Code != "AI_CONFIGURATION_INVALID" {
+		t.Fatalf("unavailable reviewer = %+v, %v", result, err)
+	}
+}

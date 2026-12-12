@@ -33,6 +33,82 @@ pgAdmin proxy edge, `172.29.0.0/28` for the pgAdmin-to-PostgreSQL link,
 proxy-to-pgAdmin link, so all four subnets must be available on the host. See
 [PGADMIN_DEPLOYMENT.md](PGADMIN_DEPLOYMENT.md) before the first deployment.
 
+## Campaign review policy bundle
+
+The new automatic review and the third-page single-number preview gate are
+not complete. Leave all three review flags false until the remaining milestones
+and production verification are complete. The versioned production prompt is
+also not available yet; the example prompt is a placeholder and cannot be
+used to enable enforcement.
+
+Compose creates a missing host mount directory so the application can start
+with an empty review bundle. Review then records sanitized configuration
+diagnostics if an enforcement gate is enabled. Create a private release
+directory before enabling review, and copy the templates into it (choose an
+appropriate owner and permissions):
+
+```bash
+sudo mkdir -p /srv/jazebeh/campaign-review/releases/v1
+sudo cp config/campaign-review/policy.example.json /srv/jazebeh/campaign-review/releases/v1/policy.json
+sudo cp config/campaign-review/prohibited-phrases.example.txt /srv/jazebeh/campaign-review/releases/v1/prohibited-phrases.txt
+sudo cp config/campaign-review/system-prompt.example.txt /srv/jazebeh/campaign-review/releases/v1/system-prompt.txt
+```
+
+These copies are placeholders, not a usable production policy. Edit the host
+copies with your preferred editor; for example,
+`sudoedit /srv/jazebeh/campaign-review/releases/v1/policy.json`. In the JSON,
+set `profile` to `production`, replace both `REPLACE_ME` versions with real
+immutable version identifiers, and populate both exemption lists with verified
+permanent account UUIDs. Configure exact authorized shortener hostnames and,
+if available, verified brand-to-host mappings. Install the actual prohibited
+phrase list in `prohibited-phrases.txt` and set its version in the manifest.
+The manifest's phrase-file path is relative to the manifest directory unless
+absolute. Replace `system-prompt.txt` with the completed production-capable
+prompt once it is available. The tracked example phrases and prompt are not
+production inputs. See [`config/campaign-review/README.md`](../config/campaign-review/README.md)
+for the manifest and phrase format.
+
+Give the application container user read and directory traversal access, while
+restricting host access to authorized operators. Do not put credentials in the
+bundle or commit the private files. Configure `.env.beta`:
+
+```dotenv
+CAMPAIGN_REVIEW_CONFIG_DIR=/srv/jazebeh/campaign-review/releases/v1
+CAMPAIGN_REVIEW_POLICY_FILE=/etc/yamata/campaign-review/policy.json
+CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT=/etc/yamata/campaign-review/system-prompt.txt
+CAMPAIGN_REVIEW_ENABLED=false
+CAMPAIGN_REVIEW_TEST_ENABLED=false
+CAMPAIGN_REVIEW_AI_ENABLED=false
+CAMPAIGN_REVIEW_OPENAI_API_KEY_ENV=OPENAI_API_KEY
+CAMPAIGN_REVIEW_OPENAI_MODEL=
+CAMPAIGN_REVIEW_OPENAI_TIMEOUT=60s
+CAMPAIGN_REVIEW_TEST_TIMEOUT=120s
+```
+
+`CAMPAIGN_REVIEW_CONFIG_DIR` is a host path used by Compose. The policy and
+prompt variables are paths inside the container. Compose mounts the directory
+read-only, which prevents container writes but still allows authorized host
+operators to edit their host copies. If the source is missing, Compose creates
+an empty directory that contains none of the private configuration files.
+Supply the approved model and API key via
+the existing private environment handling. If preview enforcement is enabled
+later, its timeout must exceed the AI timeout plus `SMS_TIMEOUT` and be less than the server write timeout. The existing proxy timeout may end the HTTP response sooner.
+
+Apply the required migrations before enabling review. Once implementation is
+complete, validate the bundle, container access, provider settings and the
+effective policy version, then enable AI and the desired enforcement
+gates together. The test gate covers only the third-page `/test-send` preview;
+finalized campaigns with `phase=test` use regular review. The isolated scheduler disables review settings and does not need the review
+bundle.
+
+For a policy update, copy the existing release to a new directory such as
+`releases/v2`, edit and validate that copy, update its policy and phrase
+versions as appropriate, change `CAMPAIGN_REVIEW_CONFIG_DIR`, and recreate the
+application and scheduler through the normal deployment procedure. Avoid
+editing an active release in place. To roll back enforcement, set both review
+gates and the AI flag to false and redeploy; retain audit data and a compatible
+schema. Do not enable the new gates until their implementation is complete.
+
 ## Prerequisites
 
 - A Linux host with Docker Engine and Docker Compose v2.

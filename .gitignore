@@ -51,6 +51,13 @@ config.production.json
 deployments/environments/*/
 !deployments/environments/.gitkeep
 
+# Private campaign-review runtime bundle (tracked examples and development
+# fixtures stay in Git)
+config/campaign-review/policy.json
+config/campaign-review/prohibited-phrases.txt
+config/campaign-review/system-prompt.txt
+config/campaign-review/*.private.*
+
 # Security and Secrets
 *.pem
 *.key

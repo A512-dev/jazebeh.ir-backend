@@ -15,8 +15,38 @@ CAMPAIGN_REVIEW_TEST_ENABLED=false
 CAMPAIGN_REVIEW_AI_ENABLED=false
 ```
 
-The `template` profile can never enable review. Loading and environment wiring
-arrive in a later milestone; until then this directory is documentation only.
+The `template` profile can never enable review. Startup loads and validates the
+manifest only when `CAMPAIGN_REVIEW_ENABLED` or `CAMPAIGN_REVIEW_TEST_ENABLED`
+is `true`; an invalid bundle or profile produces a sanitized diagnostic instead of stopping the application. Until an
+enforcement gate is enabled, this directory remains documentation plus
+fixtures.
+
+## Configuration
+
+```dotenv
+CAMPAIGN_REVIEW_ENABLED=false
+CAMPAIGN_REVIEW_TEST_ENABLED=false
+CAMPAIGN_REVIEW_POLICY_FILE=/etc/yamata/campaign-review/policy.json
+CAMPAIGN_REVIEW_TEST_TIMEOUT=120s
+CAMPAIGN_REVIEW_AI_ENABLED=false
+CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT=/etc/yamata/campaign-review/system-prompt.txt
+```
+
+| Variable | Meaning |
+|---|---|
+| `CAMPAIGN_REVIEW_ENABLED` | Runs automatic review for finalized production campaigns. Disabled by default. |
+| `CAMPAIGN_REVIEW_TEST_ENABLED` | Enables the guarded test/preview path. Disabled by default. |
+| `CAMPAIGN_REVIEW_POLICY_FILE` | Manifest path. Required whenever either enforcement gate is enabled. |
+| `CAMPAIGN_REVIEW_TEST_TIMEOUT` | Total preview timeout. Must exceed the AI plus SMS timeouts, because the endpoint passes it through to both stages. |
+| `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` | Path to the prompt text. Required when AI is enabled against live services or either enforcement gate is on; an optional startup falls back to that literal filename and treats a missing file as unconfigured. |
+| `CAMPAIGN_REVIEW_CONFIG_DIR` | Host-only Compose variable for the bundle source; defaults to `/etc/yamata/campaign-review`. Compose creates the host directory if it is missing, then mounts it read-only at that same container path. An empty bundle produces configuration diagnostics when review is enabled. |
+
+Enabling either gate also requires `CAMPAIGN_REVIEW_AI_ENABLED=true` with a
+complete AI configuration. A development profile requires mocked external
+services; a production profile requires `APP_ENV=production` and live external
+services. The `template` profile is rejected whenever enforcement is enabled.
+
+Startup normalizes hostnames and UUIDs and validates the phrase file. Review configuration errors produce sanitized diagnostics while the application continues. The current review skeleton still routes unfinished reviews to manual handling; suspicious results and preview blocking require later milestones. The preview timeout must be below the server write timeout. The existing proxy timeout can end the HTTP response sooner.
 
 ## Files
 
@@ -26,7 +56,7 @@ arrive in a later milestone; until then this directory is documentation only.
 | `policy.development.json` | Development fixture manifest: `profile: development`, synthetic UUIDs, references `prohibited-phrases.development.txt`. Valid only with mocked external services. |
 | `prohibited-phrases.example.txt` | Clearly synthetic placeholder. It is not, and must not be presented as, the real prohibited list. |
 | `prohibited-phrases.development.txt` | Synthetic development phrases that exercise comma splitting and a leading `!`. |
-| `system-prompt.example.txt` | Starts with `TEMPLATE_NOT_CONFIGURED`. Enabled production startup must reject it. |
+| `system-prompt.example.txt` | Starts with `TEMPLATE_NOT_CONFIGURED`. It is invalid for enabled review. |
 | `system-prompt.development.txt` | Development prompt for the same findings contract as production. Not the production prompt. |
 
 `prohibited_phrases.file` is resolved relative to the manifest's own directory,
@@ -36,7 +66,7 @@ so keep the manifest, phrase file and prompt together when copying a bundle.
 
 | `profile` | Behavior |
 |---|---|
-| `template` | Placeholder only. Review cannot be enabled, and startup must reject unresolved `REPLACE_ME` markers. |
+| `template` | Placeholder only. Review cannot use this profile or unresolved `REPLACE_ME` markers. |
 | `development` | Allowed only when every external service is mocked. Synthetic UUIDs and synthetic phrases only. |
 | `production` | Requires `profile: production`, a real immutable `version`, both UUID lists populated with verified permanent owning accounts, and a real phrase file and prompt. |
 
@@ -143,8 +173,14 @@ milestone and in `docs/DEVELOPMENT.md`.
 
 - Keep the real bundle in a private, versioned host directory, for example
   `/srv/jazebeh/campaign-review/releases/v1`.
-- Mount it read-only at `/etc/yamata/campaign-review` and set
-  `create_host_path: false` so a missing directory fails loudly.
+- Mount it read-only at `/etc/yamata/campaign-review`. Compose creates a
+  missing host directory so the production container can start; an empty bundle
+  is reported through sanitized diagnostics when review is attempted. Compose
+  reads the host-only `CAMPAIGN_REVIEW_CONFIG_DIR` variable for the source.
+- The isolated campaign scheduler disables review settings and does not mount
+  the review bundle; the API owns review.
+- Set `CAMPAIGN_REVIEW_POLICY_FILE`, `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` and the
+  phrase-file reference inside the manifest to the same bundle paths.
 - Copy `policy.example.json` to `policy.json`, set `profile: production`, a real
   immutable `version`, both UUID lists, install the real phrase list as
   `prohibited-phrases.txt` (or update its reference) and set its version, and

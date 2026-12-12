@@ -259,7 +259,7 @@ trap cleanup EXIT
 			omit["OXA_API_KEY"] = 1
 			omit["OPENAI_API_KEY"] = 1
 		}
-		!($1 in override) && !($1 in omit) { print }
+		!($1 in override) && !($1 in omit) && $1 !~ /^CAMPAIGN_REVIEW_/ { print }
 	' >"$RUNTIME_ENV"
 
 cat >>"$RUNTIME_ENV" <<'EOF'
