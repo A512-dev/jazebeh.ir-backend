@@ -271,6 +271,12 @@ func NewCampaignReviewAIReviewerFromConfig(
 			return nil, fmt.Errorf("%w: invalid AI endpoint", ErrCampaignReviewPolicyIncomplete)
 		}
 	}
+	if cfg.Transport == "live" {
+		// Campaign-review transport is intentionally independent from the
+		// external-services mode so staging can opt in without live SMS, OTP,
+		// payments, or smart-tag clients.
+		factory.Mock = false
+	}
 	client, err := factory.OpenAI(cfg.OpenAI)
 	if err != nil {
 		return nil, fmt.Errorf("campaign review OpenAI client: %w", err)

@@ -231,6 +231,8 @@ func TestValidateCampaignReviewPolicyEnvironment(t *testing.T) {
 		{name: "template cannot enforce", policy: &CampaignReviewPolicy{Profile: CampaignReviewProfileTemplate}, wantErr: "cannot enable review"},
 		{name: "development needs mocks", policy: &CampaignReviewPolicy{Profile: CampaignReviewProfileDevelopment}, wantErr: "external services are live"},
 		{name: "development with mocks", policy: &CampaignReviewPolicy{Profile: CampaignReviewProfileDevelopment}, environment: "staging", mockExternal: true},
+		{name: "development fixture allowed for development", policy: &CampaignReviewPolicy{Profile: CampaignReviewProfileDevelopment}, environment: "development", mockExternal: true},
+		{name: "development fixture rejected in production", policy: &CampaignReviewPolicy{Profile: CampaignReviewProfileDevelopment}, environment: "production", mockExternal: true, wantErr: "not allowed in production"},
 		{name: "production needs live services", policy: &CampaignReviewPolicy{Profile: CampaignReviewProfileProduction}, environment: "production", mockExternal: true, wantErr: "external services are mocked"},
 		{name: "production needs production environment", policy: &CampaignReviewPolicy{Profile: CampaignReviewProfileProduction}, environment: "staging", wantErr: "APP_ENV"},
 		{name: "production ready", policy: &CampaignReviewPolicy{Profile: CampaignReviewProfileProduction}, environment: "production"},

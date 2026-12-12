@@ -30,10 +30,23 @@ Production-only operational tools now require `APP_ENV=production`; live publish
 
 For the production reference-data importer, use `sudo env APP_ENV=production EXTERNAL_SERVICES_MODE=live ... --confirm-maintenance-window` so `sudo` passes the environment to the launcher. Its transient service receives these environment settings explicitly. This import is production-only and should never use staging data or containers.
 
-Campaign review stays disabled in staging. The staging Compose overlay mounts
-`./config/campaign-review` read-only at `/etc/yamata/campaign-review` and points
-`CAMPAIGN_REVIEW_POLICY_FILE` and `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` at the
-development fixtures, but every enforcement gate remains `false`. Enabling a
-gate in staging would require the AI prompt and OpenAI mock settings and is
-rejected for a production profile; see
+Campaign review defaults on in staging and development with the checked-in
+development policy and mock AI. Set `CAMPAIGN_REVIEW_ENABLED=false`,
+`CAMPAIGN_REVIEW_TEST_ENABLED=false`, or `CAMPAIGN_REVIEW_AI_ENABLED=false` in
+the staging environment to opt out. The scheduler container keeps its review
+gates off. The staging Compose overlay mounts `./config/campaign-review`
+read-only at `/etc/yamata/campaign-review` and uses the development prompt and
+policy fixtures; production-profile policies remain invalid in staging.
+
+`CAMPAIGN_REVIEW_AI_TRANSPORT` defaults to `mock`. A staging-only live-AI
+exception may set it to `live` while `EXTERNAL_SERVICES_MODE=mock`; this affects
+only campaign review. Supply a production-capable prompt, model, and private
+`OPENAI_API_KEY` (or configure the named credential variable). The staging
+application remains on internal networks, so live AI also requires an
+operator-provisioned, destination-restricted HTTP proxy reachable from that
+network, configured with `CAMPAIGN_REVIEW_OPENAI_HTTP_PROXY`. The default
+egress verification must continue to pass with no live exception. Verify the
+proxy's allowlist and route separately before enabling live AI; this repository
+does not add broad direct egress. Missing or invalid live settings leave the
+application running and record technical review diagnostics. See
 [`config/campaign-review/README.md`](../config/campaign-review/README.md).

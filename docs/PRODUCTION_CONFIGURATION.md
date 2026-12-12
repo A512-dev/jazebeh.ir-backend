@@ -165,26 +165,30 @@ variable, not the prompt files, with the credential.
 
 For the complete private bundle setup and updates, see
 [`PRODUCTION_DEPLOYMENT.md`](PRODUCTION_DEPLOYMENT.md#campaign-review-policy-bundle).
-The automated review and third-page preview enforcement are implemented but
-remain disabled pending deployment verification; keep
+The automated review and third-page preview enforcement are implemented.
+Development and staging default to enabled with mock AI; explicit false values
+opt out. Production remains disabled pending deployment verification; keep
 `CAMPAIGN_REVIEW_ENABLED`, `CAMPAIGN_REVIEW_TEST_ENABLED` and
-`CAMPAIGN_REVIEW_AI_ENABLED` false until the remaining admin API milestones have
-been verified. `CAMPAIGN_REVIEW_TEST_ENABLED` refers only to the single-number
+`CAMPAIGN_REVIEW_AI_ENABLED` false there until deployment verification has
+passed. `CAMPAIGN_REVIEW_TEST_ENABLED` refers only to the single-number
 `/test-send` preview, not campaigns with `phase=test`. The `/test-send` route
 has a 300-second proxy budget; keep `CAMPAIGN_REVIEW_TEST_TIMEOUT` below it.
 
-Campaign review AI ships disabled (`CAMPAIGN_REVIEW_AI_ENABLED=false`), so no
-prompt file is needed and every finalized campaign continues to manual admin
-review. When the stage is enabled in production, the file named by
+Campaign review AI ships disabled in production, so no prompt file is needed
+there and every finalized campaign continues to manual admin review. When the
+stage is enabled in production, the file named by
 `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` must exist in the container (mount it
 read-only, like the smart-tag prompt files). Missing or invalid review settings
 produce sanitized diagnostics instead of aborting startup and leave the review
 in manual handling. With an enabled valid policy, a complete approved review can
-use the guarded automatic approval transaction; keep the review flags false
-until the remaining preview and admin API milestones have been implemented and
-verified.
+use the guarded automatic approval transaction.
 `CAMPAIGN_REVIEW_OPENAI_API_KEY_ENV` names the variable that holds the
 credential and defaults to `OPENAI_API_KEY`.
+`CAMPAIGN_REVIEW_AI_TRANSPORT` is independently set to `mock` or `live`;
+development and staging default to `mock`, production defaults to `live`.
+Staging can opt into live campaign-review AI while other external services
+remain mocked. This requires destination-restricted proxy egress and does not
+enable direct public egress.
 
 Only `pass` and `suspicious` are accepted from the provider. A missing,
 unparseable, or out-of-range answer is recorded as a stage error and never as an
