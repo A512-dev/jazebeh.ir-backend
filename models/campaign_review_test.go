@@ -817,6 +817,134 @@ func TestCampaignReviewApprovalEligible(t *testing.T) {
 	})
 }
 
+func TestCampaignReviewApprovalProgressValues(t *testing.T) {
+	for _, value := range []CampaignReviewApprovalProgress{
+		CampaignReviewApprovalInProgress,
+		CampaignReviewApprovalApproved,
+		CampaignReviewApprovalFailed,
+	} {
+		if !value.Valid() {
+			t.Fatalf("%q should be valid", value)
+		}
+		encoded, err := value.Value()
+		if err != nil || encoded != string(value) {
+			t.Fatalf("Value() = %v, %v for %q", encoded, err, value)
+		}
+	}
+	if CampaignReviewApprovalProgress("unknown").Valid() {
+		t.Fatal("an unknown approval state must be invalid")
+	}
+	if _, err := CampaignReviewApprovalProgress("unknown").Value(); err == nil {
+		t.Fatal("Value() accepted an unknown approval state")
+	}
+	var scanned CampaignReviewApprovalProgress
+	if err := scanned.Scan([]byte("in_progress")); err != nil || scanned != CampaignReviewApprovalInProgress {
+		t.Fatalf("Scan() = %q, %v", scanned, err)
+	}
+}
+
+func TestCampaignReviewApprovalLifecycle(t *testing.T) {
+	now := time.Date(2026, 6, 7, 8, 9, 10, 0, time.UTC)
+	input := CampaignReviewInput{CampaignID: 21, CampaignUUID: "campaign", TotalCost: 900}
+	review, err := NewCampaignReview(input, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := review.MarkApprovalInProgress(now); err != nil {
+		t.Fatalf("MarkApprovalInProgress() error = %v", err)
+	}
+	if review.ApprovalProgress == nil || *review.ApprovalProgress != CampaignReviewApprovalInProgress {
+		t.Fatalf("ApprovalProgress = %v, want in_progress", review.ApprovalProgress)
+	}
+	if err := review.MarkApprovalFailed(now.Add(time.Minute)); err != nil {
+		t.Fatalf("MarkApprovalFailed() error = %v", err)
+	}
+	if review.Progress != CampaignReviewProgressManualReview {
+		t.Fatalf("Progress = %q, want manual_review", review.Progress)
+	}
+	if review.ApprovalProgress == nil || *review.ApprovalProgress != CampaignReviewApprovalFailed {
+		t.Fatalf("ApprovalProgress = %v, want failed", review.ApprovalProgress)
+	}
+
+	approved, err := NewCampaignReview(input, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := approved.MarkApproved(now); err != nil {
+		t.Fatalf("MarkApproved() error = %v", err)
+	}
+	if approved.ApprovalProgress == nil || *approved.ApprovalProgress != CampaignReviewApprovalApproved {
+		t.Fatalf("ApprovalProgress = %v, want approved", approved.ApprovalProgress)
+	}
+	if err := approved.MarkSuperseded(now); !errors.Is(err, ErrCampaignReviewClosed) {
+		t.Fatalf("MarkSuperseded(approved) error = %v, want ErrCampaignReviewClosed", err)
+	}
+}
+
+func TestCampaignReviewInputMatchesCampaign(t *testing.T) {
+	schedule := time.Date(2026, 7, 1, 12, 30, 0, 0, time.UTC)
+	budget := uint64(500000)
+	audience := uint64(1200)
+	bundleID := uint(7)
+	title := "Sample campaign"
+	content := "Sample campaign content"
+	adLink := "https://example.com/campaign"
+	campaign := &Campaign{
+		ID:          21,
+		CustomerID:  6,
+		BundleID:    &bundleID,
+		Phase:       CampaignPhaseExecution,
+		NumAudience: &audience,
+		Spec: CampaignSpec{
+			Title:      &title,
+			Content:    &content,
+			AdLink:     &adLink,
+			Budget:     &budget,
+			Platform:   CampaignPlatformSMS,
+			ScheduleAt: &schedule,
+			Level2s:    []string{"one", "two"},
+			Tags:       []string{"tag"},
+		},
+	}
+	input := CampaignReviewInput{
+		CampaignID:      21,
+		CampaignUUID:    campaign.UUID.String(),
+		CustomerID:      6,
+		BundleID:        &bundleID,
+		Platform:        CampaignPlatformSMS,
+		Phase:           CampaignPhaseExecution,
+		Title:           title,
+		Content:         content,
+		AdLink:          &adLink,
+		Level2s:         []string{"one", "two"},
+		Tags:            []string{"tag"},
+		ScheduleAt:      &schedule,
+		NumAudience:     &audience,
+		Budget:          &budget,
+		TotalCost:       900,
+		TargetingMethod: campaign.Spec.EffectiveAudienceTargetingMethod(),
+	}
+	if !input.MatchesCampaign(campaign) {
+		t.Fatal("MatchesCampaign() = false for unchanged facts")
+	}
+	tehran := time.FixedZone("Asia/Tehran", 3*3600+1800)
+	equivalent := schedule.In(tehran)
+	campaign.Spec.ScheduleAt = &equivalent
+	if !input.MatchesCampaign(campaign) {
+		t.Fatal("MatchesCampaign() rejected the same instant in another location")
+	}
+	campaign.Spec.Title = nil
+	if input.MatchesCampaign(campaign) {
+		t.Fatal("MatchesCampaign() accepted a cleared title")
+	}
+	campaign.Spec.Title = &title
+	changedBudget := budget + 1
+	campaign.Spec.Budget = &changedBudget
+	if input.MatchesCampaign(campaign) {
+		t.Fatal("MatchesCampaign() accepted a changed budget")
+	}
+}
+
 func reviewDecisionPtr(decision ReviewDecision) *ReviewDecision {
 	return &decision
 }

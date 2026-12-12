@@ -34,7 +34,9 @@ type CampaignReviewRepository interface {
 	Create(ctx context.Context, review *models.CampaignReview) error
 	// Update rewrites the mutable lifecycle and stage-outcome columns of the
 	// campaign's existing row. It never changes the frozen input snapshot or
-	// campaign identity.
+	// campaign identity. Once a row is approved or superseded, only an
+	// idempotent write of the same state may change it; a stale pipeline write
+	// returns models.ErrCampaignReviewClosed instead of reopening the decision.
 	Update(ctx context.Context, review *models.CampaignReview) error
 	// ByCampaignID returns the campaign's review row, or
 	// ErrCampaignReviewNotFound when the campaign was never reviewed.
@@ -43,6 +45,15 @@ type CampaignReviewRepository interface {
 	// without a review row are simply absent from the map, so a missing review
 	// can never be confused with an unclassified one.
 	SummariesByCampaignIDs(ctx context.Context, campaignIDs []uint) (map[uint]models.CampaignReviewSummary, error)
+	// ClaimApproval atomically assigns the single automatic-approval attempt.
+	// It returns false when the review already has an approval state, which
+	// makes a retried or competing dispatch a no-op instead of a second budget
+	// transaction.
+	ClaimApproval(ctx context.Context, campaignID uint, at time.Time) (bool, error)
+	// FailApproval records a failed claimed approval and returns the review to
+	// manual review. It only updates a processing review whose claim is still
+	// in progress, so it cannot overwrite an administrator's terminal outcome.
+	FailApproval(ctx context.Context, campaignID uint, at time.Time) (bool, error)
 }
 
 // campaignReviewRepository implements CampaignReviewRepository. It owns the
@@ -94,17 +105,91 @@ func (r *campaignReviewRepository) Update(ctx context.Context, review *models.Ca
 	}
 	now := time.Now().UTC()
 	review.UpdatedAt = now
+	// A terminal row is an administrator's or the automatic approver's final
+	// decision. Only an idempotent write of the same terminal state may touch
+	// it, so a pipeline update that was already in flight cannot reopen an
+	// approved or superseded review.
 	result := r.getDB(ctx).
 		Model(&models.CampaignReview{}).
 		Where("campaign_id = ?", review.CampaignID).
+		Where(
+			"(progress NOT IN ? OR progress = ?)",
+			[]models.CampaignReviewProgress{
+				models.CampaignReviewProgressApproved,
+				models.CampaignReviewProgressSuperseded,
+			},
+			review.Progress,
+		).
 		Updates(campaignReviewUpdateValues(review, now))
 	if result.Error != nil {
 		return fmt.Errorf("update campaign review for campaign %d: %w", review.CampaignID, result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return fmt.Errorf("%w: campaign %d", ErrCampaignReviewNotFound, review.CampaignID)
+		var current models.CampaignReview
+		err := r.getDB(ctx).
+			Select("progress").
+			Where("campaign_id = ?", review.CampaignID).
+			First(&current).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("%w: campaign %d", ErrCampaignReviewNotFound, review.CampaignID)
+		}
+		if err != nil {
+			return fmt.Errorf("read campaign review progress for campaign %d: %w", review.CampaignID, err)
+		}
+		return fmt.Errorf(
+			"%w: campaign %d is %s, refusing %s update",
+			models.ErrCampaignReviewClosed,
+			review.CampaignID,
+			current.Progress,
+			review.Progress,
+		)
 	}
 	return nil
+}
+
+// ClaimApproval performs a compare-and-set on the nullable approval state. Only
+// a processing review with no prior claim can own the approval; every other
+// state returns false without changing the row, so an approval retry cannot
+// consume the reserved budget twice.
+func (r *campaignReviewRepository) ClaimApproval(ctx context.Context, campaignID uint, at time.Time) (bool, error) {
+	now := at.UTC()
+	result := r.getDB(ctx).
+		Model(&models.CampaignReview{}).
+		Where("campaign_id = ? AND progress = ? AND approval_progress IS NULL", campaignID, models.CampaignReviewProgressProcessing).
+		Updates(map[string]any{
+			"approval_progress": models.CampaignReviewApprovalInProgress,
+			"updated_at":        now,
+		})
+	if result.Error != nil {
+		return false, fmt.Errorf("claim campaign review approval for campaign %d: %w", campaignID, result.Error)
+	}
+	return result.RowsAffected == 1, nil
+}
+
+// FailApproval reverses only the exact durable claim created by ClaimApproval.
+// A competing administrator resolution changes progress away from processing,
+// so this update affects no rows and the caller preserves that terminal state.
+func (r *campaignReviewRepository) FailApproval(ctx context.Context, campaignID uint, at time.Time) (bool, error) {
+	now := at.UTC()
+	result := r.getDB(ctx).
+		Model(&models.CampaignReview{}).
+		Where(
+			"campaign_id = ? AND progress = ? AND approval_progress = ?",
+			campaignID,
+			models.CampaignReviewProgressProcessing,
+			models.CampaignReviewApprovalInProgress,
+		).
+		Updates(map[string]any{
+			"progress":          models.CampaignReviewProgressManualReview,
+			"approval_progress": models.CampaignReviewApprovalFailed,
+			"current_stage":     nil,
+			"completed_at":      now,
+			"updated_at":        now,
+		})
+	if result.Error != nil {
+		return false, fmt.Errorf("fail campaign review approval for campaign %d: %w", campaignID, result.Error)
+	}
+	return result.RowsAffected == 1, nil
 }
 
 func (r *campaignReviewRepository) SummariesByCampaignIDs(
@@ -139,7 +224,7 @@ func campaignReviewUpdateValues(review *models.CampaignReview, now time.Time) ma
 		"total_points":                   review.TotalPoints,
 		"score_complete":                 review.ScoreComplete,
 		"criteria":                       review.Criteria,
-		"approval_progress":              review.ApprovalProgress,
+		"approval_progress":              campaignReviewApprovalValue(review.ApprovalProgress),
 		"progress":                       review.Progress,
 		"current_stage":                  campaignReviewStageValue(review.CurrentStage),
 		"algorithmic_decision":           campaignReviewDecisionValue(review.AlgorithmicDecision),
@@ -167,6 +252,13 @@ func campaignReviewStageValue(stage *models.CampaignReviewStage) any {
 		return nil
 	}
 	return stage.String()
+}
+
+func campaignReviewApprovalValue(progress *models.CampaignReviewApprovalProgress) any {
+	if progress == nil {
+		return nil
+	}
+	return progress.String()
 }
 
 func campaignReviewDecisionValue(decision *models.ReviewDecision) any {

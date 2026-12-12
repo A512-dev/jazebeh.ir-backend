@@ -508,6 +508,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	clickRateRepo := repository.NewClickRateRepository(db)
 	campaignRefundReconciliationRepo := repository.NewCampaignRefundReconciliationRepository(db)
 	campaignReviewRepo := repository.NewCampaignReviewRepository(db)
+	campaignReviewNotificationRepo := repository.NewCampaignReviewNotificationRepository(db)
 	segmentPriceFactorRepo := repository.NewSegmentPriceFactorRepository(db)
 	platformBasePriceRepo := repository.NewPlatformBasePriceRepository(db)
 	pagePriceRepo := repository.NewPagePriceRepository(db)
@@ -660,8 +661,9 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	}
 	// The deterministic engine is always wired: without a usable policy it
 	// reports an unconfigured stage and routes the campaign to manual review.
-	// No CampaignReviewApprover is wired, so an approved result still waits for
-	// an administrator until the guarded approval path lands.
+	// The approver is attached below, after the shared campaign approval flow
+	// exists, and still requires an approved complete result plus unchanged
+	// input before any budget is consumed.
 	campaignReviewFlow := businessflow.NewCampaignReviewFlow(
 		campaignRepo,
 		customerRepo,
@@ -808,6 +810,17 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		cfg.Message,
 		cfg.Cache,
 	)
+	if flow, ok := adminCampaignFlow.(*businessflow.AdminCampaignFlowImpl); ok {
+		flow.SetCampaignReviewRepository(campaignReviewRepo)
+		if reviewFlow, ok := campaignReviewFlow.(*businessflow.CampaignReviewFlowImpl); ok {
+			reviewFlow.SetApprover(businessflow.NewCampaignReviewApprover(
+				flow,
+				campaignReviewNotificationRepo,
+				notificationService,
+				cfg.Admin,
+			))
+		}
+	}
 
 	lineNumberFlow := businessflow.NewLineNumberFlow(lineNumberRepo)
 
