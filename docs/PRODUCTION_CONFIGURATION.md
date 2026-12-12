@@ -171,10 +171,7 @@ remain disabled pending deployment verification; keep
 `CAMPAIGN_REVIEW_AI_ENABLED` false until the remaining admin API milestones have
 been verified. `CAMPAIGN_REVIEW_TEST_ENABLED` refers only to the single-number
 `/test-send` preview, not campaigns with `phase=test`. The `/test-send` route
-has a 300-second proxy budget; keep `CAMPAIGN_REVIEW_TEST_TIMEOUT` below it and
-follow the
-[campaign test-send preview recovery runbook](CAMPAIGN_TEST_PREVIEW_RUNBOOK.md)
-for stuck or uncertain attempts.
+has a 300-second proxy budget; keep `CAMPAIGN_REVIEW_TEST_TIMEOUT` below it.
 
 Campaign review AI ships disabled (`CAMPAIGN_REVIEW_AI_ENABLED=false`), so no
 prompt file is needed and every finalized campaign continues to manual admin
