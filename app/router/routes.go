@@ -354,6 +354,7 @@ func (r *FiberRouter) SetupRoutes() {
 	adminCampaigns.Use(r.authzMiddleware.AdminAuthorize())
 	adminCampaigns.Get("/", r.campaignAdminHandler.ListCampaigns)
 	adminCampaigns.Get("/page-prices", r.campaignAdminHandler.GetPagePrices)
+	adminCampaigns.Get("/:id/review", r.campaignAdminHandler.GetCampaignReview)
 	adminCampaigns.Get("/:id", r.campaignAdminHandler.GetCampaign)
 	adminCampaigns.Post("/approve", r.campaignAdminHandler.ApproveCampaign)
 	adminCampaigns.Post("/reject", r.campaignAdminHandler.RejectCampaign)

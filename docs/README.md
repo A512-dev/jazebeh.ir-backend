@@ -190,6 +190,12 @@ repeated dispatch does not send the same message twice. A review failure is
 logged and never blocks finalization, because the campaign and its reserved
 budget are already persisted at that point.
 
+Administrator campaign lists include a compact review summary. The read-only
+`GET /api/v1/admin/campaigns/{id}/review` endpoint exposes review criteria,
+stage outcomes, safe diagnostics, policy version, and approval progress. See
+[Milestone 9 in the campaign review plan](changes/18-campaign-automatic-review-design.md)
+for the status values and frontend response handling.
+
 ## Production Deployment Stack
 
 `docker-compose.beta.yml` currently defines PostgreSQL 15, Redis 8, the Go application, nginx, a PostgreSQL backup container, hardened pgAdmin behind a separate Nginx proxy, GlitchTip with its PostgreSQL/Redis dependencies, an nginx Sentry forwarder, certificate monitoring, Prometheus, Grafana, PostgreSQL exporter, node exporter, cAdvisor, and the frontend image. The public edge publishes ports `80` and `443`; the separate pgAdmin proxy publishes `14433` only on the explicit `PGADMIN_LISTEN_BIND_IP` host interface.

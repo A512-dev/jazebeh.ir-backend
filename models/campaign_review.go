@@ -526,12 +526,15 @@ func (r CampaignReview) Classification() string {
 // listed. It exposes only the columns admin filters and badges need, so a list
 // request never loads explanations, snapshots, or rule details.
 type CampaignReviewSummary struct {
-	CampaignID          uint                   `gorm:"column:campaign_id"          json:"campaign_id"`
-	Progress            CampaignReviewProgress `gorm:"column:progress"             json:"progress"`
-	FinalResult         *string                `gorm:"column:final_result"         json:"final_result,omitempty"`
-	AlgorithmicDecision *ReviewDecision        `gorm:"column:algorithmic_decision" json:"algorithmic_decision,omitempty"`
-	AIDecision          *ReviewDecision        `gorm:"column:ai_decision"          json:"ai_decision,omitempty"`
-	UpdatedAt           time.Time              `gorm:"column:updated_at"           json:"updated_at"`
+	CampaignID          uint                            `gorm:"column:campaign_id"          json:"campaign_id"`
+	Progress            CampaignReviewProgress          `gorm:"column:progress"             json:"progress"`
+	ApprovalProgress    *CampaignReviewApprovalProgress `gorm:"column:approval_progress" json:"approval_progress,omitempty"`
+	FinalResult         *string                         `gorm:"column:final_result"         json:"final_result,omitempty"`
+	TotalPoints         *int                            `gorm:"column:total_points"          json:"total_points,omitempty"`
+	ScoreComplete       *bool                           `gorm:"column:score_complete"        json:"score_complete,omitempty"`
+	AlgorithmicDecision *ReviewDecision                 `gorm:"column:algorithmic_decision" json:"algorithmic_decision,omitempty"`
+	AIDecision          *ReviewDecision                 `gorm:"column:ai_decision"          json:"ai_decision,omitempty"`
+	UpdatedAt           time.Time                       `gorm:"column:updated_at"           json:"updated_at"`
 }
 
 // Classification derives the reported classification for the summary.

@@ -21,6 +21,7 @@ import (
 type CampaignAdminHandlerInterface interface {
 	ListCampaigns(c fiber.Ctx) error
 	GetCampaign(c fiber.Ctx) error
+	GetCampaignReview(c fiber.Ctx) error
 	ApproveCampaign(c fiber.Ctx) error
 	RejectCampaign(c fiber.Ctx) error
 	CancelCampaign(c fiber.Ctx) error
@@ -179,6 +180,40 @@ func (h *CampaignAdminHandler) GetCampaign(c fiber.Ctx) error {
 		return h.ErrorResponse(c, fiber.StatusInternalServerError, "Failed to get campaign", "ADMIN_GET_CAMPAIGN_FAILED", nil)
 	}
 	return h.SuccessResponse(c, fiber.StatusOK, "Campaign retrieved successfully", resp)
+}
+
+// GetCampaignReview returns the administrator-facing review record for a
+// campaign, including an explicit missing state when no review exists.
+// @Summary Admin Get Campaign Review
+// @Tags Admin Campaigns
+// @Produce json
+// @Param id path int true "Campaign ID"
+// @Success 200 {object} dto.APIResponse{data=dto.AdminCampaignReviewDetail}
+// @Failure 400 {object} dto.APIResponse "Invalid campaign ID"
+// @Failure 404 {object} dto.APIResponse "Campaign not found"
+// @Failure 503 {object} dto.APIResponse "Campaign review data is unavailable"
+// @Failure 500 {object} dto.APIResponse "Failed to load campaign review"
+// @Router /api/v1/admin/campaigns/{id}/review [get]
+func (h *CampaignAdminHandler) GetCampaignReview(c fiber.Ctx) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
+	if err != nil || id == 0 {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid campaign ID", "INVALID_CAMPAIGN_ID", nil)
+	}
+	path := "/api/v1/admin/campaigns/" + strconv.FormatUint(id, 10) + "/review"
+	ctx, cancel := h.createRequestContextWithTimeout(c, path, 30*time.Second)
+	defer cancel()
+	resp, err := h.campaignFlow.GetCampaignReview(ctx, uint(id))
+	if err != nil {
+		if businessflow.IsCampaignNotFound(err) {
+			return h.ErrorResponse(c, fiber.StatusNotFound, "Campaign not found", "CAMPAIGN_NOT_FOUND", nil)
+		}
+		if errors.Is(err, businessflow.ErrCampaignReviewUnavailable) {
+			return h.ErrorResponse(c, fiber.StatusServiceUnavailable, "Campaign review data is unavailable", "CAMPAIGN_REVIEW_UNAVAILABLE", nil)
+		}
+		log.Println("Admin get campaign review failed", err)
+		return h.ErrorResponse(c, fiber.StatusInternalServerError, "Failed to get campaign review", "ADMIN_GET_CAMPAIGN_REVIEW_FAILED", nil)
+	}
+	return h.SuccessResponse(c, fiber.StatusOK, "Campaign review retrieved successfully", resp)
 }
 
 // ApproveCampaign approves a campaign
