@@ -2981,11 +2981,17 @@ definitions:
     properties:
       delivery:
         type: string
+      duplicate:
+        type: boolean
       message:
         type: string
       platform:
         type: string
       recipient:
+        type: string
+      review_id:
+        type: integer
+      review_result:
         type: string
       warning:
         type: string
@@ -7929,13 +7935,19 @@ paths:
     post:
       consumes:
       - application/json
-      description: Send a best-effort test message for a campaign to a target phone
-        number
+      description: Send a campaign test message. When automatic review is enabled,
+        a bounded Idempotency-Key is required and a successful review is needed before
+        delivery; retries replay the stored outcome.
       parameters:
       - description: Campaign UUID
         in: path
         name: uuid
         required: true
+        type: string
+      - description: Unique request key (required, max 128 characters, when automatic
+          campaign test review is enabled)
+        in: header
+        name: Idempotency-Key
         type: string
       - description: Campaign test-send target
         in: body
@@ -7975,12 +7987,24 @@ paths:
           description: Conflict
           schema:
             $ref: '#/definitions/dto.APIResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
         "429":
           description: Too Many Requests
           schema:
             $ref: '#/definitions/dto.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/dto.APIResponse'
       summary: Send Campaign Test Message

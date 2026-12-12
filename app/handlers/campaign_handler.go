@@ -1784,13 +1784,16 @@ func (h *CampaignHandler) GetApprovedRunningSummary(c fiber.Ctx) error {
 	})
 }
 
-// SendCampaignTestMessage attempts best-effort delivery of a single test message to the requested target phone.
+// SendCampaignTestMessage sends a single test message to the requested target phone.
+// With automatic campaign review enabled, the request is claimed by Idempotency-Key,
+// reviewed before provider contact, and delivered at most once.
 // @Summary Send Campaign Test Message
-// @Description Send a best-effort test message for a campaign to a target phone number
+// @Description Send a campaign test message. When automatic review is enabled, a bounded Idempotency-Key is required and a successful review is needed before delivery; retries replay the stored outcome.
 // @Tags Campaigns
 // @Accept json
 // @Produce json
 // @Param uuid path string true "Campaign UUID"
+// @Param Idempotency-Key header string false "Unique request key (required, max 128 characters, when automatic campaign test review is enabled)"
 // @Param request body dto.SendCampaignTestMessageRequest true "Campaign test-send target"
 // @Success 200 {object} dto.APIResponse{data=dto.SendCampaignTestMessageResponse}
 // @Failure 400 {object} dto.APIResponse
@@ -1798,8 +1801,11 @@ func (h *CampaignHandler) GetApprovedRunningSummary(c fiber.Ctx) error {
 // @Failure 403 {object} dto.APIResponse
 // @Failure 404 {object} dto.APIResponse
 // @Failure 409 {object} dto.APIResponse
+// @Failure 422 {object} dto.APIResponse
 // @Failure 429 {object} dto.APIResponse
 // @Failure 500 {object} dto.APIResponse
+// @Failure 502 {object} dto.APIResponse
+// @Failure 503 {object} dto.APIResponse
 // @Router /api/v1/campaigns/{uuid}/test-send [post]
 func (h *CampaignHandler) SendCampaignTestMessage(c fiber.Ctx) error {
 	var req dto.SendCampaignTestMessageRequest
@@ -1831,6 +1837,7 @@ func (h *CampaignHandler) SendCampaignTestMessage(c fiber.Ctx) error {
 
 	req.UUID = campaignUUID
 	req.CustomerID = customerID
+	req.IdempotencyKey = strings.TrimSpace(c.Get("Idempotency-Key"))
 	metadata := businessflow.NewClientMetadata(c.IP(), c.Get("User-Agent"))
 
 	timeout := h.campaignReviewTestTimeout
@@ -1842,6 +1849,32 @@ func (h *CampaignHandler) SendCampaignTestMessage(c fiber.Ctx) error {
 	res, err := h.campaignFlow.SendCampaignTestMessage(ctx, &req, metadata)
 	if err != nil {
 		log.Println("Campaign test send failed", err)
+		var previewErr *businessflow.CampaignTestPreviewError
+		if errors.As(err, &previewErr) && previewErr != nil {
+			status := fiber.StatusInternalServerError
+			switch previewErr.Code {
+			case "CAMPAIGN_TEST_SEND_IDEMPOTENCY_KEY_REQUIRED",
+				"CAMPAIGN_TEST_SEND_IDEMPOTENCY_KEY_INVALID",
+				"CAMPAIGN_TEST_SEND_RECIPIENT_INVALID":
+				status = fiber.StatusBadRequest
+			case "CAMPAIGN_TEST_SEND_IDEMPOTENCY_CONFLICT",
+				"CAMPAIGN_TEST_SEND_REVIEW_IN_PROGRESS",
+				"CAMPAIGN_TEST_SEND_DELIVERY_UNCERTAIN":
+				status = fiber.StatusConflict
+			case "CAMPAIGN_TEST_SEND_REVIEW_BLOCKED":
+				status = fiber.StatusUnprocessableEntity
+			case "CAMPAIGN_TEST_SEND_REVIEW_UNAVAILABLE",
+				"CAMPAIGN_TEST_SEND_PREPARATION_FAILED":
+				status = fiber.StatusServiceUnavailable
+			case "CAMPAIGN_TEST_SEND_DELIVERY_FAILED":
+				status = fiber.StatusBadGateway
+			}
+			details := fiber.Map{"review_id": previewErr.ReviewID}
+			if previewErr.FinalResult != "" {
+				details["review_result"] = previewErr.FinalResult
+			}
+			return h.ErrorResponse(c, status, previewErr.Message, previewErr.Code, details)
+		}
 		return h.handleCampaignFlowError(c, err, fiber.StatusInternalServerError, "Campaign test send failed", "CAMPAIGN_TEST_SEND_FAILED")
 	}
 

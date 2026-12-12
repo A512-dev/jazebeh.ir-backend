@@ -509,6 +509,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	campaignRefundReconciliationRepo := repository.NewCampaignRefundReconciliationRepository(db)
 	campaignReviewRepo := repository.NewCampaignReviewRepository(db)
 	campaignReviewNotificationRepo := repository.NewCampaignReviewNotificationRepository(db)
+	campaignReviewPreviewRepo := repository.NewCampaignReviewPreviewAttemptRepository(db)
 	segmentPriceFactorRepo := repository.NewSegmentPriceFactorRepository(db)
 	platformBasePriceRepo := repository.NewPlatformBasePriceRepository(db)
 	pagePriceRepo := repository.NewPagePriceRepository(db)
@@ -684,6 +685,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	if flow, ok := campaignFlow.(*businessflow.CampaignFlowImpl); ok {
 		flow.SetMockExternalServices(cfg.MockExternal, mockShortLinkDomain)
 		flow.SetCampaignReviewFlow(campaignReviewFlow)
+		flow.SetCampaignReviewPreviewGate(cfg.CampaignReview.TestEnabled, campaignReviewPreviewRepo)
 	}
 	smartTargetingFlow := businessflow.NewSmartTargetingFlow(
 		campaignRepo,

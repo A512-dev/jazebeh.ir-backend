@@ -281,19 +281,39 @@ func isCampaignReviewDuplicateError(err error) bool {
 }
 
 var (
-	ErrCampaignReviewPreviewAttemptNotFound = errors.New("campaign review preview attempt not found")
-	ErrCampaignReviewPreviewAttemptExists   = errors.New("campaign review preview attempt already exists")
-	ErrCampaignReviewNotificationNotFound   = errors.New("campaign review notification not found")
-	ErrCampaignReviewNotificationExists     = errors.New("campaign review notification already exists")
+	ErrCampaignReviewPreviewAttemptNotFound   = errors.New("campaign review preview attempt not found")
+	ErrCampaignReviewPreviewAttemptExists     = errors.New("campaign review preview attempt already exists")
+	ErrCampaignReviewPreviewAttemptTransition = errors.New("campaign review preview attempt transition is not allowed")
+	ErrCampaignReviewNotificationNotFound     = errors.New("campaign review notification not found")
+	ErrCampaignReviewNotificationExists       = errors.New("campaign review notification already exists")
 )
 
 // CampaignReviewPreviewAttemptRepository claims preview idempotency keys and
 // stores preparation, review and delivery state independently of the regular
 // campaign review row.
+//
+// CompletePreparation, ClaimReview, CompleteReview, ClaimDelivery and
+// RecordDelivery are guarded transitions. Each one updates only mutable
+// columns and only from the state its owner is allowed to leave, so a
+// concurrent worker cannot overwrite another attempt's preparation, review or
+// delivery outcome. Stable identity columns (campaign, customer, key,
+// fingerprint and recipient) are never rewritten after Claim.
 type CampaignReviewPreviewAttemptRepository interface {
 	Claim(ctx context.Context, attempt *models.CampaignReviewPreviewAttempt) error
 	ByIdempotencyKey(ctx context.Context, customerID uint, key string) (*models.CampaignReviewPreviewAttempt, error)
 	Update(ctx context.Context, attempt *models.CampaignReviewPreviewAttempt) error
+	CompletePreparation(ctx context.Context, attempt *models.CampaignReviewPreviewAttempt) error
+	FailPreparation(ctx context.Context, attemptID uint64, technicalErrorCode string) error
+	ClaimReview(ctx context.Context, attemptID uint64) error
+	CompleteReview(ctx context.Context, attempt *models.CampaignReviewPreviewAttempt) error
+	FailReview(ctx context.Context, attemptID uint64, technicalErrorCode string) error
+	ClaimDelivery(ctx context.Context, attemptID uint64) error
+	RecordDelivery(
+		ctx context.Context,
+		attemptID uint64,
+		state models.CampaignReviewPreviewDeliveryState,
+		technicalErrorCode string,
+	) error
 }
 
 type campaignReviewPreviewAttemptRepository struct{ db *gorm.DB }
@@ -372,6 +392,192 @@ func (r *campaignReviewPreviewAttemptRepository) Update(ctx context.Context, att
 		return fmt.Errorf("%w: attempt %d", ErrCampaignReviewPreviewAttemptNotFound, attempt.ID)
 	}
 	return nil
+}
+
+// CompletePreparation persists the rendered preview facts but only while the
+// claimed attempt is still waiting for preparation. Stable identity columns are
+// intentionally absent from the update map.
+func (r *campaignReviewPreviewAttemptRepository) CompletePreparation(
+	ctx context.Context,
+	attempt *models.CampaignReviewPreviewAttempt,
+) error {
+	if attempt == nil {
+		return errors.New("campaign review preview attempt is nil")
+	}
+	if attempt.PreparationState != models.CampaignReviewPreviewPreparationCompleted {
+		return fmt.Errorf("%w: attempt %d must be completed", ErrCampaignReviewPreviewAttemptTransition, attempt.ID)
+	}
+	return r.applyTransition(ctx, attempt.ID,
+		map[string]any{
+			"preparation_state": models.CampaignReviewPreviewPreparationPending,
+			"review_state":      models.CampaignReviewPreviewReviewPending,
+		},
+		map[string]any{
+			"preparation":          attempt.Preparation,
+			"preparation_state":    models.CampaignReviewPreviewPreparationCompleted,
+			"technical_error_code": nil,
+		},
+	)
+}
+
+// FailPreparation closes a claimed attempt whose link allocation or rendering
+// failed before a reviewer ran. The failure is recorded on the detached
+// context by the caller so a canceled request still leaves a terminal attempt.
+func (r *campaignReviewPreviewAttemptRepository) FailPreparation(
+	ctx context.Context,
+	attemptID uint64,
+	technicalErrorCode string,
+) error {
+	return r.applyTransition(ctx, attemptID,
+		map[string]any{
+			"preparation_state": models.CampaignReviewPreviewPreparationPending,
+		},
+		map[string]any{
+			"preparation_state":    models.CampaignReviewPreviewPreparationFailed,
+			"technical_error_code": previewErrorCode(technicalErrorCode),
+		},
+	)
+}
+
+// ClaimReview transfers review ownership to the one caller that completed
+// preparation. A second caller cannot start a provider call for the same
+// attempt.
+func (r *campaignReviewPreviewAttemptRepository) ClaimReview(ctx context.Context, attemptID uint64) error {
+	return r.applyTransition(ctx, attemptID,
+		map[string]any{
+			"preparation_state": models.CampaignReviewPreviewPreparationCompleted,
+			"review_state":      models.CampaignReviewPreviewReviewPending,
+		},
+		map[string]any{
+			"review_state": models.CampaignReviewPreviewReviewProcessing,
+		},
+	)
+}
+
+// CompleteReview stores the authoritative review result while the caller still
+// owns the processing claim.
+func (r *campaignReviewPreviewAttemptRepository) CompleteReview(
+	ctx context.Context,
+	attempt *models.CampaignReviewPreviewAttempt,
+) error {
+	if attempt == nil {
+		return errors.New("campaign review preview attempt is nil")
+	}
+	if attempt.ReviewState != models.CampaignReviewPreviewReviewCompleted {
+		return fmt.Errorf("%w: attempt %d must be completed", ErrCampaignReviewPreviewAttemptTransition, attempt.ID)
+	}
+	return r.applyTransition(ctx, attempt.ID,
+		map[string]any{
+			"review_state": models.CampaignReviewPreviewReviewProcessing,
+		},
+		map[string]any{
+			"input_snapshot":       attempt.InputSnapshot,
+			"review_state":         models.CampaignReviewPreviewReviewCompleted,
+			"final_result":         attempt.FinalResult,
+			"final_explanation":    attempt.FinalExplanation,
+			"total_points":         attempt.TotalPoints,
+			"score_complete":       attempt.ScoreComplete,
+			"criteria":             attempt.Criteria,
+			"technical_error_code": attempt.TechnicalErrorCode,
+		},
+	)
+}
+
+// FailReview closes a processing claim without producing a final result. A
+// failed review never authorizes delivery.
+func (r *campaignReviewPreviewAttemptRepository) FailReview(
+	ctx context.Context,
+	attemptID uint64,
+	technicalErrorCode string,
+) error {
+	return r.applyTransition(ctx, attemptID,
+		map[string]any{
+			"review_state": models.CampaignReviewPreviewReviewProcessing,
+		},
+		map[string]any{
+			"review_state":         models.CampaignReviewPreviewReviewFailed,
+			"technical_error_code": previewErrorCode(technicalErrorCode),
+		},
+	)
+}
+
+// ClaimDelivery is the single-use delivery gate. It requires a completed,
+// approved review and an unclaimed delivery, so a duplicate request or a
+// suspicious review can never reach a provider.
+func (r *campaignReviewPreviewAttemptRepository) ClaimDelivery(ctx context.Context, attemptID uint64) error {
+	return r.applyTransition(ctx, attemptID,
+		map[string]any{
+			"preparation_state": models.CampaignReviewPreviewPreparationCompleted,
+			"review_state":      models.CampaignReviewPreviewReviewCompleted,
+			"final_result":      models.CampaignReviewFinalResultApproved,
+			"score_complete":    true,
+			"delivery_state":    models.CampaignReviewPreviewDeliveryNotStarted,
+		},
+		map[string]any{
+			"delivery_state": models.CampaignReviewPreviewDeliveryClaimed,
+		},
+	)
+}
+
+// RecordDelivery stores the post-provider outcome. Only the caller holding the
+// claimed delivery may record it, and an uncertain outcome is never retried.
+func (r *campaignReviewPreviewAttemptRepository) RecordDelivery(
+	ctx context.Context,
+	attemptID uint64,
+	state models.CampaignReviewPreviewDeliveryState,
+	technicalErrorCode string,
+) error {
+	switch state {
+	case models.CampaignReviewPreviewDeliveryAccepted,
+		models.CampaignReviewPreviewDeliveryFailed,
+		models.CampaignReviewPreviewDeliveryUncertain:
+	default:
+		return fmt.Errorf("%w: invalid delivery result %q", ErrCampaignReviewPreviewAttemptTransition, state)
+	}
+	return r.applyTransition(ctx, attemptID,
+		map[string]any{
+			"delivery_state": models.CampaignReviewPreviewDeliveryClaimed,
+		},
+		map[string]any{
+			"delivery_state":       state,
+			"technical_error_code": previewErrorCode(technicalErrorCode),
+		},
+	)
+}
+
+func (r *campaignReviewPreviewAttemptRepository) applyTransition(
+	ctx context.Context,
+	attemptID uint64,
+	required map[string]any,
+	updates map[string]any,
+) error {
+	if attemptID == 0 {
+		return fmt.Errorf("%w: attempt id is required", ErrCampaignReviewPreviewAttemptTransition)
+	}
+	query := r.getDB(ctx).Model(&models.CampaignReviewPreviewAttempt{}).Where("id = ?", attemptID)
+	for column, value := range required {
+		query = query.Where(column+" = ?", value)
+	}
+	if updates == nil {
+		updates = map[string]any{}
+	}
+	updates["updated_at"] = time.Now().UTC()
+	result := query.Updates(updates)
+	if result.Error != nil {
+		return fmt.Errorf("apply campaign review preview transition for attempt %d: %w", attemptID, result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("%w: attempt %d", ErrCampaignReviewPreviewAttemptTransition, attemptID)
+	}
+	return nil
+}
+
+func previewErrorCode(value string) any {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	return value
 }
 
 // CampaignReviewNotificationRepository creates one durable delivery claim per
