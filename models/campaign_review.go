@@ -121,39 +121,44 @@ func (e *CampaignReviewStageError) Error() string {
 	return fmt.Sprintf("%s: %s", e.Code, e.Message)
 }
 
+// CampaignReviewUnknownText marks a recipient-specific segment in a partially known body.
+const CampaignReviewUnknownText = "\ufff0"
+
 // CampaignReviewInput is the frozen set of campaign facts a review stage is
 // allowed to inspect. Persisting the same value later lets an automatic
 // approval verify that the campaign it reviewed is still the campaign it is
 // being asked to approve.
 type CampaignReviewInput struct {
-	ReviewType          string        `json:"review_type,omitempty"`
-	AccountUUID         string        `json:"account_uuid,omitempty"`
-	RenderedBody        *string       `json:"rendered_body,omitempty"`
-	DestinationTemplate *string       `json:"destination_template,omitempty"`
-	ShortenerHost       *string       `json:"shortener_host,omitempty"`
-	LinePriceFactor     *float64      `json:"line_price_factor,omitempty"`
-	SegmentFactor       *float64      `json:"segment_factor,omitempty"`
-	PartCount           *int          `json:"part_count,omitempty"`
-	PolicyVersion       string        `json:"policy_version,omitempty"`
-	CampaignID          uint          `json:"campaign_id"`
-	CampaignUUID        string        `json:"campaign_uuid"`
-	CustomerID          uint          `json:"customer_id"`
-	BundleID            *uint         `json:"bundle_id,omitempty"`
-	Platform            string        `json:"platform"`
-	Phase               CampaignPhase `json:"phase"`
-	TargetingMethod     string        `json:"targeting_method"`
-	Title               string        `json:"title"`
-	Content             string        `json:"content"`
-	AdLink              *string       `json:"ad_link,omitempty"`
-	Level1              *string       `json:"level1,omitempty"`
-	Level2s             []string      `json:"level2s,omitempty"`
-	Level3s             []string      `json:"level3s,omitempty"`
-	Tags                []string      `json:"tags,omitempty"`
-	ScheduleAt          *time.Time    `json:"schedule_at,omitempty"`
-	NumAudience         *uint64       `json:"num_audience,omitempty"`
-	Budget              *uint64       `json:"budget,omitempty"`
-	TotalCost           uint64        `json:"total_cost"`
-	AccountType         string        `json:"account_type,omitempty"`
+	PreparationDiagnostics []CampaignReviewStageError `json:"preparation_diagnostics,omitempty"`
+	ReviewType             string                     `json:"review_type,omitempty"`
+	AccountUUID            string                     `json:"account_uuid,omitempty"`
+	PartialRenderedBody    *string                    `json:"partial_rendered_body,omitempty"`
+	RenderedBody           *string                    `json:"rendered_body,omitempty"`
+	DestinationTemplate    *string                    `json:"destination_template,omitempty"`
+	ShortenerHost          *string                    `json:"shortener_host,omitempty"`
+	LinePriceFactor        *float64                   `json:"line_price_factor,omitempty"`
+	SegmentFactor          *float64                   `json:"segment_factor,omitempty"`
+	PartCount              *int                       `json:"part_count,omitempty"`
+	PolicyVersion          string                     `json:"policy_version,omitempty"`
+	CampaignID             uint                       `json:"campaign_id"`
+	CampaignUUID           string                     `json:"campaign_uuid"`
+	CustomerID             uint                       `json:"customer_id"`
+	BundleID               *uint                      `json:"bundle_id,omitempty"`
+	Platform               string                     `json:"platform"`
+	Phase                  CampaignPhase              `json:"phase"`
+	TargetingMethod        string                     `json:"targeting_method"`
+	Title                  string                     `json:"title"`
+	Content                string                     `json:"content"`
+	AdLink                 *string                    `json:"ad_link,omitempty"`
+	Level1                 *string                    `json:"level1,omitempty"`
+	Level2s                []string                   `json:"level2s,omitempty"`
+	Level3s                []string                   `json:"level3s,omitempty"`
+	Tags                   []string                   `json:"tags,omitempty"`
+	ScheduleAt             *time.Time                 `json:"schedule_at,omitempty"`
+	NumAudience            *uint64                    `json:"num_audience,omitempty"`
+	Budget                 *uint64                    `json:"budget,omitempty"`
+	TotalCost              uint64                     `json:"total_cost"`
+	AccountType            string                     `json:"account_type,omitempty"`
 }
 
 // CampaignReviewCriterion records one rule outcome without treating missing
@@ -199,12 +204,17 @@ type CampaignReviewRuleContribution struct {
 // stage. SuspiciousnessScore is nil whenever the rules did not compute one, so
 // a missing score is never mistaken for a low score.
 type CampaignReviewAlgorithmicResult struct {
-	Decision            ReviewDecision                   `json:"decision"`
-	Classification      string                           `json:"classification"`
-	SuspiciousnessScore *float64                         `json:"suspiciousness_score,omitempty"`
-	RuleContributions   []CampaignReviewRuleContribution `json:"rule_contributions,omitempty"`
-	Explanation         string                           `json:"explanation,omitempty"`
-	Error               *CampaignReviewStageError        `json:"error,omitempty"`
+	Criteria              []CampaignReviewCriterion        `json:"criteria,omitempty"`
+	Points                int                              `json:"points"`
+	DeterministicComplete bool                             `json:"deterministic_complete"`
+	AIEligible            bool                             `json:"ai_eligible"`
+	Diagnostics           []CampaignReviewStageError       `json:"diagnostics,omitempty"`
+	Decision              ReviewDecision                   `json:"decision"`
+	Classification        string                           `json:"classification"`
+	SuspiciousnessScore   *float64                         `json:"suspiciousness_score,omitempty"`
+	RuleContributions     []CampaignReviewRuleContribution `json:"rule_contributions,omitempty"`
+	Explanation           string                           `json:"explanation,omitempty"`
+	Error                 *CampaignReviewStageError        `json:"error,omitempty"`
 }
 
 // CampaignReviewAIResult is the outcome of the AI review stage. Provider
