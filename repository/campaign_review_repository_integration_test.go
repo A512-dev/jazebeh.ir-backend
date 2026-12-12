@@ -202,6 +202,27 @@ func TestCampaignReviewRepositoryIntegration(t *testing.T) {
 		if got := summary.Classification(); got != models.CampaignReviewClassificationNotSuspicious {
 			t.Fatalf("summary classification = %q, want not suspicious", got)
 		}
+
+		// The final result is authoritative even when both stage decisions passed.
+		suspicious := models.CampaignReviewFinalResultSuspicious
+		review.FinalResult = &suspicious
+		if err := repo.Update(ctx, review); err != nil {
+			t.Fatalf("Update() final result error = %v", err)
+		}
+		stored, err = repo.ByCampaignID(ctx, 3)
+		if err != nil {
+			t.Fatalf("ByCampaignID() final result error = %v", err)
+		}
+		if got := stored.Classification(); got != models.CampaignReviewClassificationSuspicious {
+			t.Fatalf("classification = %q, want suspicious from the final result", got)
+		}
+		summaries, err = repo.SummariesByCampaignIDs(ctx, []uint{3})
+		if err != nil {
+			t.Fatalf("SummariesByCampaignIDs() final result error = %v", err)
+		}
+		if got := summaries[3].Classification(); got != models.CampaignReviewClassificationSuspicious {
+			t.Fatalf("summary classification = %q, want suspicious from the final result", got)
+		}
 	})
 
 	t.Run("update of a missing review reports not found", func(t *testing.T) {

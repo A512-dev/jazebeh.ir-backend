@@ -658,15 +658,15 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			campaignReviewReviewer = services.NewUnavailableCampaignReviewAIReviewer(diagnostic.Code, diagnostic.Message)
 		}
 	}
-	// No algorithmic ruleset exists yet, so the constructor substitutes the
-	// unconfigured placeholder and every unreviewed campaign ends in manual
-	// admin review. No CampaignReviewApprover is wired either: automatic
-	// approval stays off until a real approver exists.
+	// The deterministic engine is always wired: without a usable policy it
+	// reports an unconfigured stage and routes the campaign to manual review.
+	// No CampaignReviewApprover is wired, so an approved result still waits for
+	// an administrator until the guarded approval path lands.
 	campaignReviewFlow := businessflow.NewCampaignReviewFlow(
 		campaignRepo,
 		customerRepo,
 		campaignReviewRepo,
-		nil,
+		services.NewDeterministicCampaignRatingEngine(cfg.CampaignReview.Policy),
 		campaignReviewReviewer,
 	)
 	if reviewFlow, ok := campaignReviewFlow.(*businessflow.CampaignReviewFlowImpl); ok {
