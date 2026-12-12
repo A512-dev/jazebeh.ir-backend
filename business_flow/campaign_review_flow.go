@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -178,6 +179,102 @@ func (s *CampaignReviewFlowImpl) ReviewFinalizedCampaign(
 		return review, nil
 	}
 	return review, s.approveIfEligible(ctx, review, campaign, totalCost)
+}
+
+// campaignReviewRenderedBodyPartCount counts the exact delivered preview body.
+// buildCampaignTestMessageBody already appended the SMS opt-out suffix, so the
+// count must not add the suffix a second time. Non-SMS platforms are always one
+// part, matching messageParts.
+func campaignReviewRenderedBodyPartCount(platform, body string) int {
+	if platform != models.CampaignPlatformSMS {
+		return 1
+	}
+	charCount := utf8.RuneCountInString(body)
+	if charCount <= 70 {
+		return 1
+	}
+	return (charCount + 65) / 66
+}
+
+// CampaignReviewPreviewFlow evaluates the exact body of a campaign test send.
+// It is separate from CampaignReviewFlow because a preview has no persisted
+// campaign review, no campaign status and no approval consequences.
+type CampaignReviewPreviewFlow interface {
+	ReviewPreview(
+		ctx context.Context,
+		campaign *models.Campaign,
+		renderedBody string,
+		linePriceFactor *float64,
+		segmentFactor *float64,
+	) (models.CampaignReviewFinalOutcome, error)
+}
+
+var _ CampaignReviewPreviewFlow = (*CampaignReviewFlowImpl)(nil)
+
+// ReviewPreview runs the same deterministic and AI stages as a regular review
+// against the exact message a test send would deliver. The recipient has
+// already been resolved into renderedBody, so the preview rules that need an
+// unknown placeholders or campaign-level schedule are reported as not
+// applicable by the engine rather than as missing facts. Nothing here writes a
+// campaign review, approval progress or notification.
+func (s *CampaignReviewFlowImpl) ReviewPreview(
+	ctx context.Context,
+	campaign *models.Campaign,
+	renderedBody string,
+	linePriceFactor *float64,
+	segmentFactor *float64,
+) (models.CampaignReviewFinalOutcome, error) {
+	if s == nil || s.customerRepo == nil || s.algorithmic == nil || s.aiReviewer == nil {
+		return models.CampaignReviewFinalOutcome{}, ErrCampaignReviewUnavailable
+	}
+	if campaign == nil || campaign.ID == 0 {
+		return models.CampaignReviewFinalOutcome{}, ErrCampaignNotFound
+	}
+	input, err := s.reviewInput(ctx, campaign, 0)
+	if err != nil {
+		return models.CampaignReviewFinalOutcome{}, err
+	}
+	input.ReviewType = "preview"
+	body := renderedBody
+	input.RenderedBody = &body
+	input.PartialRenderedBody = nil
+	partCount := campaignReviewRenderedBodyPartCount(campaign.Spec.Platform, body)
+	input.PartCount = &partCount
+	input.LinePriceFactor = linePriceFactor
+	input.SegmentFactor = segmentFactor
+	// The delivered preview body is fully rendered for this recipient. Only
+	// diagnostics that still apply to a preview (for example an unavailable
+	// account) may keep the result incomplete.
+	diagnostics := make([]models.CampaignReviewStageError, 0, len(input.PreparationDiagnostics))
+	for _, diagnostic := range input.PreparationDiagnostics {
+		if diagnostic.Code != campaignReviewRenderedBodyDiagnosticCode {
+			diagnostics = append(diagnostics, diagnostic)
+		}
+	}
+	input.PreparationDiagnostics = diagnostics
+
+	codeResult, codeErr := s.algorithmic.Evaluate(ctx, input)
+	if codeErr != nil {
+		codeResult = campaignReviewAlgorithmicFailure(codeResult, codeErr)
+	}
+	if codeResult.Classification == "" {
+		codeResult.Classification = codeResult.Decision.Classification()
+	}
+
+	aiRan := false
+	var aiResult models.CampaignReviewAIResult
+	if campaignReviewAIRequired(input, codeResult) {
+		result, aiErr := s.aiReviewer.Review(ctx, input)
+		if aiErr != nil {
+			result = campaignReviewAIFailure(result, aiErr)
+		}
+		if result.Classification == "" {
+			result.Classification = result.Decision.Classification()
+		}
+		aiResult = result
+		aiRan = true
+	}
+	return aggregateCampaignReview(input, codeResult, aiResult, aiRan), nil
 }
 
 // recordFinalResult persists the authoritative aggregation. A suspicious or

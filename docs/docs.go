@@ -7101,7 +7101,7 @@ const docTemplate = `{
         },
         "/api/v1/campaigns/{uuid}/test-send": {
             "post": {
-                "description": "Send a best-effort test message for a campaign to a target phone number",
+                "description": "Send a campaign test message. When automatic review is enabled, a bounded Idempotency-Key is required and a successful review is needed before delivery; retries replay the stored outcome.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7119,6 +7119,12 @@ const docTemplate = `{
                         "name": "uuid",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Unique request key (required, max 128 characters, when automatic campaign test review is enabled)",
+                        "name": "Idempotency-Key",
+                        "in": "header"
                     },
                     {
                         "description": "Campaign test-send target",
@@ -7179,6 +7185,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/dto.APIResponse"
                         }
                     },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
@@ -7187,6 +7199,18 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -13835,6 +13859,9 @@ const docTemplate = `{
                 "delivery": {
                     "type": "string"
                 },
+                "duplicate": {
+                    "type": "boolean"
+                },
                 "message": {
                     "type": "string"
                 },
@@ -13842,6 +13869,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "recipient": {
+                    "type": "string"
+                },
+                "review_id": {
+                    "type": "integer"
+                },
+                "review_result": {
                     "type": "string"
                 },
                 "warning": {

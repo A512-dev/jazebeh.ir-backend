@@ -129,6 +129,8 @@ type CampaignFlowImpl struct {
 	samplingCalculationRepo repository.CampaignTargetingTestSamplingRepository
 	audienceSpecRepo        repository.AudienceSpecRepository
 	reviewFlow              CampaignReviewFlow
+	previewReviewEnabled    bool
+	previewAttemptRepo      repository.CampaignReviewPreviewAttemptRepository
 	notifier                services.NotificationService
 	adminConfig             config.AdminConfig
 	cacheConfig             config.CacheConfig
