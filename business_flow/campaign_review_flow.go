@@ -3,6 +3,10 @@ package businessflow
 import (
 	"context"
 	"errors"
+	"net/url"
+	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/services"
 	"github.com/amirphl/Yamata-no-Orochi/config"
@@ -47,13 +51,21 @@ type CampaignReviewFlow interface {
 
 // CampaignReviewFlowImpl implements CampaignReviewFlow.
 type CampaignReviewFlowImpl struct {
-	campaignRepo repository.CampaignRepository
-	customerRepo repository.CustomerRepository
-	reviewRepo   repository.CampaignReviewRepository
-	algorithmic  services.CampaignRatingEngine
-	aiReviewer   services.CampaignReviewAIReviewer
-	approver     CampaignReviewApprover
-	diagnostics  []config.CampaignReviewDiagnostic
+	campaignRepo  repository.CampaignRepository
+	customerRepo  repository.CustomerRepository
+	reviewRepo    repository.CampaignReviewRepository
+	algorithmic   services.CampaignRatingEngine
+	aiReviewer    services.CampaignReviewAIReviewer
+	approver      CampaignReviewApprover
+	diagnostics   []config.CampaignReviewDiagnostic
+	policyVersion string
+	priceFacts    func(context.Context, uint) (*float64, *float64)
+}
+
+// SetReviewFactSources configures immutable policy identity and access to billed factors.
+func (s *CampaignReviewFlowImpl) SetReviewFactSources(version string, prices func(context.Context, uint) (*float64, *float64)) {
+	s.policyVersion = version
+	s.priceFacts = prices
 }
 
 // SetConfigurationDiagnostics retains sanitized availability information for
@@ -138,7 +150,7 @@ func (s *CampaignReviewFlowImpl) ReviewFinalizedCampaign(
 	if err != nil {
 		return review, err
 	}
-	if !passed {
+	if !passed || len(input.PreparationDiagnostics) != 0 {
 		return review, s.requireManualReview(ctx, review)
 	}
 
@@ -271,30 +283,76 @@ func (s *CampaignReviewFlowImpl) reviewInput(
 	campaign *models.Campaign,
 	totalCost uint64,
 ) (models.CampaignReviewInput, error) {
-	customer, err := getCustomer(ctx, s.customerRepo, campaign.CustomerID)
-	if err != nil {
-		return models.CampaignReviewInput{}, err
+	customer, customerErr := getCustomer(ctx, s.customerRepo, campaign.CustomerID)
+	var preparationDiagnostics []models.CampaignReviewStageError
+	if customerErr != nil {
+		preparationDiagnostics = append(preparationDiagnostics, models.CampaignReviewStageError{Code: "ACCOUNT_UNAVAILABLE", Message: "Owning account could not be loaded"})
+	}
+	var lineFactor, segmentFactor *float64
+	if s.priceFacts != nil {
+		lineFactor, segmentFactor = s.priceFacts(ctx, campaign.ID)
+	}
+	body, parts := prepareCampaignReviewMessage(campaign.Spec.Platform, campaign.Spec.Content, campaign.Spec.AdLink, campaign.Spec.ShortLinkDomain)
+	accountUUID := ""
+	if customer.UUID != uuid.Nil {
+		accountUUID = customer.UUID.String()
+	}
+	var shortenerHost *string
+	if campaign.Spec.ShortLinkDomain != nil {
+		raw := strings.TrimSpace(*campaign.Spec.ShortLinkDomain)
+		if !strings.Contains(raw, "://") {
+			raw = "https://" + raw
+		}
+		if parsed, err := url.Parse(raw); err == nil && parsed.Hostname() != "" {
+			host := strings.ToLower(parsed.Hostname())
+			shortenerHost = &host
+		}
+	}
+	var renderedBody, partialRenderedBody *string
+	var partCount *int
+	if campaign.Spec.Content != nil {
+		partCount = &parts
+		variableDirectLink := campaign.Spec.AdLink != nil && strings.Contains(*campaign.Spec.AdLink, "{uid}") && strings.Contains(*campaign.Spec.Content, "{YOUR_LINK}") && (campaign.Spec.ShortLinkDomain == nil || strings.TrimSpace(*campaign.Spec.ShortLinkDomain) == "")
+		if variableDirectLink {
+			replacement := strings.ReplaceAll(*campaign.Spec.AdLink, "{uid}", models.CampaignReviewUnknownText)
+			partial := buildCampaignTestMessageBody(campaign.Spec.Platform, campaign.Spec.Content, &replacement)
+			partialRenderedBody = &partial
+			preparationDiagnostics = append(preparationDiagnostics, models.CampaignReviewStageError{Code: "RENDERED_BODY_UNAVAILABLE", Message: "The direct destination contains a recipient-specific value"})
+		} else {
+			renderedBody = &body
+		}
 	}
 	return models.CampaignReviewInput{
-		CampaignID:      campaign.ID,
-		CampaignUUID:    campaign.UUID.String(),
-		CustomerID:      campaign.CustomerID,
-		BundleID:        campaign.BundleID,
-		Platform:        campaign.Spec.Platform,
-		Phase:           campaign.Phase,
-		TargetingMethod: campaign.Spec.EffectiveAudienceTargetingMethod(),
-		Title:           campaignReviewText(campaign.Spec.Title),
-		Content:         campaignReviewText(campaign.Spec.Content),
-		AdLink:          campaign.Spec.AdLink,
-		Level1:          campaign.Spec.Level1,
-		Level2s:         campaign.Spec.Level2s,
-		Level3s:         campaign.Spec.Level3s,
-		Tags:            campaign.Spec.Tags,
-		ScheduleAt:      campaign.Spec.ScheduleAt,
-		NumAudience:     campaign.NumAudience,
-		Budget:          campaign.Spec.Budget,
-		TotalCost:       totalCost,
-		AccountType:     customer.AccountType.TypeName,
+		PreparationDiagnostics: preparationDiagnostics,
+		ReviewType:             "regular",
+		PolicyVersion:          s.policyVersion,
+		LinePriceFactor:        lineFactor,
+		SegmentFactor:          segmentFactor,
+		AccountUUID:            accountUUID,
+		RenderedBody:           renderedBody,
+		PartialRenderedBody:    partialRenderedBody,
+		DestinationTemplate:    campaign.Spec.AdLink,
+		ShortenerHost:          shortenerHost,
+		PartCount:              partCount,
+		CampaignID:             campaign.ID,
+		CampaignUUID:           campaign.UUID.String(),
+		CustomerID:             campaign.CustomerID,
+		BundleID:               campaign.BundleID,
+		Platform:               campaign.Spec.Platform,
+		Phase:                  campaign.Phase,
+		TargetingMethod:        campaign.Spec.EffectiveAudienceTargetingMethod(),
+		Title:                  campaignReviewText(campaign.Spec.Title),
+		Content:                campaignReviewText(campaign.Spec.Content),
+		AdLink:                 campaign.Spec.AdLink,
+		Level1:                 campaign.Spec.Level1,
+		Level2s:                campaign.Spec.Level2s,
+		Level3s:                campaign.Spec.Level3s,
+		Tags:                   campaign.Spec.Tags,
+		ScheduleAt:             campaign.Spec.ScheduleAt,
+		NumAudience:            campaign.NumAudience,
+		Budget:                 campaign.Spec.Budget,
+		TotalCost:              totalCost,
+		AccountType:            customer.AccountType.TypeName,
 	}, nil
 }
 
@@ -341,4 +399,20 @@ func campaignReviewText(value *string) string {
 		return ""
 	}
 	return *value
+}
+
+// prepareCampaignReviewMessage uses the same fixed-width short code as billing
+// and the same message body builder used by test delivery.
+func prepareCampaignReviewMessage(platform string, content, destination, shortDomain *string) (string, int) {
+	var replacement *string
+	if hasCampaignAdLink(destination) {
+		value := *destination
+		if shortDomain != nil && strings.TrimSpace(*shortDomain) != "" {
+			value = buildCampaignShortLink(*shortDomain, "123456")
+		}
+		replacement = &value
+	}
+	body := buildCampaignTestMessageBody(platform, content, replacement)
+	parts, _ := (&CampaignFlowImpl{}).messageParts(content, destination, shortDomain, platform)
+	return body, int(parts)
 }

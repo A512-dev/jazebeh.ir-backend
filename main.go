@@ -671,6 +671,13 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	)
 	if reviewFlow, ok := campaignReviewFlow.(*businessflow.CampaignReviewFlowImpl); ok {
 		reviewFlow.SetConfigurationDiagnostics(cfg.CampaignReview.Diagnostics)
+		version := ""
+		if cfg.CampaignReview.Policy != nil {
+			version = cfg.CampaignReview.Policy.Version
+		}
+		if flow, ok := campaignFlow.(*businessflow.CampaignFlowImpl); ok {
+			reviewFlow.SetReviewFactSources(version, flow.ReviewBilledFactors)
+		}
 	}
 	if flow, ok := campaignFlow.(*businessflow.CampaignFlowImpl); ok {
 		flow.SetMockExternalServices(cfg.MockExternal, mockShortLinkDomain)

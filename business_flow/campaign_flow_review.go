@@ -2,7 +2,9 @@ package businessflow
 
 import (
 	"context"
+	"encoding/json"
 	"log"
+	"math"
 	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/models"
@@ -40,4 +42,29 @@ func (s *CampaignFlowImpl) dispatchFinalizedCampaignReview(campaign models.Campa
 			log.Printf("campaign review failed for campaign %d: %v", campaign.ID, err)
 		}
 	}()
+}
+
+// ReviewBilledFactors reads the actual finalization reservation, never a later
+// price configuration. Missing or invalid factors remain unavailable.
+func (s *CampaignFlowImpl) ReviewBilledFactors(ctx context.Context, campaignID uint) (*float64, *float64) {
+	if s == nil || s.transactionRepo == nil {
+		return nil, nil
+	}
+	source, operation := "campaign_update", "reserve_budget"
+	rows, err := s.transactionRepo.ByFilter(ctx, models.TransactionFilter{CampaignID: &campaignID, Source: &source, Operation: &operation}, "id DESC", 1, 0)
+	if err != nil || len(rows) == 0 || rows[0] == nil {
+		return nil, nil
+	}
+	var metadata map[string]any
+	if json.Unmarshal(rows[0].Metadata, &metadata) != nil {
+		return nil, nil
+	}
+	line, segment := parseMetadataFloat(metadata["line_number_price_factor"]), parseMetadataFloat(metadata["segment_price_factor"])
+	if line != nil && (*line <= 0 || math.IsNaN(*line) || math.IsInf(*line, 0)) {
+		line = nil
+	}
+	if segment != nil && (*segment <= 0 || math.IsNaN(*segment) || math.IsInf(*segment, 0)) {
+		segment = nil
+	}
+	return line, segment
 }
