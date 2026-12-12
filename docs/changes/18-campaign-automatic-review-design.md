@@ -425,3 +425,93 @@ Remaining problems:
 - Candidate normalization remains deferred by the design.
 
 Next milestone: Milestone 7 — connect the guarded automatic approval path.
+
+## Milestone 7 — guarded automatic approval
+
+Implemented:
+
+- Added a typed `approval_progress` lifecycle (`in_progress`, `approved`,
+  `failed`) separate from the review result. The repository claims approval with
+  one compare-and-set update on a processing row whose approval field is still
+  null, so a retry or competing dispatch cannot consume the reserved budget
+  twice.
+- Wired the production approver in `main.go`. An eligible review now enters the
+  same campaign approval transaction as the administrator path instead of
+  stopping at the seam.
+- Refactored `AdminCampaignFlowImpl.ApproveCampaign` into a shared approval
+  transaction used by both administrator and review-driven approval. The
+  schedule, bundle lock, Smart Targeting preview, platform-settings, freeze
+  transaction, wallet lock, balance snapshot and fee transaction safeguards are
+  applied identically on both paths.
+- Added review revalidation inside the locked approval transaction. The review
+  row is locked after the campaign row, the stored approval claim must still be
+  `in_progress`, the frozen snapshot must still match the locked campaign facts,
+  its total cost must equal the freeze transaction amount, and
+  `ApprovalEligible` must still report true.
+- Approval now decodes the stored snapshot and rebuilds its campaign-derived
+  facts from the locked campaign row, retaining only snapshot-owned facts such
+  as policy identity, price factors, account identity and total cost. The
+  rebuilt input hash must equal the stored hash, so short-link-domain,
+  rendered-body or any other mutable campaign edit is detected even when a
+  field-by-field comparison would miss it. The account diagnostic is preserved
+  and the render diagnostic is rebuilt in the original order.
+- Mark a review approved only inside the approval transaction. A failure rolls
+  back the campaign, wallet, balance and review changes together. The flow then
+  conditionally records `approval_progress=failed` and returns the review to
+  `manual_review` without retrying the financial transaction. If an
+  administrator resolved the campaign first, the conditional failure update
+  affects no rows and the terminal review is preserved.
+- Administrator approval and rejection now mark an open review `superseded` in
+  the same transaction. A pipeline write that loses to such a terminal decision
+  adopts the stored row instead of reverting it, and the repository's guarded
+  `Update` refuses to reopen an approved or superseded review. A late stage,
+  manual-review or supersede write therefore cannot erase an administrator's
+  outcome or a completed automatic approval.
+- Added best-effort post-approval customer and administrator SMS notifications.
+  Each campaign/type/normalized recipient is claimed in
+  `campaign_review_notifications` before the provider call; an existing claim,
+  including a failed or uncertain attempt, suppresses the resend. Delivery
+  failures are recorded but never turn a committed approval into a failure.
+- Added a `campaign_review_auto_approved` audit record for success and failure,
+  migration 0184 for the PostgreSQL enum value, its no-op down migration, and
+  aggregate-manifest/README entries.
+- Updated deployment documentation to describe the guarded automatic approval
+  behavior and the notification ledger.
+
+Checks and results:
+- `GOCACHE=/tmp/campaign-review-go-cache go test ./models/...
+  ./business_flow/... ./app/services/... ./config/... -race -count=1`: pass.
+- `GOCACHE=/tmp/campaign-review-go-cache go test ./repository/...
+  -run CampaignReviewRepositoryIntegration -race -count=1 -v` against the
+  development PostgreSQL server, using its own disposable schemas: all eleven
+  subtests pass, including the atomic single-use approval claim, repeated
+  failure handling, terminal-review write protection, the authoritative
+  final-result summary projection, preview idempotency, and notification
+  recipient deduplication.
+- Migration `0184` and its no-op down migration were applied and rolled back
+  together inside one transaction on the development database; PostgreSQL
+  accepted the enum change without leaving the schema modified.
+- `GOCACHE=/tmp/campaign-review-go-cache go vet` on the changed packages:
+  pass.
+- `make build`, `gofmt -l` on the edited Go files, and `git diff --check`: pass.
+- Focused tests cover the durable claim, lost-claim reuse, approval failure
+  returning to manual review, approval-progress value handling, snapshot
+  comparison (including equivalent schedule instants and changed facts),
+  rebuilt-hash stability across the stored JSON round trip, short-link-domain
+  and rendered-body change detection, account-diagnostic preservation,
+  terminal-review adoption after a losing pipeline write, normalized recipient
+  deduplication, existing-claim suppression, executor failure without
+  notifications, and failed delivery recording.
+
+Remaining problems:
+- The notification ledger intentionally provides at-most-once delivery; a
+  process crash after claiming but before the provider call leaves no retry.
+- The single-use approval claim intentionally has no automatic lease recovery.
+  A process crash after the claim commits but before the approval transaction
+  leaves the review in `processing` with `approval_progress=in_progress`; the
+  campaign remains in `waiting_for_approval`, so an administrator can still
+  approve or reject it, but the automatic path will not retry.
+- The preview idempotency gate, admin review APIs, summary diagnostics and final
+  deployment verification remain for milestones 8–10.
+
+Next milestone: Milestone 8 — add the single-number preview idempotency gate.

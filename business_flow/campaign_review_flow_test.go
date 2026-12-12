@@ -193,8 +193,8 @@ func TestCampaignReviewFlowRefusesAChangedCampaignStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReviewFinalizedCampaign() error = %v", err)
 	}
-	if review.Progress != models.CampaignReviewProgressManualReview {
-		t.Fatalf("Progress = %q, want %q", review.Progress, models.CampaignReviewProgressManualReview)
+	if review.Progress != models.CampaignReviewProgressSuperseded {
+		t.Fatalf("Progress = %q, want %q", review.Progress, models.CampaignReviewProgressSuperseded)
 	}
 	if approver.calls != 0 {
 		t.Fatalf("approver calls = %d, want 0", approver.calls)
@@ -731,11 +731,20 @@ func (r *campaignReviewTestCustomerRepository) ByID(context.Context, uint) (*mod
 
 type campaignReviewTestReviewRepository struct {
 	repository.CampaignReviewRepository
-	created   *models.CampaignReview
-	updates   int
-	progress  []models.CampaignReviewProgress
-	createErr error
-	stored    *models.CampaignReview
+	created          *models.CampaignReview
+	updates          int
+	progress         []models.CampaignReviewProgress
+	approvalProgress []models.CampaignReviewApprovalProgress
+	createErr        error
+	claimErr         error
+	claimResult      *bool
+	claimCalls       int
+	failErr          error
+	failResult       *bool
+	failCalls        int
+	stored           *models.CampaignReview
+	failed           *models.CampaignReview
+	guardTerminal    bool
 }
 
 func (r *campaignReviewTestReviewRepository) Create(_ context.Context, review *models.CampaignReview) error {
@@ -748,13 +757,59 @@ func (r *campaignReviewTestReviewRepository) Create(_ context.Context, review *m
 }
 
 func (r *campaignReviewTestReviewRepository) Update(_ context.Context, review *models.CampaignReview) error {
+	if r.guardTerminal && r.stored != nil && r.stored.Progress.Terminal() && review.Progress != r.stored.Progress {
+		return fmt.Errorf(
+			"%w: campaign %d is %s",
+			models.ErrCampaignReviewClosed,
+			review.CampaignID,
+			r.stored.Progress,
+		)
+	}
 	r.updates++
 	r.progress = append(r.progress, review.Progress)
+	if review.ApprovalProgress != nil {
+		r.approvalProgress = append(r.approvalProgress, *review.ApprovalProgress)
+	}
 	return nil
 }
 
+func (r *campaignReviewTestReviewRepository) ClaimApproval(_ context.Context, _ uint, _ time.Time) (bool, error) {
+	r.claimCalls++
+	if r.claimErr != nil {
+		return false, r.claimErr
+	}
+	if r.claimResult != nil {
+		return *r.claimResult, nil
+	}
+	return true, nil
+}
+
+func (r *campaignReviewTestReviewRepository) FailApproval(_ context.Context, campaignID uint, at time.Time) (bool, error) {
+	r.failCalls++
+	if r.failErr != nil {
+		return false, r.failErr
+	}
+	if r.failResult != nil && !*r.failResult {
+		return false, nil
+	}
+	r.progress = append(r.progress, models.CampaignReviewProgressManualReview)
+	r.approvalProgress = append(r.approvalProgress, models.CampaignReviewApprovalFailed)
+	completedAt := at.UTC()
+	approval := models.CampaignReviewApprovalFailed
+	r.failed = &models.CampaignReview{
+		CampaignID:       campaignID,
+		Progress:         models.CampaignReviewProgressManualReview,
+		ApprovalProgress: &approval,
+		CompletedAt:      &completedAt,
+	}
+	return true, nil
+}
+
 func (r *campaignReviewTestReviewRepository) ByCampaignID(context.Context, uint) (*models.CampaignReview, error) {
-	return r.stored, nil
+	if r.stored != nil {
+		return r.stored, nil
+	}
+	return r.failed, nil
 }
 
 // lastProgress reports the progress written by the most recent Update.
@@ -920,5 +975,198 @@ func TestPartialReviewBodyPreservesLiteralUIDInContent(t *testing.T) {
 	}
 	if input.PartialRenderedBody == nil || *input.PartialRenderedBody != "literal {uid} https://evil.example/customer/"+models.CampaignReviewUnknownText+"\nلغو۱۱" {
 		t.Fatalf("partial body = %v", input.PartialRenderedBody)
+	}
+}
+
+func TestCampaignReviewFlowRecordsApprovalFailure(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	engine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
+	flow, reviewRepo, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
+	approvalErr := errors.New("approval transaction failed")
+	approver := &campaignReviewTestApprover{err: approvalErr}
+	flow.SetApprover(approver)
+
+	review, err := flow.ReviewFinalizedCampaign(context.Background(), campaign, 1500)
+	if !errors.Is(err, approvalErr) {
+		t.Fatalf("ReviewFinalizedCampaign() error = %v, want approval failure", err)
+	}
+	if approver.calls != 1 || reviewRepo.claimCalls != 1 {
+		t.Fatalf("approver calls = %d, approval claims = %d; want 1 each", approver.calls, reviewRepo.claimCalls)
+	}
+	if review.Progress != models.CampaignReviewProgressManualReview {
+		t.Fatalf("Progress = %q, want manual_review", review.Progress)
+	}
+	if review.ApprovalProgress == nil || *review.ApprovalProgress != models.CampaignReviewApprovalFailed {
+		t.Fatalf("ApprovalProgress = %v, want failed", review.ApprovalProgress)
+	}
+}
+
+func TestCampaignReviewFlowDoesNotRepeatAnExistingApprovalClaim(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	engine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
+	flow, reviewRepo, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
+	approver := &campaignReviewTestApprover{}
+	flow.SetApprover(approver)
+	claimFailed := false
+	inProgress := models.CampaignReviewApprovalInProgress
+	reviewRepo.claimResult = &claimFailed
+	reviewRepo.stored = &models.CampaignReview{
+		CampaignID:       campaign.ID,
+		Progress:         models.CampaignReviewProgressProcessing,
+		ApprovalProgress: &inProgress,
+	}
+
+	_, err := flow.ReviewFinalizedCampaign(context.Background(), campaign, 1500)
+	if !errors.Is(err, ErrCampaignReviewApprovalInProgress) {
+		t.Fatalf("ReviewFinalizedCampaign() error = %v, want ErrCampaignReviewApprovalInProgress", err)
+	}
+	if approver.calls != 0 {
+		t.Fatalf("approver calls = %d, want 0 when another claim owns approval", approver.calls)
+	}
+}
+
+func TestCampaignReviewFlowReusesAnAlreadyApprovedReviewAfterLostClaim(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	engine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
+	flow, reviewRepo, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
+	approver := &campaignReviewTestApprover{}
+	flow.SetApprover(approver)
+	claimFailed := false
+	approved := models.CampaignReviewApprovalApproved
+	reviewRepo.claimResult = &claimFailed
+	reviewRepo.stored = &models.CampaignReview{
+		CampaignID:       campaign.ID,
+		Progress:         models.CampaignReviewProgressApproved,
+		ApprovalProgress: &approved,
+	}
+
+	review, err := flow.ReviewFinalizedCampaign(context.Background(), campaign, 1500)
+	if err != nil {
+		t.Fatalf("ReviewFinalizedCampaign() error = %v", err)
+	}
+	if review.Progress != models.CampaignReviewProgressApproved {
+		t.Fatalf("Progress = %q, want approved", review.Progress)
+	}
+	if approver.calls != 0 {
+		t.Fatalf("approver calls = %d, want 0 for an already approved review", approver.calls)
+	}
+}
+
+func TestCampaignReviewFlowPreservesATerminalReviewAfterApprovalFailure(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	engine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
+	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
+	flow, reviewRepo, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
+	approvalErr := errors.New("campaign was resolved elsewhere")
+	approver := &campaignReviewTestApprover{err: approvalErr}
+	flow.SetApprover(approver)
+	cannotFail := false
+	reviewRepo.failResult = &cannotFail
+	reviewRepo.stored = &models.CampaignReview{
+		CampaignID: campaign.ID,
+		Progress:   models.CampaignReviewProgressSuperseded,
+	}
+
+	review, err := flow.ReviewFinalizedCampaign(context.Background(), campaign, 1500)
+	if !errors.Is(err, approvalErr) {
+		t.Fatalf("ReviewFinalizedCampaign() error = %v, want approval failure", err)
+	}
+	if reviewRepo.failCalls != 1 {
+		t.Fatalf("failure attempts = %d, want 1", reviewRepo.failCalls)
+	}
+	if review.Progress != models.CampaignReviewProgressSuperseded {
+		t.Fatalf("Progress = %q, want the terminal superseded state preserved", review.Progress)
+	}
+}
+
+func TestCampaignReviewFlowAdoptsATerminalReviewInsteadOfRevertingIt(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	flow, reviewRepo, _ := newCampaignReviewTestFlow(campaign, nil, nil)
+	input, err := flow.reviewInput(context.Background(), campaign, 1500)
+	if err != nil {
+		t.Fatalf("reviewInput() error = %v", err)
+	}
+	review, err := models.NewCampaignReview(input, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("NewCampaignReview() error = %v", err)
+	}
+	superseded := models.CampaignReviewProgressSuperseded
+	reviewRepo.guardTerminal = true
+	reviewRepo.stored = &models.CampaignReview{
+		CampaignID: campaign.ID,
+		Progress:   superseded,
+	}
+
+	if err := flow.requireManualReview(context.Background(), review); err != nil {
+		t.Fatalf("requireManualReview() error = %v", err)
+	}
+	if review.Progress != superseded {
+		t.Fatalf("Progress = %q, want the administrator's %s", review.Progress, superseded)
+	}
+}
+
+func TestCampaignReviewFlowRecordFinalResultAdoptsATerminalReview(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	flow, reviewRepo, _ := newCampaignReviewTestFlow(campaign, nil, nil)
+	input, err := flow.reviewInput(context.Background(), campaign, 1500)
+	if err != nil {
+		t.Fatalf("reviewInput() error = %v", err)
+	}
+	review, err := models.NewCampaignReview(input, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("NewCampaignReview() error = %v", err)
+	}
+	superseded := models.CampaignReviewProgressSuperseded
+	reviewRepo.guardTerminal = true
+	reviewRepo.stored = &models.CampaignReview{
+		CampaignID: campaign.ID,
+		Progress:   superseded,
+	}
+
+	approved, err := flow.recordFinalResult(
+		context.Background(),
+		review,
+		input,
+		campaignReviewTestCodePass(),
+		models.CampaignReviewAIResult{},
+		false,
+	)
+	if err != nil {
+		t.Fatalf("recordFinalResult() error = %v", err)
+	}
+	if approved {
+		t.Fatal("recordFinalResult() approved a campaign that an administrator already resolved")
+	}
+	if review.Progress != superseded {
+		t.Fatalf("Progress = %q, want the administrator's %s", review.Progress, superseded)
+	}
+}
+
+func TestCampaignReviewFlowDoesNotOverwriteAnAdministratorApproval(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	flow, reviewRepo, _ := newCampaignReviewTestFlow(campaign, nil, nil)
+	input, err := flow.reviewInput(context.Background(), campaign, 1500)
+	if err != nil {
+		t.Fatalf("reviewInput() error = %v", err)
+	}
+	review, err := models.NewCampaignReview(input, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("NewCampaignReview() error = %v", err)
+	}
+	approved := models.CampaignReviewProgressApproved
+	reviewRepo.guardTerminal = true
+	reviewRepo.stored = &models.CampaignReview{
+		CampaignID: campaign.ID,
+		Progress:   approved,
+	}
+
+	if err := flow.supersedeReview(context.Background(), review); err != nil {
+		t.Fatalf("supersedeReview() error = %v", err)
+	}
+	if review.Progress != approved {
+		t.Fatalf("Progress = %q, want the administrator's %s", review.Progress, approved)
 	}
 }

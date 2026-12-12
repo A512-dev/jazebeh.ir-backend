@@ -48,6 +48,17 @@ func LockWalletForUpdate(ctx context.Context, walletID uint) error {
 	return tx.WithContext(ctx).Exec("SELECT id FROM wallets WHERE id = ? FOR UPDATE", walletID).Error
 }
 
+// LockCampaignReviewForUpdate serializes the review lifecycle with the
+// campaign approval transaction. The campaign row is always locked first, so
+// automatic and administrative approvals share one lock order.
+func LockCampaignReviewForUpdate(ctx context.Context, campaignID uint) error {
+	tx, err := transactionForLock(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.WithContext(ctx).Exec("SELECT id FROM campaign_reviews WHERE campaign_id = ? FOR UPDATE", campaignID).Error
+}
+
 func LockBundleForShare(ctx context.Context, bundleID uint) error {
 	tx, err := transactionForLock(ctx)
 	if err != nil {
