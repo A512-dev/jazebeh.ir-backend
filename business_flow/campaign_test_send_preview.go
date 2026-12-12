@@ -450,10 +450,30 @@ func (s *CampaignFlowImpl) prepareCampaignTestPreview(
 	}
 	preparation.ResolvedLink = fakeResolvedLink
 	preparation.Body = buildCampaignTestMessageBody(platform, campaign.Spec.Content, fakeResolvedLink)
-	// Billed factors are a review snapshot, never a second price lookup. A
-	// missing factor remains unavailable instead of silently becoming 1.0.
-	preparation.LinePriceFactor, preparation.SegmentFactor = s.ReviewBilledFactors(ctx, campaign.ID)
+	preparation.LinePriceFactor, preparation.SegmentFactor = s.reviewPreviewPricingFactors(ctx, campaign)
 	return preparation, nil
+}
+
+// reviewPreviewPricingFactors uses billed facts when present and otherwise
+// derives preview facts using the same inputs as campaign finalization.
+func (s *CampaignFlowImpl) reviewPreviewPricingFactors(ctx context.Context, campaign *models.Campaign) (*float64, *float64) {
+	line, segment := s.ReviewBilledFactors(ctx, campaign.ID)
+	if line == nil && campaign.Spec.Platform == models.CampaignPlatformSMS && s.lineNumberRepo != nil {
+		if value, err := s.fetchLineNumberPriceFactor(ctx, campaign.Spec.LineNumber); err == nil && value > 0 {
+			line = &value
+		}
+	}
+	if segment == nil {
+		if campaign.Spec.UsesSmartTargeting() || campaign.Spec.UsesExcelTargeting() {
+			value := defaultSegmentPriceFactor
+			segment = &value
+		} else if s.segmentPriceRepo != nil {
+			if value, err := s.fetchSegmentPriceFactor(ctx, campaign.Spec.Level3s, campaign.Spec.Platform); err == nil && value > 0 {
+				segment = &value
+			}
+		}
+	}
+	return line, segment
 }
 
 func (s *CampaignFlowImpl) reviewCampaignTestPreview(
@@ -726,6 +746,11 @@ func (s *CampaignFlowImpl) deliverCampaignTestPreviewAttempt(
 		current.ID == campaign.ID && current.UUID == campaign.UUID &&
 		current.CustomerID == attempt.CustomerID && canTestSendCampaign(current.Status) &&
 		currentFingerprint == attempt.InputFingerprint
+	if inputsMatch && (preparation.LinePriceFactor != nil || preparation.SegmentFactor != nil) {
+		line, segment := s.reviewPreviewPricingFactors(ctx, current)
+		inputsMatch = previewPriceFactorEqual(preparation.LinePriceFactor, line) &&
+			previewPriceFactorEqual(preparation.SegmentFactor, segment)
+	}
 	if !inputsMatch {
 		invalidateCtx, invalidateCancel := campaignTestPreviewContext(ctx)
 		invalidateErr := s.previewAttemptRepo.InvalidateReview(invalidateCtx, attempt.ID, "CAMPAIGN_INPUTS_CHANGED")
@@ -810,6 +835,10 @@ func (s *CampaignFlowImpl) deliverCampaignTestPreviewAttempt(
 		ReviewResult: finalResult,
 		Warning:      warning,
 	}, nil
+}
+
+func previewPriceFactorEqual(a, b *float64) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
 }
 
 // failCampaignTestPreviewDelivery records whether provider code was entered.

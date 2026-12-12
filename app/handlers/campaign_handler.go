@@ -1788,12 +1788,12 @@ func (h *CampaignHandler) GetApprovedRunningSummary(c fiber.Ctx) error {
 // With automatic campaign review enabled, the request is claimed by Idempotency-Key,
 // reviewed before provider contact, and delivered at most once.
 // @Summary Send Campaign Test Message
-// @Description Send a campaign test message. When automatic review is enabled, a bounded Idempotency-Key is required and a successful review is needed before delivery; retries replay the stored outcome.
+// @Description Send a campaign test message. When review is enabled, provide a unique key of at most 128 characters in the JSON idempotency_key field or Idempotency-Key header. If both are supplied they must match. Reuse the key for retries; successful review is required before delivery.
 // @Tags Campaigns
 // @Accept json
 // @Produce json
 // @Param uuid path string true "Campaign UUID"
-// @Param Idempotency-Key header string false "Unique request key (required, max 128 characters, when automatic campaign test review is enabled)"
+// @Param Idempotency-Key header string false "Unique request key, alternative to JSON idempotency_key (maximum 128 characters)"
 // @Param request body dto.SendCampaignTestMessageRequest true "Campaign test-send target"
 // @Success 200 {object} dto.APIResponse{data=dto.SendCampaignTestMessageResponse}
 // @Failure 400 {object} dto.APIResponse
@@ -1837,7 +1837,16 @@ func (h *CampaignHandler) SendCampaignTestMessage(c fiber.Ctx) error {
 
 	req.UUID = campaignUUID
 	req.CustomerID = customerID
-	req.IdempotencyKey = strings.TrimSpace(c.Get("Idempotency-Key"))
+	headerKey := strings.TrimSpace(c.Get("Idempotency-Key"))
+	bodyKey := strings.TrimSpace(req.IdempotencyKey)
+	if headerKey != "" && bodyKey != "" && headerKey != bodyKey {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Idempotency keys do not match", "CAMPAIGN_TEST_SEND_IDEMPOTENCY_KEY_INVALID", nil)
+	}
+	if headerKey != "" {
+		req.IdempotencyKey = headerKey
+	} else {
+		req.IdempotencyKey = bodyKey
+	}
 	metadata := businessflow.NewClientMetadata(c.IP(), c.Get("User-Agent"))
 
 	timeout := h.campaignReviewTestTimeout

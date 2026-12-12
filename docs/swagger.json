@@ -7154,7 +7154,7 @@
         },
         "/api/v1/campaigns/{uuid}/test-send": {
             "post": {
-                "description": "Send a campaign test message. When automatic review is enabled, a bounded Idempotency-Key is required and a successful review is needed before delivery; retries replay the stored outcome.",
+                "description": "Send a campaign test message. When review is enabled, provide a unique key of at most 128 characters in the JSON idempotency_key field or Idempotency-Key header. If both are supplied they must match. Reuse the key for retries; successful review is required before delivery.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7175,7 +7175,7 @@
                     },
                     {
                         "type": "string",
-                        "description": "Unique request key (required, max 128 characters, when automatic campaign test review is enabled)",
+                        "description": "Unique request key, alternative to JSON idempotency_key (maximum 128 characters)",
                         "name": "Idempotency-Key",
                         "in": "header"
                     },
@@ -14087,6 +14087,10 @@
                 "target_phone_number"
             ],
             "properties": {
+                "idempotency_key": {
+                    "type": "string",
+                    "example": "7c861d96-2c2d-4a2a-a145-16efcbbe6487"
+                },
                 "target_phone_number": {
                     "type": "string"
                 }

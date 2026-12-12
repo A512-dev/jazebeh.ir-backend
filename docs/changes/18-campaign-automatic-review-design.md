@@ -550,7 +550,8 @@ Completed changes:
   `CAMPAIGN_REVIEW_TEST_ENABLED`. With the gate disabled the endpoint keeps its
   legacy cooldown and best-effort asynchronous behavior and does not require an
   idempotency key.
-- When the gate is enabled, `Idempotency-Key` is required and bounded to 128
+- When the gate is enabled, a key in `idempotency_key` in the JSON body or the
+  `Idempotency-Key` header is required and bounded to 128
   characters (not bytes). The flow claims one
   `campaign_review_preview_attempts` row per customer and key before any preview
   preparation or provider work. The row freezes the campaign UUID, normalized
@@ -716,6 +717,18 @@ Exit criteria:
   and operators can manually diagnose a stuck or uncertain preview attempt.
 
 ## Milestone 11 — final acceptance
+
+Frontend compatibility follow-up: test-send accepts `idempotency_key` in the
+JSON body as an alternative to the `Idempotency-Key` header. Supplying both
+with different values is rejected. Retries must reuse the same key.
+For example, send `{"target_phone_number":"09123456789","idempotency_key":"<generated-uuid>"}`.
+Use a new UUID for each intentional test and reuse it after a timeout or lost
+response. An existing customer-scoped key cannot be reused for changed inputs.
+
+Preview pricing follow-up: when no reservation exists, derive SMS line and
+segment factors using the finalization pricing rules, including the 1.0 segment
+factor for smart targeting and Excel audiences. Recheck prepared factors before
+delivery; unavailable prices leave the review incomplete.
 
 Status: incomplete; local code and isolated database checks passed, but deployed
 staging acceptance could not run in this workspace.
