@@ -159,7 +159,11 @@ Automatic campaign review stays disabled: `CAMPAIGN_REVIEW_ENABLED`,
 the read-only Compose mount are wired but only load the policy when an
 enforcement gate is enabled.
 
-The tracked development fixture can be used in place without copying:
+Campaign review uses a development policy manifest, local prohibited phrase
+list and local system prompt. The tracked example templates are intentionally
+incomplete; keep `prohibited-phrases.development.txt` and
+`system-prompt.development.txt` as ignored local files, prepared from the
+examples, before enabling review:
 
 ```dotenv
 CAMPAIGN_REVIEW_POLICY_FILE=./config/campaign-review/policy.development.json
