@@ -86,7 +86,7 @@ so keep the manifest, phrase file and prompt together when copying a bundle.
 | `profile` | `template`, `development` or `production`, as above. |
 | `regular_exempt_account_uuids` | R01 general exemption list. Permanent owning-account UUIDs only; never display names, and never inherited through a referring agency. |
 | `coefficient_1_5_exempt_account_uuids` | R02 dedicated exemption list. R02 still applies to an account that appears only in the general list. |
-| `authorized_shortener_hosts` | Exact, case-normalized parsed hostnames. Subdomains need their own entries. Hostname substring matching is never used. The initial entries reflect the domains the application already accepts and stay explicitly configurable. |
+| `authorized_shortener_hosts` | Exact, case-normalized parsed hostnames. Development policies also accept bare IPv4 addresses, such as `127.0.0.1`. Subdomains need their own entries. Hostname substring matching is never used. The initial entries reflect the domains the application already accepts and stay explicitly configurable. |
 | `tracking.placeholder` | Literal, case-sensitive `{uid}`. Encoded spellings delivery cannot substitute are not accepted. |
 | `tracking.allowed_components` | Where the placeholder may appear: `path` or `query_value`. Hostname and fragment occurrences, plain `uid` text and fixed identifiers do not qualify. |
 | `prohibited_phrases.file` | Path to the phrase file, relative to the manifest directory. |
