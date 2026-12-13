@@ -266,7 +266,7 @@ func (s *AdminCampaignFlowImpl) resolveReviewForApproval(
 	if review == nil || review.ID == 0 || review.CampaignID != campaign.ID {
 		return models.ErrCampaignReviewIdentityMismatch
 	}
-	if err := repository.LockCampaignReviewForUpdate(ctx, campaign.ID); err != nil {
+	if err := s.reviewRepo.LockForUpdate(ctx, campaign.ID); err != nil {
 		return err
 	}
 	stored, err := s.reviewRepo.ByCampaignID(ctx, campaign.ID)
@@ -322,7 +322,7 @@ func (s *AdminCampaignFlowImpl) supersedeOpenReview(
 	if s == nil || s.reviewRepo == nil {
 		return nil
 	}
-	if err := repository.LockCampaignReviewForUpdate(ctx, campaign.ID); err != nil {
+	if err := s.reviewRepo.LockForUpdate(ctx, campaign.ID); err != nil {
 		return err
 	}
 	stored, err := s.reviewRepo.ByCampaignID(ctx, campaign.ID)

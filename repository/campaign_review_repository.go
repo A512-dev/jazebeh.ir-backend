@@ -29,6 +29,8 @@ var (
 // never writes campaign status, budgets, or financial rows: automatic approval
 // is a separate, guarded step that verifies the frozen input hash first.
 type CampaignReviewRepository interface {
+	// LockForUpdate serializes review lifecycle changes inside an active repository transaction.
+	LockForUpdate(ctx context.Context, campaignID uint) error
 	// Create inserts the campaign's review row. A duplicate returns
 	// ErrCampaignReviewAlreadyExists and leaves the existing row untouched.
 	Create(ctx context.Context, review *models.CampaignReview) error
@@ -72,6 +74,14 @@ func (r *campaignReviewRepository) getDB(ctx context.Context) *gorm.DB {
 		return tx.WithContext(ctx)
 	}
 	return r.db.WithContext(ctx)
+}
+
+func (r *campaignReviewRepository) LockForUpdate(ctx context.Context, campaignID uint) error {
+	tx, err := transactionForLock(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.WithContext(ctx).Exec("SELECT id FROM campaign_reviews WHERE campaign_id = ? FOR UPDATE", campaignID).Error
 }
 
 func (r *campaignReviewRepository) Create(ctx context.Context, review *models.CampaignReview) error {
