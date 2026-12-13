@@ -86,7 +86,7 @@ func (s *CampaignReviewFlowImpl) SetConfigurationDiagnostics(diagnostics []confi
 var _ CampaignReviewFlow = (*CampaignReviewFlowImpl)(nil)
 
 // NewCampaignReviewFlow wires the review pipeline. Missing stage services fall
-// back to the unconfigured placeholders, so a partially configured deployment
+// back to unconfigured implementations, so a partially configured deployment
 // routes campaigns to manual review instead of failing finalization.
 func NewCampaignReviewFlow(
 	campaignRepo repository.CampaignRepository,
@@ -96,7 +96,7 @@ func NewCampaignReviewFlow(
 	aiReviewer services.CampaignReviewAIReviewer,
 ) CampaignReviewFlow {
 	if algorithmic == nil {
-		algorithmic = services.NewUnconfiguredCampaignRatingEngine()
+		algorithmic = services.NewDeterministicCampaignRatingEngine(nil)
 	}
 	if aiReviewer == nil {
 		aiReviewer = services.NewCampaignReviewOpenAIReviewer(
