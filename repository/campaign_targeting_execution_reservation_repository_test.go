@@ -78,6 +78,7 @@ func TestExecutionReservationAvailabilityRequiresTheAssignedTag(t *testing.T) {
 	for _, required := range []string{
 		"unnest(?::bigint[], ?::bigint[]) as requested(audience_id, assigned_tag_id)",
 		"audience.tags @> array[requested.assigned_tag_id]::integer[]",
+		"blocked_audiences as blocked where blocked.audience_id = requested.audience_id",
 	} {
 		if !strings.Contains(query, required) {
 			t.Fatalf("execution reservation validation is missing %q:\n%s", required, executionReservationAvailabilityQuery)

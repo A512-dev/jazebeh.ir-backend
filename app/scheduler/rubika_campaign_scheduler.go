@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -27,10 +28,9 @@ import (
 )
 
 const (
-	defaultRubikaBaseURL    = "https://messaging.rubika.ir"
-	rubikaSendMaxRetries    = 5
-	rubikaSendBatchSize     = 200
-	rubikaStatusJobMaxRetry = 3
+	defaultRubikaBaseURL = "https://messaging.rubika.ir"
+	rubikaSendMaxRetries = 5
+	rubikaSendBatchSize  = 200
 )
 
 type RubikaCampaignScheduler struct {
@@ -56,7 +56,9 @@ type RubikaCampaignScheduler struct {
 
 	logFile *os.File
 
-	schedulerName string
+	schedulerName                   string
+	batchSendConcurrency            int
+	statusJobMaxConcurrentCampaigns int
 
 	bundleAudienceCache *BundleAudienceCache
 	executionLimiter    *CampaignExecutionLimiter
@@ -293,35 +295,41 @@ func NewRubikaCampaignScheduler(
 	adminCfg config.AdminConfig,
 	messageSendMockEnabled bool,
 	executionLimiter *CampaignExecutionLimiter,
+	batchSendConcurrency int,
 ) *RubikaCampaignScheduler {
 	if interval <= 0 {
 		interval = time.Minute
+	}
+	if batchSendConcurrency < 1 || batchSendConcurrency > maxCampaignBatchSendConcurrency {
+		batchSendConcurrency = 1
 	}
 	if botCfg.APIDomain == "" {
 		botCfg.APIDomain = defaultBotAPIDomain
 	}
 
 	s := &RubikaCampaignScheduler{
-		audRepo:             audRepo,
-		tagRepo:             tagRepo,
-		sentRepo:            sentRepo,
-		pcRepo:              pcRepo,
-		jobRepo:             jobRepo,
-		resRepo:             resRepo,
-		statsRepo:           statsRepo,
-		notifier:            notifier,
-		logger:              logger,
-		db:                  db,
-		interval:            interval,
-		messageDelay:        messageDelay,
-		adminCfg:            adminCfg,
-		rubikaCfg:           rubikaCfg,
-		botCfg:              botCfg,
-		botClient:           newHTTPBotClient(botCfg),
-		rubikaClient:        maybeMockRubikaClient(newHTTPRubikaClient(rubikaCfg), messageSendMockEnabled),
-		bundleAudienceCache: NewBundleAudienceCache(repository.NewBundleAudienceSelectionRepository(db)),
-		executionLimiter:    executionLimiter,
-		schedulerName:       "rubika",
+		audRepo:                         audRepo,
+		tagRepo:                         tagRepo,
+		sentRepo:                        sentRepo,
+		pcRepo:                          pcRepo,
+		jobRepo:                         jobRepo,
+		resRepo:                         resRepo,
+		statsRepo:                       statsRepo,
+		notifier:                        notifier,
+		logger:                          logger,
+		db:                              db,
+		interval:                        interval,
+		messageDelay:                    messageDelay,
+		adminCfg:                        adminCfg,
+		rubikaCfg:                       rubikaCfg,
+		botCfg:                          botCfg,
+		botClient:                       newHTTPBotClient(botCfg),
+		rubikaClient:                    maybeMockRubikaClient(newHTTPRubikaClient(rubikaCfg), messageSendMockEnabled),
+		bundleAudienceCache:             NewBundleAudienceCache(repository.NewBundleAudienceSelectionRepository(db)),
+		executionLimiter:                executionLimiter,
+		schedulerName:                   "rubika",
+		batchSendConcurrency:            batchSendConcurrency,
+		statusJobMaxConcurrentCampaigns: statusJobMaxConcurrentCampaigns,
 	}
 
 	if err := s.initSchedulerLogger(); err != nil {
@@ -561,6 +569,9 @@ func (s *RubikaCampaignScheduler) processRubikaCampaign(ctx context.Context, tok
 		s.logger.Printf("Rubika scheduler: campaign id=%d fetched %d phones (bundle_audience_selection_id=%d)", c.ID, len(phones), *bundleAudienceSelectionID)
 	}
 
+	if len(uids) != len(phones) {
+		return fmt.Errorf("audience UIDs mismatch for campaign id=%d: phones=%d UIDs=%d", c.ID, len(phones), len(uids))
+	}
 	if len(ids) != len(phones) {
 		return fmt.Errorf("audience ids mismatch for campaign id=%d: phones=%d ids=%d", c.ID, len(phones), len(ids))
 	}
@@ -643,109 +654,19 @@ func (s *RubikaCampaignScheduler) processRubikaCampaign(ctx context.Context, tok
 		s.logger.Printf("Rubika scheduler: campaign id=%d media uploaded file_id=%v", c.ID, fileID)
 	}
 
-	for start := 0; start < len(phones); start += rubikaSendBatchSize {
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("context expired at batch start=%d for campaign id=%d: %w", start, c.ID, err)
-		}
-
-		end := min(start+rubikaSendBatchSize, len(phones))
-		batchPhones := phones[start:end]
-		batchIDs := ids[start:end]
-		batchUIDs := uids[start:end]
-		batchCodes := codes[start:end]
-
-		items := make([]RubikaMessagePayload, 0, len(batchPhones))
-		rows := make([]*models.SentRubikaMessage, 0, len(batchPhones))
-
-		s.logger.Printf("Rubika scheduler: campaign id=%d allocating tracking ids for batch [%d,%d)", c.ID, start, end)
-		trackingIDs, err := allocateTrackingIDs(ctx, s.db, len(batchPhones))
-		if err != nil {
-			return fmt.Errorf("allocate tracking ids for batch [%d,%d) campaign id=%d: %w", start, end, c.ID, err)
-		}
-
-		for i, p := range batchPhones {
-			trackingID := trackingIDs[i]
-			items = append(items, RubikaMessagePayload{
-				Phone:  p,
-				Text:   s.buildRubikaMessageBody(c, batchCodes[i], batchUIDs[i]),
-				FileID: fileID,
-			})
-			rows = append(rows, &models.SentRubikaMessage{
-				ProcessedCampaignID: pc.ID,
-				PhoneNumber:         p,
-				PartsDelivered:      0,
-				Status:              models.RubikaSendStatusPending,
-				TrackingID:          trackingID,
-			})
-		}
-
-		lastBatchID := batchIDs[len(batchIDs)-1]
-		if err := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
-			if len(rows) > 0 {
-				if err := s.sentRepo.SaveBatch(txCtx, rows); err != nil {
-					return fmt.Errorf("save batch rows: %w", err)
-				}
-			}
-			pc.LastAudienceID = utils.ToPtr(lastBatchID)
-			pc.UpdatedAt = utils.UTCNow()
-			if err := s.pcRepo.UpdateMeta(txCtx, pc); err != nil {
-				return fmt.Errorf("update meta: %w", err)
-			}
-			return nil
-		}); err != nil {
-			return fmt.Errorf("save batch [%d,%d) for campaign id=%d: %w", start, end, c.ID, err)
-		}
-		s.logger.Printf("Rubika scheduler: campaign id=%d batch [%d,%d) saved, sending to Rubika", c.ID, start, end)
-		if err := repository.TouchRunningCampaign(ctx, s.db, c.ID); err != nil {
-			return fmt.Errorf("heartbeat before provider batch [%d,%d) campaign id=%d: %w", start, end, c.ID, err)
-		}
-
-		resp, batchErr := s.sendWithRetry(ctx, serviceID, items)
-		if batchErr != nil {
-			s.logger.Printf("Rubika scheduler: send batch [%d,%d) failed for campaign id=%d: %v", start, end, c.ID, batchErr)
-		}
-		s.logger.Printf(
-			"Rubika scheduler: campaign id=%d batch [%d,%d) Rubika responded: sent=%d responses=%d",
-			c.ID,
-			start,
-			end,
-			len(items),
-			rubikaResponseLen(resp),
-		)
-
-		sendUpdates := make([]repository.SentRubikaSendResultUpdate, 0, len(items))
-		for i, item := range items {
-			sendUpdates = append(
-				sendUpdates,
-				buildRubikaSendResultUpdate(trackingIDs[i], item.Phone, rubikaResponseItem(resp, i, item.Phone), batchErr),
-			)
-		}
-		if len(sendUpdates) > 0 {
-			if updateErr := s.sentRepo.UpdateSendResultByTrackingIDs(ctx, sendUpdates); updateErr != nil {
-				s.logger.Printf(
-					"Rubika scheduler: failed to batch update sent_rubika provider fields for campaign id=%d: %v",
-					c.ID,
-					updateErr,
-				)
-				// NOTE: Error silent here; not returning to avoid blocking further processing
-			}
-		}
-
-		if err := s.scheduleStatusCheckJobs(ctx, pc.ID, trackingIDs); err != nil {
-			s.logger.Printf("Rubika scheduler: failed to schedule status jobs for campaign id=%d: %v", c.ID, err)
-			// NOTE: Error silent here; not returning to avoid blocking further processing
-		}
-		s.logger.Printf("Rubika scheduler: campaign id=%d batch [%d,%d) done, sleeping message_delay", c.ID, start, end)
-		if err := sleepWithContext(ctx, s.messageDelay); err != nil {
-			return fmt.Errorf("interrupted during batch delay at [%d,%d) for campaign id=%d: %w", start, end, c.ID, err)
-		}
+	if err := s.sendRubikaBatchesOrdered(ctx, c, pc, serviceID, fileID, phones, ids, uids, codes); err != nil {
+		return err
 	}
 
 	stats, err := preparedCampaignStatistics(ctx, s.pcRepo, pc, len(phones), s.updateProcessedCampaignStats)
 	if err != nil {
 		return fmt.Errorf("update stats for campaign id=%d: %w", c.ID, err)
 	}
-	if shouldPushPreparedCampaignStatistics(stats, len(phones)) {
+	publish, err := shouldPublishPreparedCampaignStatistics(ctx, s.jobRepo, pc.ID, stats, len(phones))
+	if err != nil {
+		return fmt.Errorf("check prepared campaign %d statistics finality: %w", c.ID, err)
+	}
+	if publish {
 		if err := s.botClient.PushCampaignStatistics(ctx, c.ID, stats); err != nil {
 			return fmt.Errorf("push statistics for campaign id=%d: %w", c.ID, err)
 		}
@@ -770,6 +691,205 @@ func (s *RubikaCampaignScheduler) processRubikaCampaign(ctx context.Context, tok
 	}
 
 	return nil
+}
+
+type rubikaSendBatch struct {
+	start, end  int
+	items       []RubikaMessagePayload
+	trackingIDs []string
+}
+
+func (s *RubikaCampaignScheduler) sendRubikaBatchesOrdered(
+	ctx context.Context,
+	c dto.BotGetCampaignResponse,
+	pc *models.ProcessedCampaign,
+	serviceID string,
+	fileID *string,
+	phones []string,
+	ids []int64,
+	uids, codes []string,
+) error {
+	batchCount := (len(phones) + rubikaSendBatchSize - 1) / rubikaSendBatchSize
+	return runOrderedCampaignBatchPipeline(
+		ctx,
+		s.batchSendConcurrency,
+		batchCount,
+		s.messageDelay,
+		func(sequence int) (rubikaSendBatch, error) {
+			return s.prepareRubikaSendBatch(ctx, c, pc, fileID, phones, ids, uids, codes, sequence)
+		},
+		func(batch rubikaSendBatch) (*RubikaSendBulkMessagesResponse, error) {
+			return s.sendWithRetry(ctx, serviceID, batch.items)
+		},
+		func(_ int, batch rubikaSendBatch, response *RubikaSendBulkMessagesResponse, sendErr error) error {
+			return s.processRubikaSendBatchResult(ctx, c, pc, batch, response, sendErr)
+		},
+	)
+}
+
+func (s *RubikaCampaignScheduler) prepareRubikaSendBatch(
+	ctx context.Context,
+	c dto.BotGetCampaignResponse,
+	pc *models.ProcessedCampaign,
+	fileID *string,
+	phones []string,
+	ids []int64,
+	uids, codes []string,
+	sequence int,
+) (rubikaSendBatch, error) {
+	start := sequence * rubikaSendBatchSize
+	end := min(start+rubikaSendBatchSize, len(phones))
+	batchPhones := phones[start:end]
+	batchIDs := ids[start:end]
+	batchUIDs := uids[start:end]
+	batchCodes := codes[start:end]
+	items := make([]RubikaMessagePayload, 0, len(batchPhones))
+	rows := make([]*models.SentRubikaMessage, 0, len(batchPhones))
+
+	s.logger.Printf("Rubika scheduler: campaign id=%d allocating tracking ids for batch [%d,%d)", c.ID, start, end)
+	trackingIDs, err := allocateTrackingIDs(ctx, s.db, len(batchPhones))
+	if err != nil {
+		return rubikaSendBatch{}, fmt.Errorf("allocate tracking ids for batch [%d,%d) campaign id=%d: %w", start, end, c.ID, err)
+	}
+	for i, phone := range batchPhones {
+		trackingID := trackingIDs[i]
+		items = append(items, RubikaMessagePayload{
+			Phone:  phone,
+			Text:   s.buildRubikaMessageBody(c, batchCodes[i], batchUIDs[i]),
+			FileID: fileID,
+		})
+		rows = append(rows, &models.SentRubikaMessage{
+			ProcessedCampaignID: pc.ID,
+			PhoneNumber:         phone,
+			PartsDelivered:      0,
+			Status:              models.RubikaSendStatusPending,
+			TrackingID:          trackingID,
+		})
+	}
+
+	if err := repository.TouchRunningCampaign(ctx, s.db, c.ID); err != nil {
+		return rubikaSendBatch{}, fmt.Errorf("heartbeat before provider batch: %w", err)
+	}
+	lastBatchID := batchIDs[len(batchIDs)-1]
+	if err := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
+		if err := s.sentRepo.SaveBatch(txCtx, rows); err != nil {
+			return fmt.Errorf("save batch rows: %w", err)
+		}
+		pc.LastAudienceID = utils.ToPtr(lastBatchID)
+		pc.UpdatedAt = utils.UTCNow()
+		return s.pcRepo.UpdateMeta(txCtx, pc)
+	}); err != nil {
+		return rubikaSendBatch{}, fmt.Errorf("save batch [%d,%d) for campaign id=%d: %w", start, end, c.ID, err)
+	}
+	s.logger.Printf("Rubika scheduler: campaign id=%d batch [%d,%d) saved, sending to Rubika", c.ID, start, end)
+	return rubikaSendBatch{start: start, end: end, items: items, trackingIDs: trackingIDs}, nil
+}
+
+func (s *RubikaCampaignScheduler) processRubikaSendBatchResult(
+	ctx context.Context,
+	c dto.BotGetCampaignResponse,
+	pc *models.ProcessedCampaign,
+	batch rubikaSendBatch,
+	resp *RubikaSendBulkMessagesResponse,
+	batchErr error,
+) error {
+	if batchErr != nil {
+		s.logger.Printf("Rubika scheduler: send batch [%d,%d) failed for campaign id=%d: %v", batch.start, batch.end, c.ID, batchErr)
+	}
+	s.logger.Printf(
+		"Rubika scheduler: campaign id=%d batch [%d,%d) Rubika responded: sent=%d responses=%d",
+		c.ID,
+		batch.start,
+		batch.end,
+		len(batch.items),
+		rubikaResponseLen(resp),
+	)
+	var statuses []RubikaMessageStatus
+	if resp != nil {
+		statuses = resp.Data.MessageStatusList
+	}
+	responses := matchCampaignResponses(batch.items, statuses, func(req RubikaMessagePayload) string { return normalizeNajvaPhoneNumber(req.Phone) }, func(item RubikaMessageStatus) string { return normalizeNajvaPhoneNumber(item.Phone) })
+	sendUpdates := make([]repository.SentRubikaSendResultUpdate, 0, len(batch.items))
+	for i, item := range batch.items {
+		sendUpdates = append(
+			sendUpdates,
+			buildRubikaSendResultUpdate(batch.trackingIDs[i], item.Phone, responses[i], batchErr),
+		)
+	}
+	return persistCampaignBatch(ctx, s.db, func(txCtx context.Context) error {
+		if err := s.sentRepo.UpdateSendResultByTrackingIDs(txCtx, sendUpdates); err != nil {
+			return err
+		}
+		var poll []string
+		var immediate []repository.SentRubikaSendResultUpdate
+		for _, update := range sendUpdates {
+			if s.rubikaClient.SupportsStatusTracking() && update.ServerID != nil {
+				poll = append(poll, update.TrackingID)
+			} else {
+				immediate = append(immediate, update)
+			}
+		}
+		if err := s.recordImmediateRubikaSendResults(txCtx, pc.ID, immediate); err != nil {
+			return err
+		}
+		return s.scheduleStatusCheckJobs(txCtx, pc.ID, poll)
+	})
+}
+
+func (s *RubikaCampaignScheduler) recordImmediateRubikaSendResults(
+	ctx context.Context,
+	processedCampaignID uint,
+	updates []repository.SentRubikaSendResultUpdate,
+) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	trackingIDs := make([]string, 0, len(updates))
+	for _, update := range updates {
+		if trackingID := strings.TrimSpace(update.TrackingID); trackingID != "" {
+			trackingIDs = append(trackingIDs, trackingID)
+		}
+	}
+	return persistImmediateStatusResults(
+		ctx,
+		s.jobRepo,
+		models.CampaignPlatformRubika,
+		processedCampaignID,
+		trackingIDs,
+		func(txCtx context.Context, jobID uint) error {
+			return s.resRepo.SaveBatch(txCtx, buildImmediateRubikaStatusResults(processedCampaignID, jobID, updates))
+		},
+	)
+}
+
+func buildImmediateRubikaStatusResults(
+	processedCampaignID, jobID uint,
+	updates []repository.SentRubikaSendResultUpdate,
+) []*models.RubikaStatusResult {
+	rows := make([]*models.RubikaStatusResult, 0, len(updates))
+	for _, update := range updates {
+		trackingID := strings.TrimSpace(update.TrackingID)
+		if trackingID == "" {
+			continue
+		}
+		total, delivered, undelivered, unknown := immediateSendStatusParts(string(update.Status), update.PartsDelivered)
+		status := string(update.Status)
+		rows = append(rows, &models.RubikaStatusResult{
+			JobID:                 jobID,
+			ProcessedCampaignID:   processedCampaignID,
+			TrackingID:            trackingID,
+			ServerID:              update.ServerID,
+			ProviderStatusCode:    numericProviderStatusCode(update.ErrorCode),
+			ProviderStatusText:    update.Description,
+			TotalParts:            utils.ToPtr(total),
+			TotalDeliveredParts:   utils.ToPtr(delivered),
+			TotalUndeliveredParts: utils.ToPtr(undelivered),
+			TotalUnknownParts:     utils.ToPtr(unknown),
+			Status:                utils.ToPtr(status),
+			Metadata:              immediateSendStatusMetadata(status),
+		})
+	}
+	return rows
 }
 
 func (s *RubikaCampaignScheduler) uploadCampaignMedia(ctx context.Context, token string, c dto.BotGetCampaignResponse) (*string, error) {
@@ -969,18 +1089,23 @@ func countRubikaSuccessfulSends(resp *RubikaSendBulkMessagesResponse, err error,
 }
 
 func rubikaMessageStatusSuccessful(st RubikaMessageStatus) bool {
-	status := strings.ToLower(strings.TrimSpace(st.Status))
-	statusDet := strings.ToLower(strings.TrimSpace(st.StatusDet))
-	if strings.TrimSpace(st.MessageID) != "" {
+	switch strings.ToLower(strings.TrimSpace(st.Status)) {
+	case "ok", "success", "successful", "sent", "queued", "delivered":
 		return true
+	case "":
+		return strings.TrimSpace(st.MessageID) != "" || rubikaDeliveryDetailSuccessful(st.StatusDet)
+	default:
+		return false
 	}
-	if status == "ok" || status == "success" || status == "sent" || status == "queued" {
+}
+func rubikaDeliveryDetailSuccessful(detail string) bool {
+	switch strings.ToLower(strings.TrimSpace(detail)) {
+	case "success", "successful", "sent", "delivered":
 		return true
+	default:
+		return false
 	}
-	if strings.Contains(statusDet, "success") || strings.Contains(statusDet, "sent") {
-		return true
-	}
-	return false
+
 }
 
 func (s *RubikaCampaignScheduler) resolveScoreConstraint(
@@ -1271,7 +1396,7 @@ func (s *RubikaCampaignScheduler) createUnmatchedSentRubikaRows(
 }
 
 func (s *RubikaCampaignScheduler) scheduleStatusCheckJobs(ctx context.Context, processedCampaignID uint, trackingIDs []string) error {
-	if len(trackingIDs) == 0 || !s.rubikaClient.SupportsStatusTracking() || s.jobRepo == nil {
+	if len(trackingIDs) == 0 {
 		return nil
 	}
 	filteredTrackingIDs := make([]string, 0, len(trackingIDs))
@@ -1304,125 +1429,65 @@ func (s *RubikaCampaignScheduler) scheduleStatusCheckJobs(ctx context.Context, p
 }
 
 func (s *RubikaCampaignScheduler) startStatusJobWorker(parent context.Context) {
-	ticker := time.NewTicker(statusJobWorkerInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-parent.Done():
-			return
-		case <-ticker.C:
-			if !s.rubikaClient.SupportsStatusTracking() || s.jobRepo == nil || s.resRepo == nil {
-				continue
-			}
-
-			listCtx, listCancel := context.WithTimeout(parent, 30*time.Second)
-			jobs, err := s.jobRepo.ListDue(listCtx, models.CampaignPlatformRubika, utils.UTCNow(), numJobsPerTick)
-			listCancel()
-			if err != nil {
-				s.logger.Printf("Rubika scheduler: list status jobs failed: %v", err)
-				continue
-			}
-			if len(jobs) == 0 {
-				continue
-			}
-
-			for i, job := range jobs {
-				if parent.Err() != nil {
-					return
-				}
-
-				jobCtx, jobCancel := context.WithTimeout(parent, 2*time.Minute)
-				err := s.handleStatusJob(jobCtx, job)
-				jobCancel()
-
-				if err != nil {
-					s.logger.Printf("Rubika scheduler: handle status job id=%d failed: %v", job.ID, err)
-					if job.RetryCount >= rubikaStatusJobMaxRetry {
-						s.notifyAdmin(
-							fmt.Sprintf(
-								"Rubika scheduler: status job id=%d has failed %d times with error: %v",
-								job.ID,
-								job.RetryCount,
-								err,
-							),
-						)
-					}
-				} else {
-					s.logger.Printf("Rubika scheduler: handle status job id=%d succeeded", job.ID)
-				}
-
-				if i < len(jobs)-1 {
-					if err := sleepWithContext(parent, time.Second); err != nil {
-						return
-					}
-				}
-			}
-		}
+	if !s.rubikaClient.SupportsStatusTracking() || s.jobRepo == nil || s.resRepo == nil {
+		return
 	}
+	runPlatformStatusWorker(parent, s.jobRepo, models.CampaignPlatformRubika, s.statusJobMaxConcurrentCampaigns, s.logger, s.notifyAdmin, s.handleStatusJob)
 }
 
 func (s *RubikaCampaignScheduler) handleStatusJob(ctx context.Context, job *models.CampaignStatusJob) error {
+	if len(job.TrackingIDs) == 0 {
+		return publishStatusJob(ctx, s.jobRepo, s.pcRepo, s.botClient, job, s.updateProcessedCampaignStats)
+	}
 	rows, err := s.sentRepo.ListByTrackingIDs(ctx, job.ProcessedCampaignID, []string(job.TrackingIDs))
 	if err != nil {
-		return err
-	}
-	if len(rows) == 0 {
-		return s.markStatusJobExecuted(ctx, job, nil)
+		return markStatusJobFailure(ctx, s.jobRepo, job, err)
 	}
 
 	rowByServerID := make(map[string]*models.SentRubikaMessage, len(rows))
 	serverIDs := make([]string, 0, len(rows))
+	var untracked []repository.SentRubikaSendResultUpdate
 	for _, row := range rows {
-		if row == nil || row.ServerID == nil {
+		if row == nil {
+			continue
+		}
+		if row.ServerID == nil || strings.TrimSpace(*row.ServerID) == "" {
+			// Older jobs included sends without a provider lookup ID.
+			untracked = append(untracked, repository.SentRubikaSendResultUpdate{TrackingID: row.TrackingID, Status: row.Status, PartsDelivered: row.PartsDelivered, ErrorCode: row.ErrorCode, Description: row.Description})
 			continue
 		}
 		serverID := strings.TrimSpace(*row.ServerID)
-		if serverID == "" {
-			continue
-		}
 		if _, seen := rowByServerID[serverID]; seen {
 			continue
 		}
 		rowByServerID[serverID] = row
 		serverIDs = append(serverIDs, serverID)
 	}
-	if len(serverIDs) == 0 {
-		return s.markStatusJobExecuted(ctx, job, nil)
-	}
-
-	statusItems, fetchErr := s.rubikaClient.FetchStatus(ctx, serverIDs)
-	if fetchErr != nil {
-		now := utils.UTCNow()
-		job.RetryCount++
-		msg := fetchErr.Error()
-		job.Error = &msg
-		job.UpdatedAt = now
-		if job.RetryCount >= rubikaStatusJobMaxRetry {
-			job.ExecutedAt = &now
-		} else {
-			job.ExecutedAt = nil
+	var statusItems []RubikaStatusResponse
+	if len(serverIDs) > 0 {
+		var err error
+		statusItems, err = s.rubikaClient.FetchStatus(ctx, serverIDs)
+		if err != nil {
+			return markStatusJobFailure(ctx, s.jobRepo, job, err)
 		}
-		if err := s.jobRepo.Update(ctx, job); err != nil {
-			return err
-		}
-		return fetchErr
 	}
-
-	txErr := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
-		now := utils.UTCNow()
-
-		statusRows := make([]*models.RubikaStatusResult, 0, len(statusItems))
+	checkpointErr := checkpointStatusResults(ctx, s.db, s.jobRepo, job, func(txCtx context.Context) ([]string, error) {
+		statusRows := buildImmediateRubikaStatusResults(job.ProcessedCampaignID, job.ID, untracked)
 		sendUpdates := make([]repository.SentRubikaSendResultUpdate, 0, len(statusItems))
+		processedServerIDs := make(map[string]struct{}, len(statusItems))
 		for _, item := range statusItems {
 			serverID := strings.TrimSpace(item.MessageID)
 			if serverID == "" {
+				continue
+			}
+			if _, duplicate := processedServerIDs[serverID]; duplicate {
 				continue
 			}
 			row := rowByServerID[serverID]
 			if row == nil {
 				continue
 			}
+			processedServerIDs[serverID] = struct{}{}
 
 			totalParts, deliveredParts, undeliveredParts, unknownParts, status := mapRubikaProviderStatus(item)
 			statusText := strings.TrimSpace(item.StatusDet)
@@ -1478,61 +1543,20 @@ func (s *RubikaCampaignScheduler) handleStatusJob(ctx context.Context, job *mode
 				Metadata:              metadata,
 			})
 		}
-		if len(sendUpdates) == 0 {
-			s.logger.Printf(
-				"handleStatusJob: all status items filtered out (no valid server_id or matched row) for job_id=%d processed_campaign_id=%d",
-				job.ID,
-				job.ProcessedCampaignID,
-			)
-		}
 		if err := s.sentRepo.UpdateSendResultByTrackingIDs(txCtx, sendUpdates); err != nil {
-			return err
+			return nil, err
 		}
 		if err := s.resRepo.SaveBatch(txCtx, statusRows); err != nil {
-			return err
+			return nil, err
 		}
 
-		job.ExecutedAt = &now
-		job.Error = nil
-		job.UpdatedAt = now
-		return s.jobRepo.Update(txCtx, job)
+		resolved := make([]string, 0, len(statusRows))
+		for _, row := range statusRows {
+			resolved = append(resolved, row.TrackingID)
+		}
+		return resolved, nil
 	})
-	if txErr != nil {
-		return txErr
-	}
-
-	stats, err := s.updateProcessedCampaignStats(ctx, job.ProcessedCampaignID)
-	if err != nil {
-		return err
-	}
-
-	if stats != nil {
-		pc, err := s.pcRepo.ByID(ctx, job.ProcessedCampaignID)
-		if err != nil {
-			return err
-		}
-		if pc == nil {
-			return fmt.Errorf("processed campaign not found for processed campaign id=%d", job.ProcessedCampaignID)
-		}
-		publish, err := shouldPublishCurrentProcessedCampaignStatistics(ctx, s.jobRepo, pc, stats)
-		if err != nil {
-			return fmt.Errorf("check Rubika delivery statistics finality: %w", err)
-		}
-		if publish {
-			if err := s.botClient.PushCampaignStatistics(ctx, pc.CampaignID, stats); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func (s *RubikaCampaignScheduler) markStatusJobExecuted(ctx context.Context, job *models.CampaignStatusJob, errText *string) error {
-	now := utils.UTCNow()
-	job.ExecutedAt = &now
-	job.UpdatedAt = now
-	job.Error = errText
-	return s.jobRepo.Update(ctx, job)
+	return errors.Join(checkpointErr, publishStatusJob(ctx, s.jobRepo, s.pcRepo, s.botClient, job, s.updateProcessedCampaignStats))
 }
 
 func mapRubikaProviderStatus(
@@ -1547,13 +1571,12 @@ func mapRubikaProviderStatus(
 		normalized == "successful",
 		normalized == "sent",
 		normalized == "delivered",
-		strings.Contains(detail, "success"),
-		strings.Contains(detail, "delivered"):
+		normalized == "" && rubikaDeliveryDetailSuccessful(detail):
 		return 1, 1, 0, 0, models.RubikaSendStatusSuccessful
 	case normalized == "failed",
 		normalized == "fail",
 		normalized == "error",
-		normalized == "rejected",
+		normalized == "rejected", normalized == "unsuccessful", normalized == "undelivered", detail == "undelivered", detail == "unsuccessful",
 		strings.Contains(detail, "fail"),
 		strings.Contains(detail, "error"),
 		strings.Contains(detail, "reject"):
@@ -1626,12 +1649,7 @@ func (s *RubikaCampaignScheduler) updateProcessedCampaignStats(ctx context.Conte
 	// 	return nil, err
 	// }
 
-	// Fallback before any status jobs land.
-	// if agg.AggregatedTotalRecords == 0 && len(trackingResults) == 0 {
 	if agg.AggregatedTotalRecords == 0 {
-		// s.logger.Printf("updateProcessedCampaignStats: no status results yet for processed_campaign_id=%d, falling back to sent rows",
-		// processedCampaignID)
-		// return s.updateProcessedCampaignStatsFromSentRows(ctx, pc)
 		return nil, nil
 	}
 
@@ -1710,24 +1728,6 @@ func rubikaResponseLen(resp *RubikaSendBulkMessagesResponse) int {
 	return len(resp.Data.MessageStatusList)
 }
 
-func rubikaResponseItem(resp *RubikaSendBulkMessagesResponse, index int, phone string) *RubikaMessageStatus {
-	if resp == nil {
-		return nil
-	}
-	normalizedPhone := strings.TrimSpace(phone)
-	for i := range resp.Data.MessageStatusList {
-		item := resp.Data.MessageStatusList[i]
-		if normalizedPhone != "" && strings.TrimSpace(item.Phone) == normalizedPhone {
-			return &item
-		}
-	}
-	if index >= 0 && index < len(resp.Data.MessageStatusList) {
-		item := resp.Data.MessageStatusList[index]
-		return &item
-	}
-	return nil
-}
-
 func buildRubikaSendResultUpdate(
 	trackingID string,
 	phone string,
@@ -1740,17 +1740,14 @@ func buildRubikaSendResultUpdate(
 		Status:         models.RubikaSendStatusUnsuccessful,
 	}
 
-	if sendErr != nil {
-		code := "SEND_FAILED"
-		desc := sendErr.Error()
-		update.ErrorCode = &code
-		update.Description = &desc
-		return update
-	}
-
 	if resp == nil {
+		update.Status = models.RubikaSendStatusPending
 		code := "MISSING_SEND_RESPONSE"
 		desc := fmt.Sprintf("missing send response for tracking_id=%s phone=%s", trackingID, phone)
+		if sendErr != nil {
+			code = "SEND_FAILED"
+			desc = sendErr.Error()
+		}
 		update.ErrorCode = &code
 		update.Description = &desc
 		return update

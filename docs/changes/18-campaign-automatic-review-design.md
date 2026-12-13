@@ -65,7 +65,7 @@ Located components (baseline, before any functional change):
 | AI reviewer interface, policy adapter seam, unconfigured adapter, single-call reviewer | `app/services/campaign_review_openai.go` |
 | Configured AI policy (Responses API payload, strict parse) | `app/services/campaign_review_policy.go` |
 | Review repository (create/update/by-campaign/summaries) | `repository/campaign_review_repository.go` |
-| Review table + constraints + indexes | `migrations/0182_create_campaign_reviews.sql`, `_down.sql` |
+| Review table + constraints + indexes | `migrations/0184_create_campaign_reviews.sql`, `_down.sql` |
 | Two-stage orchestrator and approval seam | `business_flow/campaign_review_flow.go` |
 | Finalization dispatcher goroutine (2 min bound, error swallowed) | `business_flow/campaign_flow_review.go`, called from `business_flow/campaign_flow.go` `UpdateCampaign` |
 | Runtime wiring | `main.go` (`NewCampaignReviewRepository`, `NewCampaignReviewAIReviewerFromConfig`, `NewCampaignReviewFlow`, `SetCampaignReviewFlow`) |
@@ -611,7 +611,7 @@ Checks and results:
   as `failed` before contact or `uncertain` after contact, that the customer
   cooldown rejects a second claim, and that the disabled flag keeps the
   idempotency-free legacy response and audit path.
-- Confirmed migration `0183_extend_campaign_review_audit.sql` defines every
+- Confirmed migration `0185_extend_campaign_review_audit.sql` defines every
   preview transition field, including `score_complete`, `delivery_state`,
   `technical_error_code`, and the unique customer/idempotency-key constraint.
 - Regenerated `docs/docs.go`, `docs/swagger.json`, and `docs/swagger.yaml` for

@@ -4,6 +4,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -55,7 +56,9 @@ type SplusCampaignScheduler struct {
 
 	logFile *os.File
 
-	schedulerName string
+	schedulerName                   string
+	batchSendConcurrency            int
+	statusJobMaxConcurrentCampaigns int
 
 	bundleAudienceCache *BundleAudienceCache
 	executionLimiter    *CampaignExecutionLimiter
@@ -79,35 +82,41 @@ func NewSplusCampaignScheduler(
 	adminCfg config.AdminConfig,
 	messageSendMockEnabled bool,
 	executionLimiter *CampaignExecutionLimiter,
+	batchSendConcurrency int,
 ) *SplusCampaignScheduler {
 	if interval <= 0 {
 		interval = time.Minute
+	}
+	if batchSendConcurrency < 1 || batchSendConcurrency > maxCampaignBatchSendConcurrency {
+		batchSendConcurrency = 1
 	}
 	if botCfg.APIDomain == "" {
 		botCfg.APIDomain = defaultBotAPIDomain
 	}
 
 	s := &SplusCampaignScheduler{
-		audRepo:             audRepo,
-		tagRepo:             tagRepo,
-		sentRepo:            sentRepo,
-		pcRepo:              pcRepo,
-		jobRepo:             jobRepo,
-		resRepo:             resRepo,
-		statsRepo:           statsRepo,
-		notifier:            notifier,
-		logger:              logger,
-		db:                  db,
-		interval:            interval,
-		messageDelay:        messageDelay,
-		adminCfg:            adminCfg,
-		splusCfg:            splusCfg,
-		botCfg:              botCfg,
-		botClient:           newHTTPBotClient(botCfg),
-		splusClient:         maybeMockSplusClient(newHTTPSplusClient(splusCfg), messageSendMockEnabled),
-		bundleAudienceCache: NewBundleAudienceCache(repository.NewBundleAudienceSelectionRepository(db)),
-		executionLimiter:    executionLimiter,
-		schedulerName:       "splus",
+		audRepo:                         audRepo,
+		tagRepo:                         tagRepo,
+		sentRepo:                        sentRepo,
+		pcRepo:                          pcRepo,
+		jobRepo:                         jobRepo,
+		resRepo:                         resRepo,
+		statsRepo:                       statsRepo,
+		notifier:                        notifier,
+		logger:                          logger,
+		db:                              db,
+		interval:                        interval,
+		messageDelay:                    messageDelay,
+		adminCfg:                        adminCfg,
+		splusCfg:                        splusCfg,
+		botCfg:                          botCfg,
+		botClient:                       newHTTPBotClient(botCfg),
+		splusClient:                     maybeMockSplusClient(newHTTPSplusClient(splusCfg), messageSendMockEnabled),
+		bundleAudienceCache:             NewBundleAudienceCache(repository.NewBundleAudienceSelectionRepository(db)),
+		executionLimiter:                executionLimiter,
+		schedulerName:                   "splus",
+		batchSendConcurrency:            batchSendConcurrency,
+		statusJobMaxConcurrentCampaigns: statusJobMaxConcurrentCampaigns,
 	}
 
 	if err := s.initSchedulerLogger(); err != nil {
@@ -360,6 +369,9 @@ func (s *SplusCampaignScheduler) processSplusCampaign(
 		s.logger.Printf("Splus scheduler: campaign id=%d fetched %d phones (bundle_audience_selection_id=%d)", c.ID, len(phones), *bundleAudienceSelectionID)
 	}
 
+	if len(uids) != len(phones) {
+		return fmt.Errorf("audience UIDs mismatch for campaign id=%d: phones=%d UIDs=%d", c.ID, len(phones), len(uids))
+	}
 	if len(ids) != len(phones) {
 		return fmt.Errorf("audience ids mismatch for campaign id=%d: phones=%d ids=%d", c.ID, len(phones), len(ids))
 	}
@@ -443,103 +455,19 @@ func (s *SplusCampaignScheduler) processSplusCampaign(
 		s.logger.Printf("Splus scheduler: campaign id=%d media uploaded file_id=%v", c.ID, fileID)
 	}
 
-	for start := 0; start < len(phones); start += splusSendBatchSize {
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("context expired at batch start=%d for campaign id=%d: %w", start, c.ID, err)
-		}
-
-		end := min(start+splusSendBatchSize, len(phones))
-		batchPhones := phones[start:end]
-		batchIDs := ids[start:end]
-		batchUIDs := uids[start:end]
-		batchCodes := codes[start:end]
-
-		items := make([]SplusSendMessageRequest, 0, len(batchPhones))
-		rows := make([]*models.SentSplusMessage, 0, len(batchPhones))
-
-		s.logger.Printf("Splus scheduler: campaign id=%d allocating tracking ids for batch [%d,%d)", c.ID, start, end)
-		trackingIDs, err := allocateTrackingIDs(ctx, s.db, len(batchPhones))
-		if err != nil {
-			return fmt.Errorf("allocate tracking ids for batch [%d,%d) campaign id=%d: %w", start, end, c.ID, err)
-		}
-
-		for i, p := range batchPhones {
-			trackingID := trackingIDs[i]
-			items = append(items, SplusSendMessageRequest{
-				PhoneNumber: p,
-				Text:        s.buildSplusMessageBody(c, batchCodes[i], batchUIDs[i]),
-				FileID:      fileID,
-			})
-			rows = append(rows, &models.SentSplusMessage{
-				ProcessedCampaignID: pc.ID,
-				PhoneNumber:         p,
-				PartsDelivered:      0,
-				Status:              models.SplusSendStatusPending,
-				TrackingID:          trackingID,
-			})
-		}
-
-		lastBatchID := batchIDs[len(batchIDs)-1]
-		if err := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
-			if len(rows) > 0 {
-				if err := s.sentRepo.SaveBatch(txCtx, rows); err != nil {
-					return fmt.Errorf("save batch rows: %w", err)
-				}
-			}
-			pc.LastAudienceID = utils.ToPtr(lastBatchID)
-			pc.UpdatedAt = utils.UTCNow()
-			if err := s.pcRepo.UpdateMeta(txCtx, pc); err != nil {
-				return fmt.Errorf("update meta: %w", err)
-			}
-			return nil
-		}); err != nil {
-			return fmt.Errorf("save batch [%d,%d) for campaign id=%d: %w", start, end, c.ID, err)
-		}
-		s.logger.Printf("Splus scheduler: campaign id=%d batch [%d,%d) saved, sending to Splus", c.ID, start, end)
-		if err := repository.TouchRunningCampaign(ctx, s.db, c.ID); err != nil {
-			return fmt.Errorf("heartbeat before provider batch [%d,%d) campaign id=%d: %w", start, end, c.ID, err)
-		}
-
-		sendUpdates := make([]repository.SentSplusSendResultUpdate, 0, len(items))
-		for i := range items {
-			resp, sendErr := s.sendWithRetry(ctx, botID, &items[i])
-			status, parts, serverID, errorCode, desc := s.resolveSendResult(resp, sendErr)
-			sendUpdates = append(sendUpdates, repository.SentSplusSendResultUpdate{
-				TrackingID:     trackingIDs[i],
-				Status:         status,
-				PartsDelivered: parts,
-				ServerID:       serverID,
-				ErrorCode:      errorCode,
-				Description:    desc,
-			})
-		}
-
-		if len(sendUpdates) > 0 {
-			if updateErr := s.sentRepo.UpdateSendResultByTrackingIDs(ctx, sendUpdates); updateErr != nil {
-				s.logger.Printf(
-					"Splus scheduler: failed to batch update sent_splus provider fields for campaign id=%d: %v",
-					c.ID,
-					updateErr,
-				)
-				// NOTE: Error silent here; not returning to avoid blocking further processing.
-			}
-		}
-
-		if err := s.scheduleStatusCheckJobs(ctx, pc.ID, trackingIDs); err != nil {
-			s.logger.Printf("Splus scheduler: failed to schedule status jobs for campaign id=%d: %v", c.ID, err)
-			// NOTE: Error silent here; not returning to avoid blocking further processing
-		}
-		s.logger.Printf("Splus scheduler: campaign id=%d batch [%d,%d) done, sleeping message_delay", c.ID, start, end)
-		if err := sleepWithContext(ctx, s.messageDelay); err != nil {
-			return fmt.Errorf("interrupted during batch delay at [%d,%d) for campaign id=%d: %w", start, end, c.ID, err)
-		}
+	if err := s.sendSplusBatchesOrdered(ctx, c, pc, botID, fileID, phones, ids, uids, codes); err != nil {
+		return err
 	}
 
 	stats, err := preparedCampaignStatistics(ctx, s.pcRepo, pc, len(phones), s.updateProcessedCampaignStats)
 	if err != nil {
 		return fmt.Errorf("update stats for campaign id=%d: %w", c.ID, err)
 	}
-	if shouldPushPreparedCampaignStatistics(stats, len(phones)) {
+	publish, err := shouldPublishPreparedCampaignStatistics(ctx, s.jobRepo, pc.ID, stats, len(phones))
+	if err != nil {
+		return fmt.Errorf("check prepared campaign %d statistics finality: %w", c.ID, err)
+	}
+	if publish {
 		if err := s.botClient.PushCampaignStatistics(ctx, c.ID, stats); err != nil {
 			return fmt.Errorf("push statistics for campaign id=%d: %w", c.ID, err)
 		}
@@ -564,6 +492,194 @@ func (s *SplusCampaignScheduler) processSplusCampaign(
 	}
 
 	return nil
+}
+
+type splusSendBatch struct {
+	items       []SplusSendMessageRequest
+	trackingIDs []string
+}
+
+func (s *SplusCampaignScheduler) sendSplusBatchesOrdered(
+	ctx context.Context,
+	c dto.BotGetCampaignResponse,
+	pc *models.ProcessedCampaign,
+	botID string,
+	fileID *string,
+	phones []string,
+	ids []int64,
+	uids, codes []string,
+) error {
+	batchCount := (len(phones) + splusSendBatchSize - 1) / splusSendBatchSize
+	return runOrderedCampaignBatchPipeline(
+		ctx,
+		s.batchSendConcurrency,
+		batchCount,
+		s.messageDelay,
+		func(sequence int) (splusSendBatch, error) {
+			return s.prepareSplusSendBatch(ctx, c, pc, fileID, phones, ids, uids, codes, sequence)
+		},
+		func(batch splusSendBatch) ([]repository.SentSplusSendResultUpdate, error) {
+			sendUpdates := make([]repository.SentSplusSendResultUpdate, 0, len(batch.items))
+			for i := range batch.items {
+				if err := ctx.Err(); err != nil {
+					return sendUpdates, err
+				}
+				resp, sendErr := s.sendWithRetry(ctx, botID, &batch.items[i])
+				status, parts, serverID, errorCode, desc := s.resolveSendResult(resp, sendErr)
+				sendUpdates = append(sendUpdates, repository.SentSplusSendResultUpdate{
+					TrackingID:     batch.trackingIDs[i],
+					Status:         status,
+					PartsDelivered: parts,
+					ServerID:       serverID,
+					ErrorCode:      errorCode,
+					Description:    desc,
+				})
+			}
+			return sendUpdates, nil
+		},
+		func(_ int, batch splusSendBatch, sendUpdates []repository.SentSplusSendResultUpdate, sendErr error) error {
+			return errors.Join(sendErr, s.processSplusSendBatchResult(ctx, pc, sendUpdates))
+		},
+	)
+}
+
+func (s *SplusCampaignScheduler) prepareSplusSendBatch(
+	ctx context.Context,
+	c dto.BotGetCampaignResponse,
+	pc *models.ProcessedCampaign,
+	fileID *string,
+	phones []string,
+	ids []int64,
+	uids, codes []string,
+	sequence int,
+) (splusSendBatch, error) {
+	start := sequence * splusSendBatchSize
+	end := min(start+splusSendBatchSize, len(phones))
+	batchPhones := phones[start:end]
+	batchIDs := ids[start:end]
+	batchUIDs := uids[start:end]
+	batchCodes := codes[start:end]
+	items := make([]SplusSendMessageRequest, 0, len(batchPhones))
+	rows := make([]*models.SentSplusMessage, 0, len(batchPhones))
+
+	s.logger.Printf("Splus scheduler: campaign id=%d allocating tracking ids for batch [%d,%d)", c.ID, start, end)
+	trackingIDs, err := allocateTrackingIDs(ctx, s.db, len(batchPhones))
+	if err != nil {
+		return splusSendBatch{}, fmt.Errorf("allocate tracking ids for batch [%d,%d) campaign id=%d: %w", start, end, c.ID, err)
+	}
+	for i, phone := range batchPhones {
+		trackingID := trackingIDs[i]
+		items = append(items, SplusSendMessageRequest{
+			PhoneNumber: phone,
+			Text:        s.buildSplusMessageBody(c, batchCodes[i], batchUIDs[i]),
+			FileID:      fileID,
+		})
+		rows = append(rows, &models.SentSplusMessage{
+			ProcessedCampaignID: pc.ID,
+			PhoneNumber:         phone,
+			PartsDelivered:      0,
+			Status:              models.SplusSendStatusPending,
+			TrackingID:          trackingID,
+		})
+	}
+
+	if err := repository.TouchRunningCampaign(ctx, s.db, c.ID); err != nil {
+		return splusSendBatch{}, fmt.Errorf("heartbeat before provider batch: %w", err)
+	}
+	lastBatchID := batchIDs[len(batchIDs)-1]
+	if err := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
+		if err := s.sentRepo.SaveBatch(txCtx, rows); err != nil {
+			return fmt.Errorf("save batch rows: %w", err)
+		}
+		pc.LastAudienceID = utils.ToPtr(lastBatchID)
+		pc.UpdatedAt = utils.UTCNow()
+		return s.pcRepo.UpdateMeta(txCtx, pc)
+	}); err != nil {
+		return splusSendBatch{}, fmt.Errorf("save batch [%d,%d) for campaign id=%d: %w", start, end, c.ID, err)
+	}
+	s.logger.Printf("Splus scheduler: campaign id=%d batch [%d,%d) saved, sending to Splus", c.ID, start, end)
+	return splusSendBatch{items: items, trackingIDs: trackingIDs}, nil
+}
+
+func (s *SplusCampaignScheduler) processSplusSendBatchResult(
+	ctx context.Context,
+	pc *models.ProcessedCampaign,
+	sendUpdates []repository.SentSplusSendResultUpdate,
+) error {
+	return persistCampaignBatch(ctx, s.db, func(txCtx context.Context) error {
+		if err := s.sentRepo.UpdateSendResultByTrackingIDs(txCtx, sendUpdates); err != nil {
+			return err
+		}
+		var poll []string
+		var immediate []repository.SentSplusSendResultUpdate
+		for _, update := range sendUpdates {
+			if s.splusClient.SupportsStatusTracking() && update.ServerID != nil {
+				poll = append(poll, update.TrackingID)
+			} else {
+				immediate = append(immediate, update)
+			}
+		}
+		if err := s.recordImmediateSplusSendResults(txCtx, pc.ID, immediate); err != nil {
+			return err
+		}
+		return s.scheduleStatusCheckJobs(txCtx, pc.ID, poll)
+	})
+}
+
+func (s *SplusCampaignScheduler) recordImmediateSplusSendResults(
+	ctx context.Context,
+	processedCampaignID uint,
+	updates []repository.SentSplusSendResultUpdate,
+) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	trackingIDs := make([]string, 0, len(updates))
+	for _, update := range updates {
+		if trackingID := strings.TrimSpace(update.TrackingID); trackingID != "" {
+			trackingIDs = append(trackingIDs, trackingID)
+		}
+	}
+	return persistImmediateStatusResults(
+		ctx,
+		s.jobRepo,
+		models.CampaignPlatformSPlus,
+		processedCampaignID,
+		trackingIDs,
+		func(txCtx context.Context, jobID uint) error {
+			return s.resRepo.SaveBatch(txCtx, buildImmediateSplusStatusResults(processedCampaignID, jobID, updates))
+		},
+	)
+}
+
+func buildImmediateSplusStatusResults(
+	processedCampaignID, jobID uint,
+	updates []repository.SentSplusSendResultUpdate,
+) []*models.SplusStatusResult {
+	rows := make([]*models.SplusStatusResult, 0, len(updates))
+	for _, update := range updates {
+		trackingID := strings.TrimSpace(update.TrackingID)
+		if trackingID == "" {
+			continue
+		}
+		total, delivered, undelivered, unknown := immediateSendStatusParts(string(update.Status), update.PartsDelivered)
+		status := string(update.Status)
+		rows = append(rows, &models.SplusStatusResult{
+			JobID:                 jobID,
+			ProcessedCampaignID:   processedCampaignID,
+			TrackingID:            trackingID,
+			ServerID:              update.ServerID,
+			ProviderStatusCode:    numericProviderStatusCode(update.ErrorCode),
+			ProviderStatusText:    update.Description,
+			TotalParts:            utils.ToPtr(total),
+			TotalDeliveredParts:   utils.ToPtr(delivered),
+			TotalUndeliveredParts: utils.ToPtr(undelivered),
+			TotalUnknownParts:     utils.ToPtr(unknown),
+			Status:                utils.ToPtr(status),
+			Metadata:              immediateSendStatusMetadata(status),
+		})
+	}
+	return rows
 }
 
 func (s *SplusCampaignScheduler) validateSplusCampaign(c dto.BotGetCampaignResponse) error {
@@ -932,7 +1048,7 @@ func (s *SplusCampaignScheduler) createUnmatchedSentSplusRows(ctx context.Contex
 }
 
 func (s *SplusCampaignScheduler) scheduleStatusCheckJobs(ctx context.Context, processedCampaignID uint, trackingIDs []string) error {
-	if len(trackingIDs) == 0 || !s.splusClient.SupportsStatusTracking() || s.jobRepo == nil {
+	if len(trackingIDs) == 0 {
 		return nil
 	}
 	filteredTrackingIDs := make([]string, 0, len(trackingIDs))
@@ -965,117 +1081,52 @@ func (s *SplusCampaignScheduler) scheduleStatusCheckJobs(ctx context.Context, pr
 }
 
 func (s *SplusCampaignScheduler) startStatusJobWorker(parent context.Context) {
-	ticker := time.NewTicker(statusJobWorkerInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-parent.Done():
-			return
-		case <-ticker.C:
-			if !s.splusClient.SupportsStatusTracking() || s.jobRepo == nil || s.resRepo == nil {
-				continue
-			}
-
-			listCtx, listCancel := context.WithTimeout(parent, 30*time.Second)
-			jobs, err := s.jobRepo.ListDue(listCtx, models.CampaignPlatformSPlus, utils.UTCNow(), numJobsPerTick)
-			listCancel()
-			if err != nil {
-				s.logger.Printf("Splus scheduler: list status jobs failed: %v", err)
-				continue
-			}
-			if len(jobs) == 0 {
-				continue
-			}
-
-			for i, job := range jobs {
-				if parent.Err() != nil {
-					return
-				}
-
-				jobCtx, jobCancel := context.WithTimeout(parent, 2*time.Minute)
-				err := s.handleStatusJob(jobCtx, job)
-				jobCancel()
-
-				if err != nil {
-					s.logger.Printf("Splus scheduler: handle status job id=%d failed: %v", job.ID, err)
-					if job.RetryCount >= statusJobMaxRetry {
-						s.notifyAdmin(
-							fmt.Sprintf(
-								"Splus scheduler: status job id=%d has failed %d times with error: %v",
-								job.ID,
-								job.RetryCount,
-								err,
-							),
-						)
-					}
-				} else {
-					s.logger.Printf("Splus scheduler: handle status job id=%d succeeded", job.ID)
-				}
-
-				if i < len(jobs)-1 {
-					if err := sleepWithContext(parent, time.Second); err != nil {
-						return
-					}
-				}
-			}
-		}
+	if !s.splusClient.SupportsStatusTracking() || s.jobRepo == nil || s.resRepo == nil {
+		return
 	}
+	runPlatformStatusWorker(parent, s.jobRepo, models.CampaignPlatformSPlus, s.statusJobMaxConcurrentCampaigns, s.logger, s.notifyAdmin, s.handleStatusJob)
 }
 
 func (s *SplusCampaignScheduler) handleStatusJob(ctx context.Context, job *models.CampaignStatusJob) error {
+	if len(job.TrackingIDs) == 0 {
+		return publishStatusJob(ctx, s.jobRepo, s.pcRepo, s.botClient, job, s.updateProcessedCampaignStats)
+	}
 	rows, err := s.sentRepo.ListByTrackingIDs(ctx, job.ProcessedCampaignID, []string(job.TrackingIDs))
 	if err != nil {
-		return err
-	}
-	if len(rows) == 0 {
-		return s.markStatusJobExecuted(ctx, job, nil)
+		return markStatusJobFailure(ctx, s.jobRepo, job, err)
 	}
 
 	rowByServerID := make(map[string]*models.SentSplusMessage, len(rows))
 	serverIDs := make([]string, 0, len(rows))
+	var untracked []repository.SentSplusSendResultUpdate
 	for _, row := range rows {
-		if row == nil || row.ServerID == nil {
+		if row == nil {
+			continue
+		}
+		if row.ServerID == nil || strings.TrimSpace(*row.ServerID) == "" {
+			// Older jobs included sends without a provider lookup ID.
+			untracked = append(untracked, repository.SentSplusSendResultUpdate{TrackingID: row.TrackingID, Status: row.Status, PartsDelivered: row.PartsDelivered, ErrorCode: row.ErrorCode, Description: row.Description})
 			continue
 		}
 		serverID := strings.TrimSpace(*row.ServerID)
-		if serverID == "" {
-			continue
-		}
 		if _, seen := rowByServerID[serverID]; seen {
 			continue
 		}
 		rowByServerID[serverID] = row
 		serverIDs = append(serverIDs, serverID)
 	}
-	if len(serverIDs) == 0 {
-		return s.markStatusJobExecuted(ctx, job, nil)
-	}
-
-	statusItems, fetchErr := s.splusClient.FetchStatus(ctx, serverIDs)
-	if fetchErr != nil {
-		now := utils.UTCNow()
-		job.RetryCount++
-		msg := fetchErr.Error()
-		job.Error = &msg
-		job.UpdatedAt = now
-		// Keep job open for retries until max retry threshold is reached.
-		if job.RetryCount >= statusJobMaxRetry {
-			job.ExecutedAt = &now
-		} else {
-			job.ExecutedAt = nil
+	var statusItems []SplusStatusResponse
+	if len(serverIDs) > 0 {
+		var err error
+		statusItems, err = s.splusClient.FetchStatus(ctx, serverIDs)
+		if err != nil {
+			return markStatusJobFailure(ctx, s.jobRepo, job, err)
 		}
-		if err := s.jobRepo.Update(ctx, job); err != nil {
-			return err
-		}
-		return fetchErr
 	}
-
-	txErr := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
-		now := utils.UTCNow()
-
-		statusRows := make([]*models.SplusStatusResult, 0, len(statusItems))
+	checkpointErr := checkpointStatusResults(ctx, s.db, s.jobRepo, job, func(txCtx context.Context) ([]string, error) {
+		statusRows := buildImmediateSplusStatusResults(job.ProcessedCampaignID, job.ID, untracked)
 		sendUpdates := make([]repository.SentSplusSendResultUpdate, 0, len(statusItems))
+		processedServerIDs := make(map[string]struct{}, len(statusItems))
 		for _, item := range statusItems {
 			serverID := strings.TrimSpace(item.MessageID)
 			if serverID == "" {
@@ -1084,6 +1135,9 @@ func (s *SplusCampaignScheduler) handleStatusJob(ctx context.Context, job *model
 					job.ID,
 					job.ProcessedCampaignID,
 				)
+				continue
+			}
+			if _, duplicate := processedServerIDs[serverID]; duplicate {
 				continue
 			}
 			row := rowByServerID[serverID]
@@ -1096,6 +1150,7 @@ func (s *SplusCampaignScheduler) handleStatusJob(ctx context.Context, job *model
 				)
 				continue
 			}
+			processedServerIDs[serverID] = struct{}{}
 
 			totalParts, deliveredParts, undeliveredParts, unknownParts, status := mapSplusProviderStatus(item.Status)
 			statusText := strings.TrimSpace(item.StatusText)
@@ -1142,61 +1197,20 @@ func (s *SplusCampaignScheduler) handleStatusJob(ctx context.Context, job *model
 				Metadata:              metadata,
 			})
 		}
-		if len(sendUpdates) == 0 {
-			s.logger.Printf(
-				"handleStatusJob: all status items filtered out (no valid server_id or matched row) for job_id=%d processed_campaign_id=%d",
-				job.ID,
-				job.ProcessedCampaignID,
-			)
-		}
 		if err := s.sentRepo.UpdateSendResultByTrackingIDs(txCtx, sendUpdates); err != nil {
-			return err
+			return nil, err
 		}
 		if err := s.resRepo.SaveBatch(txCtx, statusRows); err != nil {
-			return err
+			return nil, err
 		}
 
-		job.ExecutedAt = &now
-		job.Error = nil
-		job.UpdatedAt = now
-		return s.jobRepo.Update(txCtx, job)
+		resolved := make([]string, 0, len(statusRows))
+		for _, row := range statusRows {
+			resolved = append(resolved, row.TrackingID)
+		}
+		return resolved, nil
 	})
-	if txErr != nil {
-		return txErr
-	}
-
-	stats, err := s.updateProcessedCampaignStats(ctx, job.ProcessedCampaignID)
-	if err != nil {
-		return err
-	}
-
-	if stats != nil {
-		pc, err := s.pcRepo.ByID(ctx, job.ProcessedCampaignID)
-		if err != nil {
-			return err
-		}
-		if pc == nil {
-			return fmt.Errorf("processed campaign not found for processed campaign id=%d", job.ProcessedCampaignID)
-		}
-		publish, err := shouldPublishCurrentProcessedCampaignStatistics(ctx, s.jobRepo, pc, stats)
-		if err != nil {
-			return fmt.Errorf("check Splus delivery statistics finality: %w", err)
-		}
-		if publish {
-			if err := s.botClient.PushCampaignStatistics(ctx, pc.CampaignID, stats); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func (s *SplusCampaignScheduler) markStatusJobExecuted(ctx context.Context, job *models.CampaignStatusJob, errText *string) error {
-	now := utils.UTCNow()
-	job.ExecutedAt = &now
-	job.UpdatedAt = now
-	job.Error = errText
-	return s.jobRepo.Update(ctx, job)
+	return errors.Join(checkpointErr, publishStatusJob(ctx, s.jobRepo, s.pcRepo, s.botClient, job, s.updateProcessedCampaignStats))
 }
 
 func mapSplusProviderStatus(
@@ -1231,15 +1245,12 @@ func (s *SplusCampaignScheduler) updateProcessedCampaignStats(ctx context.Contex
 	// 	return nil, err
 	// }
 
-	// Fallback before any status jobs land.
-	// if agg.AggregatedTotalRecords == 0 && len(trackingResults) == 0 {
 	if agg.AggregatedTotalRecords == 0 {
 		s.logger.Printf(
 			"updateProcessedCampaignStats: no status results yet for processed_campaign_id=%d, falling back to sent rows",
 			processedCampaignID,
 		)
 		return s.updateProcessedCampaignStatsFromSentRows(ctx, pc)
-		// return nil, nil
 	}
 
 	stats := map[string]any{

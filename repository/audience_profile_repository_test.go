@@ -40,6 +40,11 @@ func TestAudienceProfilesByUIDsQueryUsesOneArrayParameter(t *testing.T) {
 	if !strings.Contains(sql, "uid = ANY($1::varchar[])") {
 		t.Fatalf("UID query does not use a typed ANY parameter:\n%s", sql)
 	}
+	for _, fragment := range []string{"FROM blocked_audiences", "blocked.audience_id = audience_profiles.id"} {
+		if !strings.Contains(sql, fragment) {
+			t.Fatalf("UID campaign query does not contain %q:\n%s", fragment, sql)
+		}
+	}
 	if strings.Contains(sql, "SELECT *") {
 		t.Fatalf("UID query unexpectedly selects every column:\n%s", sql)
 	}
@@ -81,6 +86,8 @@ func TestCampaignCandidatesQueryLimitsAndExcludesInDatabase(t *testing.T) {
 		"BTRIM(phone_number) <> ''",
 		"FROM unnest($4::bigint[])",
 		"excluded.id = audience_profiles.id",
+		"FROM blocked_audiences",
+		"blocked.audience_id = audience_profiles.id",
 		"ORDER BY id DESC",
 		"LIMIT $5",
 	} {

@@ -60,17 +60,18 @@ func TestRunOrderedSMSBatchPipelineBoundsSendsAndProcessesInOrder(t *testing.T) 
 				}
 				return SMSProviderSendResult{}, nil
 			},
-			func(result smsSendBatchResult) {
+			func(result smsSendBatchResult) error {
 				mu.Lock()
 				processed = append(processed, result.batch.sequence)
 				mu.Unlock()
+				return nil
 			},
 		)
 	}()
 
 	seen := map[int]bool{}
 	deadline := time.After(time.Second)
-	for len(seen) < 3 {
+	for len(seen) < 2 {
 		select {
 		case sequence := <-started:
 			seen[sequence] = true
@@ -78,6 +79,13 @@ func TestRunOrderedSMSBatchPipelineBoundsSendsAndProcessesInOrder(t *testing.T) 
 			t.Fatalf("timed out waiting for sends; started=%v", seen)
 		}
 	}
+	select {
+	case seq := <-started:
+		close(firstRelease)
+		t.Fatalf("admitted batch %d before the first result was persisted", seq)
+	case <-time.After(25 * time.Millisecond):
+	}
+
 	mu.Lock()
 	if maxActive > 2 {
 		t.Fatalf("max concurrent sends=%d, want <=2", maxActive)

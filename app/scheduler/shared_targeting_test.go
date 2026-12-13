@@ -92,7 +92,7 @@ func TestPreparedCampaignStatisticsPersistsExplicitZeroAudienceSnapshot(t *testi
 	if sent, ok := stats["aggregatedTotalSent"].(int64); !ok || sent != 0 {
 		t.Fatalf("aggregatedTotalSent = %#v, want int64(0)", stats["aggregatedTotalSent"])
 	}
-	if !shouldPushPreparedCampaignStatistics(stats, 0) {
+	if publish, err := shouldPublishPreparedCampaignStatistics(t.Context(), nil, 0, stats, 0); err != nil || !publish {
 		t.Fatal("explicit zero-audience statistics must be pushed to the campaign service")
 	}
 }

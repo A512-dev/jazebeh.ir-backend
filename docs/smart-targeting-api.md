@@ -191,6 +191,11 @@ generations also exclude the Bundle audience-exclusion list. Generations
 normally expire after 24 hours; a scheduled campaign extends expiry to at
 least 24 hours after its scheduled time.
 
+Globally blocked audiences are excluded from capacity calculations, candidate
+selection, and final reservation rechecks in addition to the eligibility rules
+below. Standard tag-based and Excel/UID targeting apply the same global denylist.
+Persisted allocations and delivery history remain readable.
+
 Changing selected tags, score classes, or line color selection makes previous results stale. Approved and
 not-yet-materialized campaign allocations are deducted to close the
 approval-to-scheduler reservation gap. Campaign cost/finalization, approval,

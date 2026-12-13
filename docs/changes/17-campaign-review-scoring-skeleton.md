@@ -119,7 +119,7 @@ suspicious, or error.
 
 Commit: `83118402` (Milestone 2: Persist one campaign review row per campaign).
 
-### Schema (`migrations/0182_create_campaign_reviews.sql`)
+### Schema (`migrations/0184_create_campaign_reviews.sql`)
 
 - One row per campaign: `uk_campaign_reviews_campaign_id` is the only
   concurrency guard needed, so a repeated finalization attempt cannot start a
@@ -138,7 +138,7 @@ Commit: `83118402` (Milestone 2: Persist one campaign review row per campaign).
   is stored.
 - `idx_campaign_reviews_progress_updated_at` serves admin lists filtered by
   lifecycle state and ordered by recency.
-- `0182_create_campaign_reviews_down.sql` drops the table; reviews are derived
+- `0184_create_campaign_reviews_down.sql` drops the table; reviews are derived
   data that a later review run can regenerate. `run_all_up.sql`,
   `run_all_down.sql`, and `migrations/README.md` are updated, and the down
   include is first in the rollback manifest because it depends on `campaigns`.

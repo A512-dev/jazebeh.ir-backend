@@ -47,6 +47,7 @@ LEFT JOIN bundle_audience_exclusions AS excluded
 WHERE member.selection_id = ?
 	  AND (audience.id IS NULL OR audience.phone_number IS NULL OR BTRIM(audience.phone_number) = ''
 	   OR NOT (audience.tags @> ARRAY[member.assigned_tag_id]::integer[])
+	   OR EXISTS (SELECT 1 FROM blocked_audiences AS blocked WHERE blocked.audience_id = member.audience_id)
 	   -- Keep this guard aligned with models.SmartTargetingAllowedColors. A
 	   -- selection.calculation_id points to the Test-sampling table, not the
 	   -- capacity-calculation table; joining it to the latter can accidentally

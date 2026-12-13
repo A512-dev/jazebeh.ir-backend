@@ -1,10 +1,11 @@
 package scheduler
 
 import (
+	"fmt"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
+
+	"github.com/amirphl/Yamata-no-Orochi/utils"
 )
 
 func newHTTPClient(timeout time.Duration) *http.Client {
@@ -12,17 +13,19 @@ func newHTTPClient(timeout time.Duration) *http.Client {
 }
 
 func newHTTPClientWithHTTPSProxy(timeout time.Duration, proxyURL string) (*http.Client, error) {
-	proxyURL = strings.TrimSpace(proxyURL)
-	if proxyURL == "" {
-		return newHTTPClient(timeout), nil
-	}
-
-	parsed, err := url.Parse(proxyURL)
+	parsed, err := utils.ParseHTTPProxy(proxyURL)
 	if err != nil {
 		return nil, err
 	}
+	if parsed == nil {
+		return newHTTPClient(timeout), nil
+	}
 
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, fmt.Errorf("cannot configure provider proxy on default transport %T", http.DefaultTransport)
+	}
+	transport := base.Clone()
 	transport.Proxy = http.ProxyURL(parsed)
 
 	return &http.Client{

@@ -261,6 +261,30 @@ func TestSplusHandleStatusJobFetchFailureMarksExecutedAtOnMaxRetry(t *testing.T)
 	}
 }
 
+func TestSplusResolveSendResultDistinguishesPendingFromFailure(t *testing.T) {
+	s := &SplusCampaignScheduler{}
+	for _, tc := range []struct {
+		name string
+		resp *SplusResponse
+		err  error
+		want models.SplusSendStatus
+	}{
+		{name: "transport failure", err: errors.New("timeout"), want: models.SplusSendStatusPending},
+		{name: "missing response", want: models.SplusSendStatusPending},
+		{name: "missing result code", resp: &SplusResponse{}, want: models.SplusSendStatusPending},
+		{name: "provider failure", resp: &SplusResponse{ResultCode: 500}, err: errors.New("server error"), want: models.SplusSendStatusUnsuccessful},
+		{name: "accepted", resp: &SplusResponse{ResultCode: 200}, want: models.SplusSendStatusSuccessful},
+		{name: "accepted before transport error", resp: &SplusResponse{ResultCode: 200}, err: errors.New("read error"), want: models.SplusSendStatusSuccessful},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, _, _, _, _ := s.resolveSendResult(tc.resp, tc.err)
+			if status != tc.want {
+				t.Fatalf("status=%s, want %s", status, tc.want)
+			}
+		})
+	}
+}
+
 func TestSplusSendRetriesTransientTransportErrors(t *testing.T) {
 	t.Parallel()
 

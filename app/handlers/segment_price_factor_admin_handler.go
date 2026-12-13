@@ -35,7 +35,7 @@ func NewSegmentPriceFactorAdminHandler(flow businessflow.SegmentPriceFactorAdmin
 }
 
 func (h *SegmentPriceFactorAdminHandler) ErrorResponse(c fiber.Ctx, status int, message, code string, details any) error {
-	return c.Status(status).JSON(dto.APIResponse{Success: false, Message: message, Error: dto.ErrorDetail{Code: code, Details: details}})
+	return errorResponse(c, status, message, code, details)
 }
 
 func (h *SegmentPriceFactorAdminHandler) SuccessResponse(c fiber.Ctx, status int, message string, data any) error {

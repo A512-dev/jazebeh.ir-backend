@@ -52,8 +52,7 @@ func NewShortLinkAdminHandler(
 }
 
 func (h *ShortLinkAdminHandler) ErrorResponse(c fiber.Ctx, statusCode int, message, code string, details any) error {
-	return c.Status(statusCode).
-		JSON(dto.APIResponse{Success: false, Message: message, Error: dto.ErrorDetail{Code: code, Details: details}})
+	return errorResponse(c, statusCode, message, code, details)
 }
 
 // UploadCSV accepts a multipart/form-data with file (CSV), short_link_domain, and scenario_name fields

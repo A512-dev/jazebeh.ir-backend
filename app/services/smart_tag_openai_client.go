@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/config"
+	"github.com/amirphl/Yamata-no-Orochi/utils"
 )
 
 type SmartTagOpenAIClient interface {
@@ -58,16 +58,13 @@ func NewSmartTagOpenAIClient(cfg config.SmartTagOpenAIConfig) (SmartTagOpenAICli
 	if cfg.Mock {
 		return mockSmartTagOpenAIClient{model: cfg.Model}, nil
 	}
-	var parsedProxy *url.URL
+	var proxyURL string
 	if cfg.HTTPProxy != nil {
-		proxyURL := strings.TrimSpace(*cfg.HTTPProxy)
-		if proxyURL != "" {
-			var err error
-			parsedProxy, err = url.Parse(proxyURL)
-			if err != nil {
-				return nil, fmt.Errorf("OPENAI_PROXY_INVALID: %w", err)
-			}
-		}
+		proxyURL = *cfg.HTTPProxy
+	}
+	parsedProxy, err := utils.ParseHTTPProxy(proxyURL)
+	if err != nil {
+		return nil, fmt.Errorf("OPENAI_PROXY_INVALID: %w", err)
 	}
 
 	apiKeyEnv := strings.TrimSpace(cfg.APIKeyEnv)

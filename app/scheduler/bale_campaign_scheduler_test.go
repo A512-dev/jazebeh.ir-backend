@@ -154,6 +154,42 @@ func (s *stubCampaignStatusJobRepo) Update(ctx context.Context, job *models.Camp
 	return nil
 }
 
+func TestShouldPollBaleSendResultHandlesMissingResponse(t *testing.T) {
+	serverID := "server-1"
+	for _, tc := range []struct {
+		name      string
+		supported bool
+		response  *BaleSendMessageResponse
+		serverID  *string
+		want      bool
+	}{
+		{name: "missing response", supported: true, serverID: &serverID, want: false},
+		{name: "Najva response", supported: true, response: &BaleSendMessageResponse{Provider: baleProviderNajvaV2}, serverID: &serverID, want: true},
+		{name: "legacy response", supported: true, response: &BaleSendMessageResponse{Provider: baleProviderLegacy}, serverID: &serverID, want: false},
+		{name: "missing lookup ID", supported: true, response: &BaleSendMessageResponse{Provider: baleProviderNajvaV2}, want: false},
+		{name: "tracking unsupported", response: &BaleSendMessageResponse{Provider: baleProviderNajvaV2}, serverID: &serverID, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shouldPollBaleSendResult(tc.supported, tc.response, tc.serverID); got != tc.want {
+				t.Fatalf("shouldPollBaleSendResult() = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBuildBaleSendResultUpdatePreservesKnownResponseDuringBatchError(t *testing.T) {
+	response := &BaleSendMessageResponse{MessageID: "message-1", Provider: baleProviderNajvaV2}
+	update := buildBaleSendResultUpdate("tracking-1", response, errors.New("batch failed after response"))
+	if update.Status != models.BaleSendStatusSuccessful || update.ServerID == nil || *update.ServerID != "message-1" {
+		t.Fatalf("known response was discarded: %+v", update)
+	}
+
+	missing := buildBaleSendResultUpdate("tracking-2", nil, errors.New("transport failed"))
+	if missing.Status != models.BaleSendStatusPending {
+		t.Fatalf("missing response status=%s, want pending", missing.Status)
+	}
+}
+
 func TestDispatchPendingBaleCampaignsSerializesSameBundle(t *testing.T) {
 	t.Parallel()
 

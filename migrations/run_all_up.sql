@@ -553,14 +553,20 @@
 \echo 'Running 0181_create_transaction_invoice_pdfs.sql...'
 \i migrations/0181_create_transaction_invoice_pdfs.sql
 
-\echo 'Running 0182_create_campaign_reviews.sql...'
-\i migrations/0182_create_campaign_reviews.sql
+\echo 'Running 0182_create_blocked_audiences.sql...'
+\i migrations/0182_create_blocked_audiences.sql
 
-\echo 'Running 0183_extend_campaign_review_audit.sql...'
-\i migrations/0183_extend_campaign_review_audit.sql
+\echo 'Running 0183_create_campaign_monitoring.sql...'
+\i migrations/0183_create_campaign_monitoring.sql
 
-\echo 'Running 0184_add_campaign_review_auto_approval_audit.sql...'
-\i migrations/0184_add_campaign_review_auto_approval_audit.sql
+\echo 'Running 0184_create_campaign_reviews.sql...'
+\i migrations/0184_create_campaign_reviews.sql
+
+\echo 'Running 0185_extend_campaign_review_audit.sql...'
+\i migrations/0185_extend_campaign_review_audit.sql
+
+\echo 'Running 0186_add_campaign_review_auto_approval_audit.sql...'
+\i migrations/0186_add_campaign_review_auto_approval_audit.sql
 
 \echo 'All migrations completed successfully!'
 \echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.' 

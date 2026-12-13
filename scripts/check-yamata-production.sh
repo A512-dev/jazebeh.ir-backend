@@ -119,6 +119,14 @@ log "PostgreSQL shared_buffers: $((postgres_shared_buffers / 1024 / 1024 / 1024)
 	die "yamata-campaign-scheduler-beta must have APP_ENV=production"
 [[ "$(env_value yamata-campaign-scheduler-beta EXTERNAL_SERVICES_MODE)" == live ]] ||
 	die "yamata-campaign-scheduler-beta must have EXTERNAL_SERVICES_MODE=live"
+[[ "$(env_value yamata-app-beta CAMPAIGN_DELIVERY_RATE_MONITOR_ENABLED)" == true ]] ||
+	die "Campaign delivery-rate monitoring must be enabled in yamata-app-beta"
+[[ "$(env_value yamata-campaign-scheduler-beta CAMPAIGN_DELIVERY_RATE_MONITOR_ENABLED)" == false ]] ||
+	die "Campaign delivery-rate monitoring must be disabled in the campaign scheduler"
+[[ "$(env_value yamata-app-beta CAMPAIGN_CLICK_INTEGRITY_MONITOR_ENABLED)" == true ]] ||
+	die "Campaign click-integrity monitoring must be enabled in yamata-app-beta"
+[[ "$(env_value yamata-campaign-scheduler-beta CAMPAIGN_CLICK_INTEGRITY_MONITOR_ENABLED)" == false ]] ||
+	die "Campaign click-integrity monitoring must be disabled in the campaign scheduler"
 [[ "$(env_value yamata-campaign-scheduler-beta EXTERNAL_SHORTLINK_ENABLED)" == false ]] ||
 	die "External short-link sync must be disabled in the campaign scheduler; app-beta is the sole sync owner"
 [[ "$(env_value yamata-app-beta SMART_TARGETING_CAPACITY_SCHEDULER_ENABLED)" == true ]] ||

@@ -262,14 +262,7 @@ func NewBundleHandler(
 }
 
 func (h *BundleHandler) ErrorResponse(c fiber.Ctx, statusCode int, message, errorCode string, details any) error {
-	return c.Status(statusCode).JSON(dto.APIResponse{
-		Success: false,
-		Message: message,
-		Error: dto.ErrorDetail{
-			Code:    errorCode,
-			Details: details,
-		},
-	})
+	return errorResponse(c, statusCode, message, errorCode, details)
 }
 
 func (h *BundleHandler) SuccessResponse(c fiber.Ctx, statusCode int, message string, data any) error {

@@ -30,14 +30,7 @@ func NewMultimediaAdminHandler(flow businessflow.MultimediaAdminFlow) Multimedia
 }
 
 func (h *MultimediaAdminHandler) ErrorResponse(c fiber.Ctx, statusCode int, message, errorCode string, details any) error {
-	return c.Status(statusCode).JSON(dto.APIResponse{
-		Success: false,
-		Message: message,
-		Error: dto.ErrorDetail{
-			Code:    errorCode,
-			Details: details,
-		},
-	})
+	return errorResponse(c, statusCode, message, errorCode, details)
 }
 
 func (h *MultimediaAdminHandler) SuccessResponse(c fiber.Ctx, statusCode int, message string, data any) error {

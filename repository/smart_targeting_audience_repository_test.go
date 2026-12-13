@@ -13,7 +13,7 @@ func TestSmartTargetingPopulationUsesOptionalParameterizedColorFilter(t *testing
 			t.Fatalf("capacity population unexpectedly contains %q:\n%s", forbidden, smartTargetingClassifiedEligiblePopulationCTE)
 		}
 	}
-	for _, required := range []string{"bundle_audience_selection_members", "used.bundle_id", "used.audience_id", "campaign_targeting_test_sample_reservations", "campaign_targeting_execution_reservations", "campaign_targeting_execution_calculations", "campaign_targeting_execution_calculation_members", "execution_calculation.status = 'committed'", "reserved.state = 'active'", "bundle_audience_exclusions", "bundle_exclusion.bundle_id", "bundle_exclusion.audience_id", "percentile_disc", "ap.color = any(?::text[])"} {
+	for _, required := range []string{"bundle_audience_selection_members", "used.bundle_id", "used.audience_id", "campaign_targeting_test_sample_reservations", "campaign_targeting_execution_reservations", "campaign_targeting_execution_calculations", "campaign_targeting_execution_calculation_members", "execution_calculation.status = 'committed'", "reserved.state = 'active'", "bundle_audience_exclusions", "bundle_exclusion.bundle_id", "bundle_exclusion.audience_id", "blocked_audiences", "blocked.audience_id = ap.id", "percentile_disc", "ap.color = any(?::text[])"} {
 		if !strings.Contains(query, required) {
 			t.Fatalf("capacity population is missing %q:\n%s", required, smartTargetingClassifiedEligiblePopulationCTE)
 		}
@@ -109,6 +109,7 @@ func TestSmartTargetingScoreBoundsQueryCalculatesEligibleUnionOnce(t *testing.T)
 		"bundle_audience_selection_members", "used.bundle_id = ?", "ap.normalized_score is not null",
 		"campaign_targeting_test_sample_reservations", "campaign_targeting_execution_reservations", "reserved.state = 'active'",
 		"bundle_audience_exclusions", "bundle_exclusion.bundle_id = ?", "bundle_exclusion.audience_id = ap.id",
+		"blocked_audiences", "blocked.audience_id = ap.id",
 	} {
 		if !strings.Contains(lowerSQL, required) {
 			t.Fatalf("score-bound query is missing %q:\n%s", required, sql)
@@ -153,6 +154,7 @@ func TestSmartTargetingPerTagSelectionUsesNoOrdering(t *testing.T) {
 		"select ap.id", "from audience_profiles as ap", "ap.tags @> array[?]::integer[]", "bundle_audience_selection_members",
 		"campaign_targeting_test_sample_reservations", "campaign_targeting_execution_reservations", "reserved.state = 'active'",
 		"bundle_audience_exclusions", "bundle_exclusion.bundle_id = ?", "bundle_exclusion.audience_id = ap.id",
+		"blocked_audiences", "blocked.audience_id = ap.id",
 		"unnest(?::bigint[])", "ap.normalized_score <= ?::double precision or ap.normalized_score > ?::double precision", "limit ?",
 	} {
 		if !strings.Contains(lowerSQL, required) {

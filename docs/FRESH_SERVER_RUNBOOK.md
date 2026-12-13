@@ -201,6 +201,28 @@ docker build -f docker/Dockerfile.production -t yamata-no-orochi .
 docker build -f docker/cert-monitor/Dockerfile -t yamata-cert-monitor-beta docker/cert-monitor
 ```
 
+If the backend build reports `WARNING: fetching ... APKINDEX.tar.gz` followed
+by packages reported as unavailable, check access to the Alpine repositories
+from both the host and a container. The package errors can be a consequence of
+the failed index downloads:
+
+```bash
+curl -Iv --connect-timeout 10 https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/APKINDEX.tar.gz
+docker run --rm alpine:3.22 wget -S -O /dev/null https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/APKINDEX.tar.gz
+docker run --rm alpine:3.22 wget -S -O /dev/null https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/APKINDEX.tar.gz
+```
+
+The builder also needs access to Alpine 3.23 repositories and Go module
+servers. If the host succeeds but the container fails, investigate Docker's
+DNS, bridge networking, firewall, or proxy settings. If both fail, investigate
+the host's DNS, outbound HTTPS connectivity, and proxy. On a Linux Docker host,
+the following build can help isolate a bridge-network problem; it uses the
+host network for build steps and does not repair the underlying network:
+
+```bash
+docker build --network=host -f docker/Dockerfile.production -t yamata-no-orochi .
+```
+
 For the frontend image, because this repo does not contain its source:
 
 - either `docker pull <registry>/yamata-frontend-beta:<tag>`
@@ -440,10 +462,24 @@ from starting unbounded simultaneous allocations; raise it only after
 monitoring lock waits and database headroom.
 
 `SMS_CAMPAIGN_BATCH_SEND_CONCURRENCY` controls the per-campaign SMS submission
-window (default `5`, valid range `1`–`5`). Candoo remains bounded by
-`CANDOO_SMS_MAX_REQUESTS_PER_SECOND`, which defaults to `20` (one request per
-50 ms); adjust that separate vendor limit only after confirming gateway
-capacity.
+window (default `5`, valid range `1`–`5`). Bale, Rubika, and Splus have independent
+`BALE_CAMPAIGN_BATCH_SEND_CONCURRENCY`, `RUBIKA_CAMPAIGN_BATCH_SEND_CONCURRENCY`,
+and `SPLUS_CAMPAIGN_BATCH_SEND_CONCURRENCY` settings. Their default `1` preserves
+sequential provider submission; increase a provider window only after confirming
+its API capacity. All platforms retain `CAMPAIGN_MESSAGE_SEND_DELAY` between batch
+admissions. Candoo remains bounded by `CANDOO_SMS_MAX_REQUESTS_PER_SECOND`, which
+defaults to `20` (one request per 50 ms); adjust that separate vendor limit only
+after confirming gateway capacity.
+
+The API exclusively owns the daily campaign delivery-rate and click-integrity
+monitors, which default to `02:00` and `03:00` Asia/Tehran. Keep both
+`CAMPAIGN_DELIVERY_RATE_MONITOR_ENABLED=true` and
+`CAMPAIGN_CLICK_INTEGRITY_MONITOR_ENABLED=true` in `.env.beta`; the isolated
+worker disables both. `CAMPAIGN_MONITOR_LOOKBACK_DAYS=5` selects the fifth
+previous Tehran calendar day, not yesterday. The default delivery warning
+threshold is `CAMPAIGN_DELIVERY_RATE_THRESHOLD=0.8`. Review the retry, schedule,
+and timeout settings in `env.template` before deployment. Migration `0183` must
+be applied before these monitors start.
 
 If you specifically need to remove the old container object first, stop and remove only that service container, then start it again through Compose with `.env.beta`:
 

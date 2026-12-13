@@ -82,14 +82,12 @@ func NewPayamSMSService(smsCfg *config.SMSConfig, payamCfg *config.PayamSMSConfi
 }
 
 func NewPayamSMSServiceWithHTTPSProxy(smsCfg *config.SMSConfig, payamCfg *config.PayamSMSConfig, proxyURL string) (SMSService, error) {
-	proxyURL = strings.TrimSpace(proxyURL)
-	if proxyURL == "" {
-		return NewPayamSMSService(smsCfg, payamCfg), nil
-	}
-
-	parsed, err := url.Parse(proxyURL)
+	parsed, err := utils.ParseHTTPProxy(proxyURL)
 	if err != nil {
 		return nil, err
+	}
+	if parsed == nil {
+		return NewPayamSMSService(smsCfg, payamCfg), nil
 	}
 
 	transport := http.DefaultTransport.(*http.Transport).Clone()

@@ -6,12 +6,14 @@ Orochi. The current schema head is:
 ```text
 0180_add_invoice_item_total.sql
 0181_create_transaction_invoice_pdfs.sql
-0182_create_campaign_reviews.sql
-0183_extend_campaign_review_audit.sql
-0184_add_campaign_review_auto_approval_audit.sql
+0182_create_blocked_audiences.sql
+0183_create_campaign_monitoring.sql
+0184_create_campaign_reviews.sql
+0185_extend_campaign_review_audit.sql
+0186_add_campaign_review_auto_approval_audit.sql
 ```
 
-There are 186 numbered up files and 182 numbered down files. Both aggregate
+There are 188 numbered up files and 184 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -31,15 +33,15 @@ number—is the migration identity:
 - `0104_create_sent_rubika_messages`
 - `0104_create_splus_status_results`
 
-New changes should use the next unused ordinal (`0185` after the current head),
+New changes should use the next unused ordinal (`0187` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 186 up files.
-[`run_all_down.sql`](run_all_down.sql) includes all 182 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 188 up files.
+[`run_all_down.sql`](run_all_down.sql) includes all 184 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.
@@ -138,6 +140,14 @@ columns, constraints, indexes, and data representations while retaining the
 same table.
 
 ## Recent rollout notes
+
+### `0183`: campaign delivery and click-integrity monitoring
+
+Creates uniquely keyed evaluation records and complete per-click discrepancy records for the two daily monitors. Apply this migration before deploying the application; rollback removes all monitoring evaluation and diagnostic history.
+
+### `0182`: globally blocked campaign audiences
+
+Creates the global `blocked_audiences` denylist without changing existing campaigns or their persisted audience allocations. The `audience_id` primary key provides the unique B-tree index used by Standard, Excel, and Smart Targeting eligibility anti-joins. Apply this migration before deploying the backend that references the table. The down migration drops the denylist and its configured audience IDs.
 
 ### `0177`: deposit receipt notes
 
@@ -343,6 +353,7 @@ every production change.
 | `0175` | Campaign listing and finalization metadata indexes |
 | `0176` | Remove materialized empty click recipients and correct counts |
 | `0177` | Customer notes on deposit receipts |
+| `0182` | Global blocked-audience exclusions for every campaign targeting method |
 
 ## Current schema areas
 
@@ -360,8 +371,9 @@ At head, the schema supports:
   audience/tag attribution;
 - wallets, immutable transactions, balance snapshots, fiat payments, deposit
   receipts, invoices, crypto payments, taxes, and agency discounts;
-- audience profiles, tags, source hierarchy/statistics, segment factors,
-  page/base prices, platform settings, line numbers, short links/clicks,
+- audience profiles, global campaign-audience blocking, tags, source
+  hierarchy/statistics, segment factors, page/base prices, platform settings,
+  line numbers, short links/clicks,
   multimedia, and tickets.
 
 ## Adding a migration
@@ -394,7 +406,7 @@ time. The down migration drops the metadata table and does not remove files
 from the shared upload volume; remove persisted files separately before
 rolling this migration back.
 
-### `0182`: campaign reviews
+### `0184`: campaign reviews
 
 Stores exactly one review per campaign (`uk_campaign_reviews_campaign_id`), so
 repeated finalization attempts cannot start a second evaluation. The row keeps
@@ -408,7 +420,7 @@ so a provider outage can never be read as a suspicion verdict. The down
 migration drops the table and discards every stored review; reviews are derived
 data that a later review run can regenerate.
 
-### `0183`: campaign review audit storage
+### `0185`: campaign review audit storage
 
 Adds nullable final-result, score, criteria and approval-progress fields without
 converting legacy scores. Adds separate preview attempts and a deduplicated
@@ -418,7 +430,7 @@ uniqueness is scoped to campaign, notification kind and normalized recipient.
 Rolling back drops these new tables and fields while preserving the original
 review rows and legacy probability scores.
 
-### `0184`: campaign review automatic approval audit
+### `0186`: campaign review automatic approval audit
 
 Adds the `campaign_review_auto_approved` value to `audit_action_enum` before the
 approver writes it. The down migration is intentionally a no-op because

@@ -72,6 +72,10 @@ Key rules:
   `false`, and the production check verifies both containers. Historical click
   counts remain partial until backfill completes; see the
   [click-rate flow](../business_flow/SHORT_LINKS_AND_CLICK_RATE_README.md).
+- Keep `CAMPAIGN_DELIVERY_RATE_MONITOR_ENABLED=true` and
+  `CAMPAIGN_CLICK_INTEGRITY_MONITOR_ENABLED=true` on the API. They are independent
+  of campaign execution. The isolated worker explicitly disables both, and the
+  production deployment and checker enforce this single-owner split.
 - Stop all click writers before migration `0173` captures its backfill cutoff.
   The API shutdown window permits its in-memory click buffer to flush; a forced
   shutdown can still lose buffered events.

@@ -46,14 +46,7 @@ func NewCampaignAdminHandler(flow businessflow.AdminCampaignFlow) CampaignAdminH
 }
 
 func (h *CampaignAdminHandler) ErrorResponse(c fiber.Ctx, statusCode int, message, errorCode string, details any) error {
-	return c.Status(statusCode).JSON(dto.APIResponse{
-		Success: false,
-		Message: message,
-		Error: dto.ErrorDetail{
-			Code:    errorCode,
-			Details: details,
-		},
-	})
+	return errorResponse(c, statusCode, message, errorCode, details)
 }
 
 func (h *CampaignAdminHandler) SuccessResponse(c fiber.Ctx, statusCode int, message string, data any) error {

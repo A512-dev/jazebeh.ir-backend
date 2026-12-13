@@ -33,11 +33,31 @@ func TestNewSmartTagOpenAIClientAllowsMissingProxy(t *testing.T) {
 	}
 }
 
+func TestNewSmartTagOpenAIClientAllowsEmptyOrNullProxy(t *testing.T) {
+	t.Setenv("TEST_OPENAI_API_KEY", "test-key")
+	for _, value := range []string{"", "  ", "null", "NULL"} {
+		proxy := value
+		client, err := NewSmartTagOpenAIClient(config.SmartTagOpenAIConfig{
+			APIKeyEnv: "TEST_OPENAI_API_KEY",
+			Model:     "test-model",
+			Timeout:   time.Second,
+			HTTPProxy: &proxy,
+		})
+		if err != nil {
+			t.Errorf("NewSmartTagOpenAIClient() proxy %q error = %v", value, err)
+		}
+		if client == nil {
+			t.Errorf("NewSmartTagOpenAIClient() proxy %q returned a nil client", value)
+		}
+	}
+}
+
 func TestNewSmartTagOpenAIClientRejectsInvalidConfiguredProxy(t *testing.T) {
-	invalidProxy := "://invalid"
-	_, err := NewSmartTagOpenAIClient(config.SmartTagOpenAIConfig{HTTPProxy: &invalidProxy})
-	if err == nil || !strings.Contains(err.Error(), "OPENAI_PROXY_INVALID") {
-		t.Fatalf("NewSmartTagOpenAIClient() error = %v, want OPENAI_PROXY_INVALID", err)
+	for _, invalidProxy := range []string{"://invalid", "proxy.example:8080", "ftp://proxy.example:21"} {
+		_, err := NewSmartTagOpenAIClient(config.SmartTagOpenAIConfig{HTTPProxy: &invalidProxy})
+		if err == nil || !strings.Contains(err.Error(), "OPENAI_PROXY_INVALID") {
+			t.Errorf("NewSmartTagOpenAIClient() proxy %q error = %v, want OPENAI_PROXY_INVALID", invalidProxy, err)
+		}
 	}
 }
 

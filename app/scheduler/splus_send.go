@@ -45,22 +45,14 @@ func (s *SplusCampaignScheduler) resolveSendResult(
 	resp *SplusResponse,
 	sendErr error,
 ) (models.SplusSendStatus, int, *string, *string, *string) {
-	if sendErr != nil {
-		code := "SEND_FAILED"
-		desc := sendErr.Error()
-		if resp != nil && resp.ResultCode != 0 {
-			code = strconv.Itoa(resp.ResultCode)
-			if strings.TrimSpace(resp.ResultMessage) != "" {
-				desc = resp.ResultMessage
-			}
-		}
-		return models.SplusSendStatusUnsuccessful, 0, nil, &code, &desc
-	}
-
-	if resp == nil {
+	if resp == nil || resp.ResultCode == 0 {
 		code := "EMPTY_RESPONSE"
-		desc := "empty response from splus"
-		return models.SplusSendStatusUnsuccessful, 0, nil, &code, &desc
+		desc := "missing Splus result code"
+		if sendErr != nil {
+			code = "SEND_FAILED"
+			desc = sendErr.Error()
+		}
+		return models.SplusSendStatusPending, 0, nil, &code, &desc
 	}
 
 	if resp.ResultCode == 200 || resp.ResultCode == 202 {
@@ -73,6 +65,15 @@ func (s *SplusCampaignScheduler) resolveSendResult(
 			serverID = &id
 		}
 		return models.SplusSendStatusSuccessful, 1, serverID, nil, nil
+	}
+
+	if sendErr != nil {
+		code := strconv.Itoa(resp.ResultCode)
+		desc := sendErr.Error()
+		if strings.TrimSpace(resp.ResultMessage) != "" {
+			desc = resp.ResultMessage
+		}
+		return models.SplusSendStatusUnsuccessful, 0, nil, &code, &desc
 	}
 
 	code := strconv.Itoa(resp.ResultCode)

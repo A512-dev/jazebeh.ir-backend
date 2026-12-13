@@ -712,7 +712,7 @@ func (s *CampaignFlowImpl) logTestSendProxyUsage(platform string, recipient stri
 	proxyURL := strings.TrimSpace(s.irHTTPSProxy)
 	if proxyURL == "" {
 		log.Printf(
-			"sendCampaignTestMessageBestEffort: using direct connection for %s test send to %s",
+			"sendCampaignTestMessageBestEffort: using default transport for %s test send to %s (standard proxy environment still applies)",
 			platform,
 			maskPhoneNumber(recipient),
 		)

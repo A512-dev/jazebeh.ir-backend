@@ -405,7 +405,7 @@ func TestCampaignReviewRepositoryIntegration(t *testing.T) {
 			t.Fatalf("criterion outcome did not round-trip: %+v", criteria)
 		}
 
-		rollback, err := os.ReadFile("../migrations/0183_extend_campaign_review_audit_down.sql")
+		rollback, err := os.ReadFile("../migrations/0185_extend_campaign_review_audit_down.sql")
 		if err != nil {
 			t.Fatalf("read audit down migration: %v", err)
 		}
@@ -794,7 +794,7 @@ SELECT generate_series, 'initiated', 1000, 1000 FROM generate_series(1, 10);`).E
 		t.Fatalf("create campaign integration tables: %v", err)
 	}
 
-	migration, err := os.ReadFile("../migrations/0182_create_campaign_reviews.sql")
+	migration, err := os.ReadFile("../migrations/0184_create_campaign_reviews.sql")
 	if err != nil {
 		t.Fatalf("read review migration: %v", err)
 	}
@@ -809,7 +809,7 @@ SELECT generate_series, 'initiated', 1000, 1000 FROM generate_series(1, 10);`).E
 
 func applyCampaignReviewAuditMigration(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	migration, err := os.ReadFile("../migrations/0183_extend_campaign_review_audit.sql")
+	migration, err := os.ReadFile("../migrations/0185_extend_campaign_review_audit.sql")
 	if err != nil {
 		t.Fatalf("read review audit migration: %v", err)
 	}

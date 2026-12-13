@@ -5,6 +5,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -53,7 +54,9 @@ type BaleCampaignScheduler struct {
 
 	logFile *os.File
 
-	schedulerName string
+	schedulerName                   string
+	batchSendConcurrency            int
+	statusJobMaxConcurrentCampaigns int
 
 	bundleAudienceCache *BundleAudienceCache
 	executionLimiter    *CampaignExecutionLimiter
@@ -77,35 +80,41 @@ func NewBaleCampaignScheduler(
 	adminCfg config.AdminConfig,
 	messageSendMockEnabled bool,
 	executionLimiter *CampaignExecutionLimiter,
+	batchSendConcurrency int,
 ) *BaleCampaignScheduler {
 	if interval <= 0 {
 		interval = time.Minute
+	}
+	if batchSendConcurrency < 1 || batchSendConcurrency > maxCampaignBatchSendConcurrency {
+		batchSendConcurrency = 1
 	}
 	if botCfg.APIDomain == "" {
 		botCfg.APIDomain = defaultBotAPIDomain
 	}
 
 	s := &BaleCampaignScheduler{
-		audRepo:             audRepo,
-		tagRepo:             tagRepo,
-		sentRepo:            sentRepo,
-		pcRepo:              pcRepo,
-		jobRepo:             jobRepo,
-		resRepo:             resRepo,
-		statsRepo:           statsRepo,
-		notifier:            notifier,
-		logger:              logger,
-		db:                  db,
-		interval:            interval,
-		messageDelay:        messageDelay,
-		adminCfg:            adminCfg,
-		baleCfg:             baleCfg,
-		botCfg:              botCfg,
-		botClient:           newHTTPBotClient(botCfg),
-		baleClient:          maybeMockBaleClient(newHTTPBaleClient(baleCfg), messageSendMockEnabled),
-		bundleAudienceCache: NewBundleAudienceCache(repository.NewBundleAudienceSelectionRepository(db)),
-		executionLimiter:    executionLimiter,
-		schedulerName:       "bale",
+		audRepo:                         audRepo,
+		tagRepo:                         tagRepo,
+		sentRepo:                        sentRepo,
+		pcRepo:                          pcRepo,
+		jobRepo:                         jobRepo,
+		resRepo:                         resRepo,
+		statsRepo:                       statsRepo,
+		notifier:                        notifier,
+		logger:                          logger,
+		db:                              db,
+		interval:                        interval,
+		messageDelay:                    messageDelay,
+		adminCfg:                        adminCfg,
+		baleCfg:                         baleCfg,
+		botCfg:                          botCfg,
+		botClient:                       newHTTPBotClient(botCfg),
+		baleClient:                      maybeMockBaleClient(newHTTPBaleClient(baleCfg), messageSendMockEnabled),
+		bundleAudienceCache:             NewBundleAudienceCache(repository.NewBundleAudienceSelectionRepository(db)),
+		executionLimiter:                executionLimiter,
+		schedulerName:                   "bale",
+		batchSendConcurrency:            batchSendConcurrency,
+		statusJobMaxConcurrentCampaigns: statusJobMaxConcurrentCampaigns,
 	}
 
 	if err := s.initSchedulerLogger(); err != nil {
@@ -354,6 +363,9 @@ func (s *BaleCampaignScheduler) processBaleCampaign(ctx context.Context, jazzAcc
 		s.logger.Printf("Bale scheduler: campaign id=%d fetched %d phones (bundle_audience_selection_id=%d)", c.ID, len(phones), *bundleAudienceSelectionID)
 	}
 
+	if len(uids) != len(phones) {
+		return fmt.Errorf("audience UIDs mismatch for campaign id=%d: phones=%d UIDs=%d", c.ID, len(phones), len(uids))
+	}
 	if len(ids) != len(phones) {
 		return fmt.Errorf("audience ids mismatch for campaign id=%d: phones=%d ids=%d", c.ID, len(phones), len(ids))
 	}
@@ -436,127 +448,8 @@ func (s *BaleCampaignScheduler) processBaleCampaign(ctx context.Context, jazzAcc
 		s.logger.Printf("Bale scheduler: campaign id=%d media uploaded file_id=%v", c.ID, fileID)
 	}
 
-	for start := 0; start < len(phones); start += baleSendBatchSize {
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("context expired at batch start=%d for campaign id=%d: %w", start, c.ID, err)
-		}
-
-		end := min(start+baleSendBatchSize, len(phones))
-		batchPhones := phones[start:end]
-		batchIDs := ids[start:end]
-		batchUIDs := uids[start:end]
-		batchCodes := codes[start:end]
-
-		items := make([]BaleSendMessageRequest, 0, len(batchPhones))
-		rows := make([]*models.SentBaleMessage, 0, len(batchPhones))
-
-		s.logger.Printf("Bale scheduler: campaign id=%d allocating tracking ids for batch [%d,%d)", c.ID, start, end)
-		trackingIDs, err := allocateTrackingIDs(ctx, s.db, len(batchPhones))
-		if err != nil {
-			return fmt.Errorf("allocate tracking ids for batch [%d,%d) campaign id=%d: %w", start, end, c.ID, err)
-		}
-
-		for i, p := range batchPhones {
-			body := s.buildBaleMessageBody(c, batchCodes[i], batchUIDs[i])
-			trackingID := trackingIDs[i]
-			items = append(items, BaleSendMessageRequest{
-				RequestID:   trackingID,
-				BotID:       botID,
-				PhoneNumber: p,
-				MessageData: BaleSendMessageData{
-					Message: &BaleMessage{
-						Text:   body,
-						FileID: fileID,
-					},
-				},
-			})
-			rows = append(rows, &models.SentBaleMessage{
-				ProcessedCampaignID: pc.ID,
-				PhoneNumber:         p,
-				PartsDelivered:      0,
-				Status:              models.BaleSendStatusPending,
-				TrackingID:          trackingID,
-			})
-		}
-
-		lastBatchID := batchIDs[len(batchIDs)-1]
-		if err := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
-			if len(rows) > 0 {
-				if err := s.sentRepo.SaveBatch(txCtx, rows); err != nil {
-					return fmt.Errorf("save batch rows: %w", err)
-				}
-			}
-			pc.LastAudienceID = utils.ToPtr(lastBatchID)
-			pc.UpdatedAt = utils.UTCNow()
-			if err := s.pcRepo.UpdateMeta(txCtx, pc); err != nil {
-				return fmt.Errorf("update meta: %w", err)
-			}
-			return nil
-		}); err != nil {
-			return fmt.Errorf("save batch [%d,%d) for campaign id=%d: %w", start, end, c.ID, err)
-		}
-		s.logger.Printf("Bale scheduler: campaign id=%d batch [%d,%d) saved, sending to Bale", c.ID, start, end)
-		if err := repository.TouchRunningCampaign(ctx, s.db, c.ID); err != nil {
-			return fmt.Errorf("heartbeat before provider batch [%d,%d) campaign id=%d: %w", start, end, c.ID, err)
-		}
-
-		batchResponses, batchErr := s.baleClient.SendBatch(ctx, items)
-		if batchErr != nil {
-			s.logger.Printf("Bale scheduler: send batch [%d,%d) failed for campaign id=%d: %v", start, end, c.ID, batchErr)
-		}
-		responseByRequestID := make(map[string]*BaleSendMessageResponse, len(batchResponses))
-		for i := range batchResponses {
-			resp := batchResponses[i]
-			reqID := strings.TrimSpace(resp.RequestID)
-			if reqID == "" && i < len(items) {
-				// Fallback: some Bale API responses omit request_id; match by position.
-				reqID = strings.TrimSpace(items[i].RequestID)
-			}
-			if reqID == "" {
-				continue
-			}
-			respCopy := resp
-			responseByRequestID[reqID] = &respCopy
-		}
-		s.logger.Printf(
-			"Bale scheduler: campaign id=%d batch [%d,%d) Bale responded: sent=%d responses=%d",
-			c.ID,
-			start,
-			end,
-			len(items),
-			len(batchResponses),
-		)
-
-		sendUpdates := make([]repository.SentBaleSendResultUpdate, 0, len(items))
-		for _, item := range items {
-			reqID := strings.TrimSpace(item.RequestID)
-			resp := responseByRequestID[reqID]
-			sendErr := error(nil)
-			if resp == nil {
-				if batchErr != nil {
-					sendErr = batchErr
-				} else {
-					sendErr = fmt.Errorf("missing send response for tracking_id=%s", reqID)
-				}
-			}
-			sendUpdates = append(sendUpdates, buildBaleSendResultUpdate(reqID, resp, sendErr))
-		}
-
-		if len(sendUpdates) > 0 {
-			if updateErr := s.sentRepo.UpdateSendResultByTrackingIDs(ctx, pc.ID, sendUpdates); updateErr != nil {
-				s.logger.Printf("Bale scheduler: failed to batch update sent_bale provider fields for campaign id=%d: %v", c.ID, updateErr)
-				// NOTE: Error silent here; not returning to avoid blocking further processing
-			}
-		}
-
-		if err := s.scheduleStatusCheckJobs(ctx, pc.ID, trackingIDs); err != nil {
-			s.logger.Printf("Bale scheduler: failed to schedule status jobs for campaign id=%d: %v", c.ID, err)
-			// NOTE: Error silent here; not returning to avoid blocking further processing
-		}
-		s.logger.Printf("Bale scheduler: campaign id=%d batch [%d,%d) done, sleeping message_delay", c.ID, start, end)
-		if err := sleepWithContext(ctx, s.messageDelay); err != nil {
-			return fmt.Errorf("interrupted during batch delay at [%d,%d) for campaign id=%d: %w", start, end, c.ID, err)
-		}
+	if err := s.sendBaleBatchesOrdered(ctx, c, pc, botID, fileID, phones, ids, uids, codes); err != nil {
+		return err
 	}
 
 	stats, err := preparedCampaignStatistics(ctx, s.pcRepo, pc, len(phones), s.updateProcessedCampaignStats)
@@ -564,7 +457,11 @@ func (s *BaleCampaignScheduler) processBaleCampaign(ctx context.Context, jazzAcc
 		return fmt.Errorf("update stats for campaign id=%d: %w", c.ID, err)
 	}
 
-	if shouldPushPreparedCampaignStatistics(stats, len(phones)) {
+	publish, err := shouldPublishPreparedCampaignStatistics(ctx, s.jobRepo, pc.ID, stats, len(phones))
+	if err != nil {
+		return fmt.Errorf("check prepared campaign %d statistics finality: %w", c.ID, err)
+	}
+	if publish {
 		if err := s.botClient.PushCampaignStatistics(ctx, c.ID, stats); err != nil {
 			return fmt.Errorf("push statistics for campaign id=%d: %w", c.ID, err)
 		}
@@ -589,6 +486,218 @@ func (s *BaleCampaignScheduler) processBaleCampaign(ctx context.Context, jazzAcc
 	}
 
 	return nil
+}
+
+type baleSendBatch struct {
+	start, end  int
+	items       []BaleSendMessageRequest
+	trackingIDs []string
+}
+
+func (s *BaleCampaignScheduler) sendBaleBatchesOrdered(
+	ctx context.Context,
+	c dto.BotGetCampaignResponse,
+	pc *models.ProcessedCampaign,
+	botID int64,
+	fileID *string,
+	phones []string,
+	ids []int64,
+	uids, codes []string,
+) error {
+	batchCount := (len(phones) + baleSendBatchSize - 1) / baleSendBatchSize
+	return runOrderedCampaignBatchPipeline(
+		ctx,
+		s.batchSendConcurrency,
+		batchCount,
+		s.messageDelay,
+		func(sequence int) (baleSendBatch, error) {
+			return s.prepareBaleSendBatch(ctx, c, pc, botID, fileID, phones, ids, uids, codes, sequence)
+		},
+		func(batch baleSendBatch) ([]BaleSendMessageResponse, error) {
+			return s.baleClient.SendBatch(ctx, batch.items)
+		},
+		func(_ int, batch baleSendBatch, responses []BaleSendMessageResponse, sendErr error) error {
+			return s.processBaleSendBatchResult(ctx, c, pc, batch, responses, sendErr)
+		},
+	)
+}
+
+func (s *BaleCampaignScheduler) prepareBaleSendBatch(
+	ctx context.Context,
+	c dto.BotGetCampaignResponse,
+	pc *models.ProcessedCampaign,
+	botID int64,
+	fileID *string,
+	phones []string,
+	ids []int64,
+	uids, codes []string,
+	sequence int,
+) (baleSendBatch, error) {
+	start := sequence * baleSendBatchSize
+	end := min(start+baleSendBatchSize, len(phones))
+	batchPhones := phones[start:end]
+	batchIDs := ids[start:end]
+	batchUIDs := uids[start:end]
+	batchCodes := codes[start:end]
+	items := make([]BaleSendMessageRequest, 0, len(batchPhones))
+	rows := make([]*models.SentBaleMessage, 0, len(batchPhones))
+
+	s.logger.Printf("Bale scheduler: campaign id=%d allocating tracking ids for batch [%d,%d)", c.ID, start, end)
+	trackingIDs, err := allocateTrackingIDs(ctx, s.db, len(batchPhones))
+	if err != nil {
+		return baleSendBatch{}, fmt.Errorf("allocate tracking ids for batch [%d,%d) campaign id=%d: %w", start, end, c.ID, err)
+	}
+	for i, phone := range batchPhones {
+		trackingID := trackingIDs[i]
+		items = append(items, BaleSendMessageRequest{
+			RequestID:   trackingID,
+			BotID:       botID,
+			PhoneNumber: phone,
+			MessageData: BaleSendMessageData{Message: &BaleMessage{
+				Text:   s.buildBaleMessageBody(c, batchCodes[i], batchUIDs[i]),
+				FileID: fileID,
+			}},
+		})
+		rows = append(rows, &models.SentBaleMessage{
+			ProcessedCampaignID: pc.ID,
+			PhoneNumber:         phone,
+			PartsDelivered:      0,
+			Status:              models.BaleSendStatusPending,
+			TrackingID:          trackingID,
+		})
+	}
+
+	if err := repository.TouchRunningCampaign(ctx, s.db, c.ID); err != nil {
+		return baleSendBatch{}, fmt.Errorf("heartbeat before provider batch: %w", err)
+	}
+	lastBatchID := batchIDs[len(batchIDs)-1]
+	if err := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
+		if err := s.sentRepo.SaveBatch(txCtx, rows); err != nil {
+			return fmt.Errorf("save batch rows: %w", err)
+		}
+		pc.LastAudienceID = utils.ToPtr(lastBatchID)
+		pc.UpdatedAt = utils.UTCNow()
+		return s.pcRepo.UpdateMeta(txCtx, pc)
+	}); err != nil {
+		return baleSendBatch{}, fmt.Errorf("save batch [%d,%d) for campaign id=%d: %w", start, end, c.ID, err)
+	}
+	s.logger.Printf("Bale scheduler: campaign id=%d batch [%d,%d) saved, sending to Bale", c.ID, start, end)
+	return baleSendBatch{start: start, end: end, items: items, trackingIDs: trackingIDs}, nil
+}
+
+func (s *BaleCampaignScheduler) processBaleSendBatchResult(
+	ctx context.Context,
+	c dto.BotGetCampaignResponse,
+	pc *models.ProcessedCampaign,
+	batch baleSendBatch,
+	batchResponses []BaleSendMessageResponse,
+	batchErr error,
+) error {
+	if batchErr != nil {
+		s.logger.Printf("Bale scheduler: send batch [%d,%d) failed for campaign id=%d: %v", batch.start, batch.end, c.ID, batchErr)
+	}
+	responses := matchCampaignResponses(batch.items, batchResponses, func(req BaleSendMessageRequest) string { return strings.TrimSpace(req.RequestID) }, func(resp BaleSendMessageResponse) string { return strings.TrimSpace(resp.RequestID) })
+	s.logger.Printf(
+		"Bale scheduler: campaign id=%d batch [%d,%d) Bale responded: sent=%d responses=%d",
+		c.ID,
+		batch.start,
+		batch.end,
+		len(batch.items),
+		len(batchResponses),
+	)
+
+	sendUpdates := make([]repository.SentBaleSendResultUpdate, 0, len(batch.items))
+	for i, item := range batch.items {
+		reqID := strings.TrimSpace(item.RequestID)
+		resp := responses[i]
+		sendErr := error(nil)
+		if resp == nil {
+			if batchErr != nil {
+				sendErr = batchErr
+			} else {
+				sendErr = fmt.Errorf("missing send response for tracking_id=%s", reqID)
+			}
+		}
+		sendUpdates = append(sendUpdates, buildBaleSendResultUpdate(reqID, resp, sendErr))
+	}
+	return persistCampaignBatch(ctx, s.db, func(txCtx context.Context) error {
+		if err := s.sentRepo.UpdateSendResultByTrackingIDs(txCtx, pc.ID, sendUpdates); err != nil {
+			return err
+		}
+		var poll []string
+		var immediate []repository.SentBaleSendResultUpdate
+		for i, update := range sendUpdates {
+			if shouldPollBaleSendResult(s.baleClient.SupportsStatusTracking(), responses[i], update.ServerID) {
+				poll = append(poll, update.TrackingID)
+			} else {
+				immediate = append(immediate, update)
+			}
+		}
+		if err := s.recordImmediateBaleSendResults(txCtx, pc.ID, immediate); err != nil {
+			return err
+		}
+		return s.scheduleStatusCheckJobs(txCtx, pc.ID, poll)
+	})
+}
+
+func shouldPollBaleSendResult(trackingSupported bool, response *BaleSendMessageResponse, serverID *string) bool {
+	return trackingSupported && response != nil && serverID != nil && response.Provider != baleProviderLegacy
+}
+
+func (s *BaleCampaignScheduler) recordImmediateBaleSendResults(
+	ctx context.Context,
+	processedCampaignID uint,
+	updates []repository.SentBaleSendResultUpdate,
+) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	trackingIDs := make([]string, 0, len(updates))
+	for _, update := range updates {
+		if trackingID := strings.TrimSpace(update.TrackingID); trackingID != "" {
+			trackingIDs = append(trackingIDs, trackingID)
+		}
+	}
+	return persistImmediateStatusResults(
+		ctx,
+		s.jobRepo,
+		models.CampaignPlatformBale,
+		processedCampaignID,
+		trackingIDs,
+		func(txCtx context.Context, jobID uint) error {
+			return s.resRepo.SaveBatch(txCtx, buildImmediateBaleStatusResults(processedCampaignID, jobID, updates))
+		},
+	)
+}
+
+func buildImmediateBaleStatusResults(
+	processedCampaignID, jobID uint,
+	updates []repository.SentBaleSendResultUpdate,
+) []*models.BaleStatusResult {
+	rows := make([]*models.BaleStatusResult, 0, len(updates))
+	for _, update := range updates {
+		trackingID := strings.TrimSpace(update.TrackingID)
+		if trackingID == "" {
+			continue
+		}
+		total, delivered, undelivered, unknown := immediateSendStatusParts(string(update.Status), update.PartsDelivered)
+		status := string(update.Status)
+		rows = append(rows, &models.BaleStatusResult{
+			JobID:                 jobID,
+			ProcessedCampaignID:   processedCampaignID,
+			TrackingID:            trackingID,
+			ServerID:              update.ServerID,
+			ProviderStatusCode:    numericProviderStatusCode(update.ErrorCode),
+			ProviderStatusText:    update.Description,
+			TotalParts:            utils.ToPtr(total),
+			TotalDeliveredParts:   utils.ToPtr(delivered),
+			TotalUndeliveredParts: utils.ToPtr(undelivered),
+			TotalUnknownParts:     utils.ToPtr(unknown),
+			Status:                utils.ToPtr(status),
+			Metadata:              immediateSendStatusMetadata(status),
+		})
+	}
+	return rows
 }
 
 func (s *BaleCampaignScheduler) validateBaleCampaign(c dto.BotGetCampaignResponse) error {
@@ -896,7 +1005,7 @@ func (s *BaleCampaignScheduler) createUnmatchedSentBaleRows(ctx context.Context,
 }
 
 func (s *BaleCampaignScheduler) scheduleStatusCheckJobs(ctx context.Context, processedCampaignID uint, trackingIDs []string) error {
-	if len(trackingIDs) == 0 || !s.baleClient.SupportsStatusTracking() || s.jobRepo == nil {
+	if len(trackingIDs) == 0 {
 		return nil
 	}
 	filteredTrackingIDs := make([]string, 0, len(trackingIDs))
@@ -929,114 +1038,53 @@ func (s *BaleCampaignScheduler) scheduleStatusCheckJobs(ctx context.Context, pro
 }
 
 func (s *BaleCampaignScheduler) startStatusJobWorker(parent context.Context) {
-	ticker := time.NewTicker(statusJobWorkerInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-parent.Done():
-			return
-		case <-ticker.C:
-			if !s.baleClient.SupportsStatusTracking() || s.jobRepo == nil || s.resRepo == nil {
-				continue
-			}
-
-			listCtx, listCancel := context.WithTimeout(parent, 30*time.Second)
-			jobs, err := s.jobRepo.ListDue(listCtx, models.CampaignPlatformBale, utils.UTCNow(), numJobsPerTick)
-			listCancel()
-			if err != nil {
-				s.logger.Printf("Bale scheduler: list status jobs failed: %v", err)
-				continue
-			}
-			if len(jobs) == 0 {
-				continue
-			}
-
-			for i, job := range jobs {
-				if parent.Err() != nil {
-					return
-				}
-
-				jobCtx, jobCancel := context.WithTimeout(parent, 2*time.Minute)
-				err := s.handleStatusJob(jobCtx, job)
-				jobCancel()
-
-				if err != nil {
-					s.logger.Printf("Bale scheduler: handle status job id=%d failed: %v", job.ID, err)
-					if job.RetryCount >= statusJobMaxRetry {
-						s.notifyAdmin(
-							fmt.Sprintf("Bale scheduler: status job id=%d has failed %d times with error: %v", job.ID, job.RetryCount, err),
-						)
-					}
-				} else {
-					s.logger.Printf("Bale scheduler: handle status job id=%d succeeded", job.ID)
-				}
-
-				if i < len(jobs)-1 {
-					if err := sleepWithContext(parent, time.Second); err != nil {
-						return
-					}
-				}
-			}
-		}
+	if !s.baleClient.SupportsStatusTracking() || s.jobRepo == nil || s.resRepo == nil {
+		return
 	}
+	runPlatformStatusWorker(parent, s.jobRepo, models.CampaignPlatformBale, s.statusJobMaxConcurrentCampaigns, s.logger, s.notifyAdmin, s.handleStatusJob)
 }
 
 func (s *BaleCampaignScheduler) handleStatusJob(ctx context.Context, job *models.CampaignStatusJob) error {
+	if len(job.TrackingIDs) == 0 {
+		return publishStatusJob(ctx, s.jobRepo, s.pcRepo, s.botClient, job, s.updateProcessedCampaignStats)
+	}
 	rows, err := s.sentRepo.ListByTrackingIDs(ctx, job.ProcessedCampaignID, []string(job.TrackingIDs))
 	if err != nil {
-		return err
-	}
-	if len(rows) == 0 {
-		return s.markStatusJobExecuted(ctx, job, nil)
+		return markStatusJobFailure(ctx, s.jobRepo, job, err)
 	}
 
 	rowByServerID := make(map[string]*models.SentBaleMessage, len(rows))
 	serverIDs := make([]string, 0, len(rows))
+	var untracked []repository.SentBaleSendResultUpdate
 	for _, row := range rows {
-		if row == nil || row.ServerID == nil {
+		if row == nil {
+			continue
+		}
+		if row.ServerID == nil || strings.TrimSpace(*row.ServerID) == "" {
+			// Older jobs included sends without a provider lookup ID.
+			untracked = append(untracked, repository.SentBaleSendResultUpdate{TrackingID: row.TrackingID, Status: row.Status, PartsDelivered: row.PartsDelivered, ErrorCode: row.ErrorCode, Description: row.Description})
 			continue
 		}
 		serverID := strings.TrimSpace(*row.ServerID)
-		if serverID == "" {
-			continue
-		}
 		if _, seen := rowByServerID[serverID]; seen {
 			continue
 		}
 		rowByServerID[serverID] = row
 		serverIDs = append(serverIDs, serverID)
 	}
-	if len(serverIDs) == 0 {
-		return s.markStatusJobExecuted(ctx, job, nil)
-	}
-
-	statusResult, fetchErr := s.baleClient.FetchStatus(ctx, serverIDs)
-	job.RawProviderResponse = statusResult.RawResponse
-	if fetchErr != nil {
-		now := utils.UTCNow()
-		job.RetryCount++
-		msg := fetchErr.Error()
-		job.Error = &msg
-		job.UpdatedAt = now
-		// Keep job open for retries until max retry threshold is reached.
-		if job.RetryCount >= statusJobMaxRetry {
-			job.ExecutedAt = &now
-		} else {
-			job.ExecutedAt = nil
+	var statusItems []BaleStatusResponse
+	if len(serverIDs) > 0 {
+		result, err := s.baleClient.FetchStatus(ctx, serverIDs)
+		job.RawProviderResponse = result.RawResponse
+		statusItems = result.Items
+		if err != nil {
+			return markStatusJobFailure(ctx, s.jobRepo, job, err)
 		}
-		if err := s.jobRepo.Update(ctx, job); err != nil {
-			return err
-		}
-		return fetchErr
 	}
-	statusItems := statusResult.Items
-
-	txErr := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
-		now := utils.UTCNow()
-
-		statusRows := make([]*models.BaleStatusResult, 0, len(statusItems))
+	checkpointErr := checkpointStatusResults(ctx, s.db, s.jobRepo, job, func(txCtx context.Context) ([]string, error) {
+		statusRows := buildImmediateBaleStatusResults(job.ProcessedCampaignID, job.ID, untracked)
 		sendUpdates := make([]repository.SentBaleSendResultUpdate, 0, len(statusItems))
+		processedServerIDs := make(map[string]struct{}, len(statusItems))
 		for _, item := range statusItems {
 			serverID := strings.TrimSpace(item.MessageID)
 			if serverID == "" {
@@ -1045,6 +1093,9 @@ func (s *BaleCampaignScheduler) handleStatusJob(ctx context.Context, job *models
 					job.ID,
 					job.ProcessedCampaignID,
 				)
+				continue
+			}
+			if _, duplicate := processedServerIDs[serverID]; duplicate {
 				continue
 			}
 			row := rowByServerID[serverID]
@@ -1057,6 +1108,7 @@ func (s *BaleCampaignScheduler) handleStatusJob(ctx context.Context, job *models
 				)
 				continue
 			}
+			processedServerIDs[serverID] = struct{}{}
 
 			totalParts, deliveredParts, undeliveredParts, unknownParts, status := mapBaleProviderStatus(item.Status)
 			statusText := strings.TrimSpace(item.StatusText)
@@ -1109,61 +1161,20 @@ func (s *BaleCampaignScheduler) handleStatusJob(ctx context.Context, job *models
 				Metadata:              metadata,
 			})
 		}
-		if len(sendUpdates) == 0 {
-			s.logger.Printf(
-				"handleStatusJob: all status items filtered out (no valid server_id or matched row) for job_id=%d processed_campaign_id=%d",
-				job.ID,
-				job.ProcessedCampaignID,
-			)
-		}
 		if err := s.sentRepo.UpdateSendResultByTrackingIDs(txCtx, job.ProcessedCampaignID, sendUpdates); err != nil {
-			return err
+			return nil, err
 		}
 		if err := s.resRepo.SaveBatch(txCtx, statusRows); err != nil {
-			return err
+			return nil, err
 		}
 
-		job.ExecutedAt = &now
-		job.Error = nil
-		job.UpdatedAt = now
-		return s.jobRepo.Update(txCtx, job)
+		resolved := make([]string, 0, len(statusRows))
+		for _, row := range statusRows {
+			resolved = append(resolved, row.TrackingID)
+		}
+		return resolved, nil
 	})
-	if txErr != nil {
-		return txErr
-	}
-
-	stats, err := s.updateProcessedCampaignStats(ctx, job.ProcessedCampaignID)
-	if err != nil {
-		return err
-	}
-
-	if stats != nil {
-		pc, err := s.pcRepo.ByID(ctx, job.ProcessedCampaignID)
-		if err != nil {
-			return err
-		}
-		if pc == nil {
-			return fmt.Errorf("processed campaign not found for processed campaign id=%d", job.ProcessedCampaignID)
-		}
-		publish, err := shouldPublishCurrentProcessedCampaignStatistics(ctx, s.jobRepo, pc, stats)
-		if err != nil {
-			return fmt.Errorf("check Bale delivery statistics finality: %w", err)
-		}
-		if publish {
-			if err := s.botClient.PushCampaignStatistics(ctx, pc.CampaignID, stats); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func (s *BaleCampaignScheduler) markStatusJobExecuted(ctx context.Context, job *models.CampaignStatusJob, errText *string) error {
-	now := utils.UTCNow()
-	job.ExecutedAt = &now
-	job.UpdatedAt = now
-	job.Error = errText
-	return s.jobRepo.Update(ctx, job)
+	return errors.Join(checkpointErr, publishStatusJob(ctx, s.jobRepo, s.pcRepo, s.botClient, job, s.updateProcessedCampaignStats))
 }
 
 func mapBaleProviderStatus(
@@ -1211,9 +1222,14 @@ func buildBaleSendResultUpdate(trackingID string, resp *BaleSendMessageResponse,
 		Status:         models.BaleSendStatusUnsuccessful,
 	}
 
-	if sendErr != nil {
-		code := "SEND_FAILED"
-		desc := sendErr.Error()
+	if resp == nil {
+		update.Status = models.BaleSendStatusPending
+		code := "MISSING_SEND_RESPONSE"
+		desc := "missing Bale send response for tracking_id=" + trackingID
+		if sendErr != nil {
+			code = "SEND_FAILED"
+			desc = sendErr.Error()
+		}
 		update.ErrorCode = &code
 		update.Description = &desc
 		return update
@@ -1222,6 +1238,9 @@ func buildBaleSendResultUpdate(trackingID string, resp *BaleSendMessageResponse,
 	if resp != nil && len(resp.ErrorData) > 0 {
 		first := resp.ErrorData[0]
 		code := first.CodeString()
+		if code == "SEND_FAILED" || code == "INCOMPLETE_RESPONSE" {
+			update.Status = models.BaleSendStatusPending
+		}
 		desc := buildBaleSendMetadataDescription(resp, marshalBaleErrorSpec(resp.ErrorData))
 		update.ErrorCode = &code
 		update.Description = &desc
@@ -1349,13 +1368,7 @@ func (s *BaleCampaignScheduler) updateProcessedCampaignStats(ctx context.Context
 	// 	return nil, err
 	// }
 
-	// Fallback before any status jobs land.
-	// if agg.AggregatedTotalRecords == 0 && len(trackingResults) == 0 {
-
 	if agg.AggregatedTotalRecords == 0 {
-		// s.logger.Printf("updateProcessedCampaignStats: no status results yet for processed_campaign_id=%d, falling back to sent rows",
-		// processedCampaignID)
-		// return s.updateProcessedCampaignStatsFromSentRows(ctx, pc)
 		return nil, nil
 	}
 

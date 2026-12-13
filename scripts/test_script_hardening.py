@@ -430,6 +430,21 @@ esac
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("Saved deployment logs and metadata", result.stdout)
 
+    def test_campaign_monitor_ownership_is_enforced(self):
+        scripts = Path(__file__).resolve().parent
+        worker_deploy = (scripts / "deploy-campaign-scheduler-beta.sh").read_text()
+        production_deploy = (scripts / "deploy-production-beta.sh").read_text()
+        production_check = (scripts / "check-yamata-production.sh").read_text()
+        for setting in (
+            "CAMPAIGN_DELIVERY_RATE_MONITOR_ENABLED",
+            "CAMPAIGN_CLICK_INTEGRITY_MONITOR_ENABLED",
+        ):
+            self.assertIn(f'override["{setting}"] = 1', worker_deploy)
+            self.assertIn(f"{setting}=false", worker_deploy)
+            self.assertIn(f'${{{setting}:-true}}', production_deploy)
+            self.assertIn(f"yamata-app-beta {setting}", production_check)
+            self.assertIn(f"yamata-campaign-scheduler-beta {setting}", production_check)
+
     def test_production_deploy_captures_logs_after_validation(self):
         deploy = Path(__file__).with_name("deploy-production-beta.sh").read_text(
             encoding="utf-8"

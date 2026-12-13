@@ -592,17 +592,12 @@ func (s *SignupFlowImpl) createDefaultDiscount(ctx context.Context, customer *mo
 		return nil
 	}
 
-	rate := 0.0
-	if customer.AccountType.TypeName == models.AccountTypeMarketingAgency {
-		rate = 0.5
-	}
-
 	// create agency discount for customer
 	if err := s.agencyDiscountRepo.Save(ctx, &models.AgencyDiscount{
 		UUID:         uuid.New(),
 		AgencyID:     *customer.ReferrerAgencyID,
 		CustomerID:   customer.ID,
-		DiscountRate: rate,
+		DiscountRate: 0,
 		ExpiresAt:    nil,
 		Reason:       utils.ToPtr("Created via Signup"),
 	}); err != nil {

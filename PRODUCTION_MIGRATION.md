@@ -12,8 +12,9 @@ performance, click-rate materialization, audience reports, Bundle action files,
 refund reconciliation, smart-tag evaluation, and external short-link sync.
 Campaign execution runs only in `yamata-campaign-scheduler-beta`, with all those
 API-owned workers disabled. PayamSMS and Candoo balance monitors belong to the
-campaign-execution process when enabled. There is no `CAMPAIGN_SCHEDULER_ROLE`
-setting.
+campaign-execution process when enabled. The API exclusively owns the independent
+daily campaign delivery-rate and click-integrity monitors; the isolated worker
+explicitly disables both. There is no `CAMPAIGN_SCHEDULER_ROLE` setting.
 
 ## 1. Prepare the destination
 
@@ -278,7 +279,8 @@ step recreates them with the correct runtime environment.
 ## 6. Apply the current head and validate the destination
 
 Before deployment, review pending migration notes in `migrations/README.md`.
-The current head is `0174_make_bundle_campaign_titles_unique.sql`; migration
+The current head is `0186_add_campaign_review_auto_approval_audit.sql`. Migrations `0182` and
+`0183` add global blocked audiences and campaign monitoring. Earlier migration
 `0174` can rename duplicate Bundle campaign titles and has no down migration.
 The application does not run migrations automatically at startup and does not
 use `schema_migrations`.
@@ -378,6 +380,8 @@ Keep these values in `.env.beta`:
 
 ```env
 CAMPAIGN_EXECUTION_ENABLED=false
+CAMPAIGN_DELIVERY_RATE_MONITOR_ENABLED=true
+CAMPAIGN_CLICK_INTEGRITY_MONITOR_ENABLED=true
 SMART_TARGETING_CAPACITY_SCHEDULER_ENABLED=true
 SMART_TARGETING_TEST_SAMPLING_SCHEDULER_ENABLED=true
 SMART_TARGETING_EXECUTION_CALCULATION_SCHEDULER_ENABLED=true

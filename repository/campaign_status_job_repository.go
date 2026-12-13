@@ -53,8 +53,8 @@ func (r *CampaignStatusJobRepositoryImpl) ListDue(
 
 // ListDueInterleavedByCampaign returns due jobs in round-robin campaign order:
 // each processed campaign's earliest job is returned before a second job from
-// any campaign. It is intentionally separate from ListDue because only the SMS
-// scheduler currently processes processed-campaign groups concurrently.
+// any campaign. Platform workers use this order to distribute campaign groups
+// across their bounded status-processing pools.
 func (r *CampaignStatusJobRepositoryImpl) ListDueInterleavedByCampaign(
 	ctx context.Context,
 	platform string,

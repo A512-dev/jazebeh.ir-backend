@@ -157,7 +157,7 @@ Note: `make run-dev-simple` currently expects `scripts/run-dev.sh`, which is not
 ## Database Migrations
 
 Migrations live in `migrations/`; the current schema head is
-`0166_create_campaign_audience_report_jobs.sql`. The intended aggregate files are:
+`0186_add_campaign_review_auto_approval_audit.sql`. The intended aggregate files are:
 
 - `migrations/run_all_up.sql`
 - `migrations/run_all_down.sql`
@@ -174,7 +174,7 @@ The Makefile wraps the same aggregate up script after exporting `DB_HOST`, `DB_P
 make migrate
 ```
 
-The schema includes customers, account types, sessions, audit logs, bundles, campaigns, bundle audience selections, audience scores, smart-tag evaluation runs/events/attempts/batches/results, processed campaign rows, platform-scoped message status jobs and results, short links, audience caches, wallets, transactions, payment requests, deposit receipts, crypto payments, tickets, media, admins, bots, line numbers, pricing tables, platform settings, and access-control requests.
+The schema includes customers, account types, sessions, audit logs, bundles, campaigns, bundle audience selections, globally blocked audiences, audience scores, smart-tag evaluation runs/events/attempts/batches/results, processed campaign rows, campaign monitor evaluations and click discrepancies, platform-scoped message status jobs and results, short links, audience caches, wallets, transactions, payment requests, deposit receipts, crypto payments, tickets, media, admins, bots, line numbers, pricing tables, platform settings, and access-control requests.
 
 ## API Overview
 
@@ -288,6 +288,8 @@ plain integer response as Rials. `CANDOO_BALANCE_MONITOR_ENABLED` defaults to
 `100000000` Tomans, and the maximum alert delay to `1h`. Override these with
 `CANDOO_BALANCE_MONITOR_INTERVAL`, `CANDOO_BALANCE_MONITOR_THRESHOLD_TOMANS`,
 and `CANDOO_BALANCE_MONITOR_MAX_ALERT_INTERVAL`.
+
+Campaign delivery-rate and click-integrity monitors are also independent of campaign execution. They default to enabled and run daily at `02:00` and `03:00` Asia/Tehran in the API process only. `CAMPAIGN_MONITOR_LOOKBACK_DAYS` selects the previous Tehran day at that offset (default `5`), and `CAMPAIGN_DELIVERY_RATE_THRESHOLD` defaults to `0.8`. Notification retries and job timeout use the remaining `CAMPAIGN_MONITOR_*` settings. Production and staging explicitly disable both monitors in campaign-execution workers.
 
 Smart-tag evaluation is independent of campaign execution. When both `SMART_TAG_EVALUATION_ENABLED=true` and `SMART_TAG_EVALUATION_SCHEDULER_ENABLED=true`, a bounded-concurrency worker claims queued bundle evaluations and processes persona analysis and tag-score batches through the configured OpenAI-compatible Responses API.
 

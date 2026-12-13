@@ -15,6 +15,20 @@ class StagingEdgeConfigTests(unittest.TestCase):
         self.assertIn("CLICK_RATE_SCHEDULER_ENABLED: ${CLICK_RATE_SCHEDULER_ENABLED:-true}", api)
         self.assertIn('CLICK_RATE_SCHEDULER_ENABLED: "false"', worker)
 
+    def test_campaign_monitors_have_one_owner(self):
+        beta = (ROOT / "docker-compose.beta.yml").read_text()
+        staging = (ROOT / "docker-compose.staging.yml").read_text()
+        api = beta.split("  app-beta:\n", 1)[1].split("\n  pgadmin-beta:", 1)[0]
+        worker = staging.split("  campaign-scheduler-beta:\n", 1)[1].split(
+            "\n  pgadmin-beta:", 1
+        )[0]
+        for setting in (
+            "CAMPAIGN_DELIVERY_RATE_MONITOR_ENABLED",
+            "CAMPAIGN_CLICK_INTEGRITY_MONITOR_ENABLED",
+        ):
+            self.assertIn(f"{setting}: ${{{setting}:-true}}", api)
+            self.assertIn(f'{setting}: "false"', worker)
+
     def test_scheduler_metrics_and_mock_network_isolation(self):
         compose = (ROOT / "docker-compose.staging.yml").read_text()
         self.assertIn("yamata-network-beta:\n    internal: true", compose)

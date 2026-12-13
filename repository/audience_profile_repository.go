@@ -84,9 +84,16 @@ func (r *AudienceProfileRepositoryImpl) ByUIDs(ctx context.Context, uids []strin
 }
 
 func audienceProfilesByUIDsQuery(db *gorm.DB, uids []string) *gorm.DB {
-	return db.Model(&models.AudienceProfile{}).
+	return excludeBlockedAudienceProfiles(db.Model(&models.AudienceProfile{}).
 		Select("id", "uid", "phone_number").
-		Where("uid = ANY(?::varchar[])", pq.StringArray(uids))
+		Where("uid = ANY(?::varchar[])", pq.StringArray(uids)))
+}
+
+func excludeBlockedAudienceProfiles(db *gorm.DB) *gorm.DB {
+	return db.Where(`NOT EXISTS (
+		SELECT 1 FROM blocked_audiences AS blocked
+		WHERE blocked.audience_id = audience_profiles.id
+	)`)
 }
 
 // SelectCampaignCandidates returns only the columns the campaign schedulers use
@@ -119,7 +126,7 @@ func (r *AudienceProfileRepositoryImpl) campaignCandidatesQuery(
 	excludeIDs []int64,
 	limit int,
 ) *gorm.DB {
-	query := r.applyFilter(db.Model(&models.AudienceProfile{}), filter).
+	query := excludeBlockedAudienceProfiles(r.applyFilter(db.Model(&models.AudienceProfile{}), filter)).
 		Select("id", "uid", "phone_number").
 		Where("phone_number IS NOT NULL AND BTRIM(phone_number) <> ''")
 	if len(excludeIDs) > 0 {

@@ -29,15 +29,12 @@ import (
 
 const (
 	smsSendBatchSize                   = 200 // NOTE: MUST BE LESS THAN 250
-	maxSMSCampaignBatchSendConcurrency = 5
-	smsStatusJobMaxRetry               = 3
+	maxSMSCampaignBatchSendConcurrency = maxCampaignBatchSendConcurrency
+	smsStatusJobMaxRetry               = statusJobMaxRetry
 	smsStatusJobTokenTTL               = 5 * time.Minute
-	smsStatusJobMaxConcurrentCampaigns = 10
+	smsStatusJobMaxConcurrentCampaigns = statusJobMaxConcurrentCampaigns
 	smsStatusJobTimeout                = time.Minute
-	// A provider call is allowed to consume the full status-job deadline. Keep
-	// a small separate budget for recording a failed attempt afterwards, or an
-	// expired provider context would leave the job due forever.
-	smsStatusJobFailurePersistTimeout = 10 * time.Second
+	smsStatusJobFailurePersistTimeout  = statusJobFailurePersistTimeout
 )
 
 type SMSCampaignScheduler struct {
@@ -73,13 +70,6 @@ type SMSCampaignScheduler struct {
 	payamStatusTokenMu              sync.Mutex
 	payamStatusToken                string
 	payamStatusTokenIssuedAt        time.Time
-}
-
-// smsInterleavedStatusJobRepository is deliberately optional so the shared
-// status-job repository interface and non-SMS schedulers retain their current
-// selection behavior.
-type smsInterleavedStatusJobRepository interface {
-	ListDueInterleavedByCampaign(ctx context.Context, platform string, now time.Time, limit int) ([]*models.CampaignStatusJob, error)
 }
 
 // NotificationSender is a minimal interface extracted from NotificationService for SMS
@@ -410,6 +400,9 @@ func (s *SMSCampaignScheduler) processSMSCampaign(ctx context.Context, jazzAcces
 		s.logger.Printf("SMS scheduler: campaign id=%d fetched %d phones (bundle_audience_selection_id=%d)", c.ID, len(phones), *bundleAudienceSelectionID)
 	}
 
+	if len(uids) != len(phones) {
+		return fmt.Errorf("audience UIDs mismatch for campaign id=%d: phones=%d UIDs=%d", c.ID, len(phones), len(uids))
+	}
 	if len(ids) != len(phones) {
 		return fmt.Errorf("audience ids mismatch for campaign id=%d: phones=%d ids=%d", c.ID, len(phones), len(ids))
 	}
@@ -491,7 +484,11 @@ func (s *SMSCampaignScheduler) processSMSCampaign(ctx context.Context, jazzAcces
 	if err != nil {
 		return fmt.Errorf("update stats for campaign id=%d: %w", c.ID, err)
 	}
-	if shouldPushPreparedCampaignStatistics(stats, len(phones)) {
+	publish, err := shouldPublishPreparedCampaignStatistics(ctx, s.jobRepo, pc.ID, stats, len(phones))
+	if err != nil {
+		return fmt.Errorf("check prepared campaign %d statistics finality: %w", c.ID, err)
+	}
+	if publish {
 		if err := s.botClient.PushCampaignStatistics(ctx, c.ID, stats); err != nil {
 			return fmt.Errorf("push statistics for campaign id=%d: %w", c.ID, err)
 		}
@@ -575,8 +572,8 @@ func (s *SMSCampaignScheduler) sendSMSBatchesOrdered(
 		func(batch smsSendBatch) (SMSProviderSendResult, error) {
 			return provider.SendBatch(ctx, sender, batch.items)
 		},
-		func(completed smsSendBatchResult) {
-			s.processSMSProviderBatchResult(ctx, c, pc, providerName, completed)
+		func(completed smsSendBatchResult) error {
+			return s.processSMSProviderBatchResult(ctx, c, pc, providerName, completed)
 		},
 	)
 }
@@ -586,50 +583,22 @@ func runOrderedSMSBatchPipeline(
 	concurrency, batchCount int,
 	prepare func(sequence int) (smsSendBatch, error),
 	send func(smsSendBatch) (SMSProviderSendResult, error),
-	process func(smsSendBatchResult),
+	process func(smsSendBatchResult) error,
 ) error {
 	if concurrency < 1 || concurrency > maxSMSCampaignBatchSendConcurrency {
 		concurrency = maxSMSCampaignBatchSendConcurrency
 	}
-	results := make(chan smsSendBatchResult, concurrency)
-	completed := make(map[int]smsSendBatchResult, concurrency)
-	nextSequence, nextToProcess, inFlight := 0, 0, 0
-	var admissionErr error
-
-	for nextSequence < batchCount || inFlight > 0 {
-		for admissionErr == nil && nextSequence < batchCount && inFlight < concurrency {
-			if err := ctx.Err(); err != nil {
-				admissionErr = err
-				break
-			}
-			batch, err := prepare(nextSequence)
-			if err != nil {
-				admissionErr = err
-				break
-			}
-			nextSequence, inFlight = nextSequence+1, inFlight+1
-			go func(batch smsSendBatch) {
-				result, err := send(batch)
-				results <- smsSendBatchResult{batch: batch, result: result, err: err}
-			}(batch)
-		}
-		if inFlight == 0 {
-			break
-		}
-		result := <-results
-		inFlight--
-		completed[result.batch.sequence] = result
-		for {
-			ordered, ok := completed[nextToProcess]
-			if !ok {
-				break
-			}
-			delete(completed, nextToProcess)
-			process(ordered)
-			nextToProcess++
-		}
-	}
-	return admissionErr
+	return runOrderedCampaignBatchPipeline(
+		ctx,
+		concurrency,
+		batchCount,
+		0,
+		prepare,
+		send,
+		func(_ int, batch smsSendBatch, result SMSProviderSendResult, err error) error {
+			return process(smsSendBatchResult{batch: batch, result: result, err: err})
+		},
+	)
 }
 
 func (s *SMSCampaignScheduler) prepareSMSProviderBatch(
@@ -684,6 +653,9 @@ func (s *SMSCampaignScheduler) prepareSMSProviderBatch(
 		)
 	}
 
+	if err := repository.TouchRunningCampaign(ctx, s.db, c.ID); err != nil {
+		return smsSendBatch{}, fmt.Errorf("heartbeat before provider batch: %w", err)
+	}
 	lastBatchID := batchIDs[len(batchIDs)-1]
 	if err := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
 		if err := s.sentRepo.SaveBatch(txCtx, rows); err != nil {
@@ -695,9 +667,6 @@ func (s *SMSCampaignScheduler) prepareSMSProviderBatch(
 	}); err != nil {
 		return smsSendBatch{}, fmt.Errorf("save batch [%d,%d) for campaign id=%d: %w", start, end, c.ID, err)
 	}
-	if err := repository.TouchRunningCampaign(ctx, s.db, c.ID); err != nil {
-		return smsSendBatch{}, fmt.Errorf("heartbeat before provider batch [%d,%d) campaign id=%d: %w", start, end, c.ID, err)
-	}
 	s.logger.Printf("SMS scheduler: campaign id=%d batch [%d,%d) saved, sending to SMS provider", c.ID, start, end)
 	return smsSendBatch{sequence: sequence, start: start, end: end, items: items}, nil
 }
@@ -708,7 +677,7 @@ func (s *SMSCampaignScheduler) processSMSProviderBatchResult(
 	pc *models.ProcessedCampaign,
 	providerName models.SMSProvider,
 	completed smsSendBatchResult,
-) {
+) error {
 	batch, batchResult, batchErr := completed.batch, completed.result, completed.err
 	if batchErr != nil {
 		s.logger.Printf(
@@ -799,18 +768,15 @@ func (s *SMSCampaignScheduler) processSMSProviderBatchResult(
 			smsProviderMessageOutcomesTotal.WithLabelValues(string(providerName), "unknown").Inc()
 		}
 	}
-	if len(sendUpdates) > 0 {
-		if err := s.sentRepo.UpdateProviderFieldsByTrackingIDs(ctx, sendUpdates); err != nil {
-			s.logger.Printf("SMS scheduler: failed to batch update sent_sms provider fields for campaign id=%d: %v", c.ID, err)
+	return persistCampaignBatch(ctx, s.db, func(txCtx context.Context) error {
+		if err := s.sentRepo.UpdateProviderFieldsByTrackingIDs(txCtx, sendUpdates); err != nil {
+			return err
 		}
-	}
-	if err := s.recordImmediateSMSOutcomes(ctx, pc.ID, providerName, immediateOutcomes); err != nil {
-		s.logger.Printf("SMS scheduler: failed to record immediate outcomes for campaign id=%d: %v", c.ID, err)
-	}
-	if err := s.scheduleStatusCheckJobs(ctx, pc.ID, providerName, statusTrackingIDs); err != nil {
-		s.logger.Printf("SMS scheduler: failed to schedule status jobs for campaign id=%d: %v", c.ID, err)
-	}
-	s.logger.Printf("SMS scheduler: campaign id=%d batch [%d,%d) done", c.ID, batch.start, batch.end)
+		if err := s.recordImmediateSMSOutcomes(txCtx, pc.ID, providerName, immediateOutcomes); err != nil {
+			return err
+		}
+		return s.scheduleStatusCheckJobs(txCtx, pc.ID, providerName, statusTrackingIDs)
+	})
 }
 
 func (s *SMSCampaignScheduler) validateSMSCampaign(c dto.BotGetCampaignResponse) error {
@@ -1297,7 +1263,7 @@ func (s *SMSCampaignScheduler) scheduleStatusCheckJobs(
 	provider models.SMSProvider,
 	trackingIDs []string,
 ) error {
-	if len(trackingIDs) == 0 || s.jobRepo == nil {
+	if len(trackingIDs) == 0 {
 		return nil
 	}
 	filteredTrackingIDs := make([]string, 0, len(trackingIDs))
@@ -1313,8 +1279,8 @@ func (s *SMSCampaignScheduler) scheduleStatusCheckJobs(
 	corrID := uuid.NewString()
 	now := utils.UTCNow()
 	offsets := []time.Duration{30 * time.Minute, 1 * time.Hour, 2 * time.Hour, 6 * time.Hour, 12 * time.Hour, 88 * time.Hour}
-	// Candoo's final delivery-status check is due after 12 hours; other SMS
-	// providers retain their 24-hour final check.
+	// Candoo's final delivery-status check is due after 18 hours; PayamSMS
+	// retains its later final check.
 	if provider == models.SMSProviderCandoo {
 		offsets[5] = 18 * time.Hour
 	}
@@ -1367,13 +1333,7 @@ func (s *SMSCampaignScheduler) startStatusJobWorker(parent context.Context) {
 }
 
 func (s *SMSCampaignScheduler) listDueSMSStatusJobs(ctx context.Context, now time.Time, limit int) ([]*models.CampaignStatusJob, error) {
-	if interleavedRepo, ok := s.jobRepo.(smsInterleavedStatusJobRepository); ok {
-		return interleavedRepo.ListDueInterleavedByCampaign(ctx, models.CampaignPlatformSMS, now, limit)
-	}
-	// This fallback keeps lightweight test doubles and alternate repository
-	// implementations compatible. The production repository implements the
-	// interleaved method above.
-	return s.jobRepo.ListDue(ctx, models.CampaignPlatformSMS, now, limit)
+	return listDueStatusJobs(ctx, s.jobRepo, models.CampaignPlatformSMS, now, limit)
 }
 
 // processSMSStatusJobBatch runs separate processed campaigns concurrently, but
@@ -1394,55 +1354,11 @@ func runSMSStatusJobGroups(
 	maxConcurrent int,
 	process func([]*models.CampaignStatusJob),
 ) {
-	workerCount := maxConcurrent
-	if workerCount <= 0 {
-		workerCount = smsStatusJobMaxConcurrentCampaigns
-	}
-	if workerCount > len(groups) {
-		workerCount = len(groups)
-	}
-
-	groupQueue := make(chan []*models.CampaignStatusJob)
-	var workers sync.WaitGroup
-	workers.Add(workerCount)
-	for range workerCount {
-		go func() {
-			defer workers.Done()
-			for group := range groupQueue {
-				process(group)
-			}
-		}()
-	}
-	for _, group := range groups {
-		select {
-		case groupQueue <- group:
-		case <-parent.Done():
-			close(groupQueue)
-			workers.Wait()
-			return
-		}
-	}
-	close(groupQueue)
-	workers.Wait()
+	runStatusJobGroups(parent, groups, maxConcurrent, process)
 }
 
 func groupSMSStatusJobsByCampaign(jobs []*models.CampaignStatusJob) [][]*models.CampaignStatusJob {
-	groupsByCampaign := make(map[uint][]*models.CampaignStatusJob)
-	campaignOrder := make([]uint, 0)
-	for _, job := range jobs {
-		if job == nil {
-			continue
-		}
-		if _, exists := groupsByCampaign[job.ProcessedCampaignID]; !exists {
-			campaignOrder = append(campaignOrder, job.ProcessedCampaignID)
-		}
-		groupsByCampaign[job.ProcessedCampaignID] = append(groupsByCampaign[job.ProcessedCampaignID], job)
-	}
-	groups := make([][]*models.CampaignStatusJob, 0, len(campaignOrder))
-	for _, campaignID := range campaignOrder {
-		groups = append(groups, groupsByCampaign[campaignID])
-	}
-	return groups
+	return groupStatusJobsByCampaign(jobs)
 }
 
 func (s *SMSCampaignScheduler) processSMSStatusJobGroup(parent context.Context, jobs []*models.CampaignStatusJob) {
@@ -1454,13 +1370,13 @@ func (s *SMSCampaignScheduler) processSMSStatusJobGroup(parent context.Context, 
 		var err error
 		providerName, providerErr := statusJobProvider(job)
 		if providerErr != nil {
-			err = providerErr
+			err = s.markSMSStatusJobFailure(parent, job, providerErr)
 		} else if providerName == models.SMSProviderPayamSMS && len(job.TrackingIDs) > 0 {
 			tokenCtx, tokenCancel := context.WithTimeout(parent, 30*time.Second)
 			payamToken, tokenErr := s.getPayamStatusToken(tokenCtx)
 			tokenCancel()
 			if tokenErr != nil {
-				err = fmt.Errorf("get PayamSMS status token: %w", tokenErr)
+				err = s.markSMSStatusJobFailure(parent, job, fmt.Errorf("get PayamSMS status token: %w", tokenErr))
 			} else {
 				jobCtx, jobCancel := context.WithTimeout(parent, smsStatusJobTimeout)
 				err = s.handleStatusJob(jobCtx, job, payamToken)
@@ -1596,32 +1512,7 @@ func (s *SMSCampaignScheduler) handleStatusJob(ctx context.Context, job *models.
 
 	// An empty cursor is a durable publication-pending state. Keep the job due
 	// until publication succeeds so a timeout or restart can retry it.
-	publicationCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	defer cancel()
-	stats, err := s.updateProcessedCampaignStats(publicationCtx, job.ProcessedCampaignID)
-	if err != nil {
-		return s.markSMSStatusJobFailure(publicationCtx, job, fmt.Errorf("calculate PayamSMS delivery statistics: %w", err))
-	}
-
-	if stats != nil {
-		pc, err := s.pcRepo.ByID(publicationCtx, job.ProcessedCampaignID)
-		if err != nil {
-			return s.markSMSStatusJobFailure(publicationCtx, job, fmt.Errorf("load processed campaign for PayamSMS statistics: %w", err))
-		}
-		if pc == nil {
-			return s.markSMSStatusJobFailure(publicationCtx, job, fmt.Errorf("processed campaign not found for processed campaign id=%d", job.ProcessedCampaignID))
-		}
-		publish, err := s.shouldPublishPayamStatistics(publicationCtx, job, pc, stats)
-		if err != nil {
-			return s.markSMSStatusJobFailure(publicationCtx, job, fmt.Errorf("check PayamSMS delivery statistics finality: %w", err))
-		}
-		if publish {
-			if err := s.botClient.PushCampaignStatistics(publicationCtx, pc.CampaignID, stats); err != nil {
-				return s.markSMSStatusJobFailure(publicationCtx, job, fmt.Errorf("push PayamSMS delivery statistics to campaign API campaign_id=%d: %w", pc.CampaignID, err))
-			}
-		}
-	}
-	return s.markSMSStatusJobExecuted(publicationCtx, job, nil)
+	return publishStatusJob(ctx, s.jobRepo, s.pcRepo, s.botClient, job, s.updateProcessedCampaignStats)
 }
 
 func validatePayamStatusBatch(ids []string, items []PayamStatusResponse) error {
@@ -1646,26 +1537,6 @@ func validatePayamStatusBatch(ids []string, items []PayamStatusResponse) error {
 	return nil
 }
 
-func (s *SMSCampaignScheduler) shouldPublishPayamStatistics(ctx context.Context, job *models.CampaignStatusJob, pc *models.ProcessedCampaign, stats map[string]any) (bool, error) {
-	if shouldPushCurrentProcessedCampaignStatistics(pc, stats) {
-		return true, nil
-	}
-	if pc == nil || !pc.IsCurrent || stats == nil {
-		return false, nil
-	}
-	sent, ok := stats["aggregatedTotalSent"].(int64)
-	if !ok || sent != 0 {
-		return false, nil
-	}
-	finality, ok := s.jobRepo.(interface {
-		DeliveryStatusFinalExceptJob(context.Context, uint, uint) (bool, error)
-	})
-	if !ok {
-		return false, nil
-	}
-	return finality.DeliveryStatusFinalExceptJob(ctx, pc.ID, job.ID)
-}
-
 func (s *SMSCampaignScheduler) updateProcessedCampaignStats(ctx context.Context, processedCampaignID uint) (map[string]any, error) {
 	pc, err := s.pcRepo.ByID(ctx, processedCampaignID)
 	if err != nil {
@@ -1685,12 +1556,7 @@ func (s *SMSCampaignScheduler) updateProcessedCampaignStats(ctx context.Context,
 	// 	return nil, err
 	// }
 
-	// Fallback before any status jobs land.
-	// if agg.AggregatedTotalRecords == 0 && len(trackingResults) == 0 {
 	if agg.AggregatedTotalRecords == 0 {
-		// s.logger.Printf("updateProcessedCampaignStats: no status results yet for processed_campaign_id=%d, falling back to sent rows",
-		// processedCampaignID)
-		// return s.updateProcessedCampaignStatsFromSentRows(ctx, pc)
 		return nil, nil
 	}
 
@@ -1979,7 +1845,7 @@ func (s *SMSCampaignScheduler) recordImmediateSMSOutcomes(
 	provider models.SMSProvider,
 	outcomes []SMSProviderSendItem,
 ) error {
-	if len(outcomes) == 0 || s.jobRepo == nil || s.resRepo == nil {
+	if len(outcomes) == 0 {
 		return nil
 	}
 	trackingIDs := make(pq.StringArray, 0, len(outcomes))
@@ -1992,53 +1858,51 @@ func (s *SMSCampaignScheduler) recordImmediateSMSOutcomes(
 		return nil
 	}
 
-	return repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
-		now := utils.UTCNow()
-		job := &models.CampaignStatusJob{
-			ProcessedCampaignID: processedCampaignID,
-			CorrelationID:       uuid.NewString(),
-			Platform:            models.CampaignPlatformSMS,
-			Provider:            &provider,
-			TrackingIDs:         trackingIDs,
-			ScheduledAt:         now,
-			ExecutedAt:          &now,
-			CreatedAt:           now,
-			UpdatedAt:           now,
+	now := utils.UTCNow()
+	job := &models.CampaignStatusJob{
+		ProcessedCampaignID: processedCampaignID,
+		CorrelationID:       uuid.NewString(),
+		Platform:            models.CampaignPlatformSMS,
+		Provider:            &provider,
+		TrackingIDs:         trackingIDs,
+		ScheduledAt:         now,
+		ExecutedAt:          &now,
+		CreatedAt:           now,
+		UpdatedAt:           now,
+	}
+	if err := s.jobRepo.Save(ctx, job); err != nil {
+		return err
+	}
+	rows := make([]*models.SMSStatusResult, 0, len(outcomes))
+	for _, outcome := range outcomes {
+		trackingID := strings.TrimSpace(outcome.TrackingID)
+		if trackingID == "" {
+			continue
 		}
-		if err := s.jobRepo.Save(txCtx, job); err != nil {
-			return err
+		total, delivered, undelivered, unknown := immediateSMSStatusParts(outcome.InternalStatus)
+		providerStatus := outcome.ProviderStatusText
+		if providerStatus == nil || strings.TrimSpace(*providerStatus) == "" {
+			providerStatus = outcome.Description
 		}
-		rows := make([]*models.SMSStatusResult, 0, len(outcomes))
-		for _, outcome := range outcomes {
-			trackingID := strings.TrimSpace(outcome.TrackingID)
-			if trackingID == "" {
-				continue
-			}
-			total, delivered, undelivered, unknown := immediateSMSStatusParts(outcome.InternalStatus)
-			providerStatus := outcome.ProviderStatusText
-			if providerStatus == nil || strings.TrimSpace(*providerStatus) == "" {
-				providerStatus = outcome.Description
-			}
-			legacyStatus := providerStatus
-			rows = append(rows, &models.SMSStatusResult{
-				JobID:                 job.ID,
-				ProcessedCampaignID:   processedCampaignID,
-				TrackingID:            trackingID,
-				ServerID:              outcome.ProviderMessageID,
-				Provider:              provider,
-				ProviderStatusCode:    outcome.ProviderStatusCode,
-				ProviderStatusText:    providerStatus,
-				InternalStatus:        utils.ToPtr(outcome.InternalStatus),
-				TotalParts:            &total,
-				TotalDeliveredParts:   &delivered,
-				TotalUndeliveredParts: &undelivered,
-				TotalUnknownParts:     &unknown,
-				Status:                legacyStatus,
-				Metadata:              json.RawMessage(`{}`),
-			})
-		}
-		return s.resRepo.SaveBatch(txCtx, rows)
-	})
+		legacyStatus := providerStatus
+		rows = append(rows, &models.SMSStatusResult{
+			JobID:                 job.ID,
+			ProcessedCampaignID:   processedCampaignID,
+			TrackingID:            trackingID,
+			ServerID:              outcome.ProviderMessageID,
+			Provider:              provider,
+			ProviderStatusCode:    outcome.ProviderStatusCode,
+			ProviderStatusText:    providerStatus,
+			InternalStatus:        utils.ToPtr(outcome.InternalStatus),
+			TotalParts:            &total,
+			TotalDeliveredParts:   &delivered,
+			TotalUndeliveredParts: &undelivered,
+			TotalUnknownParts:     &unknown,
+			Status:                legacyStatus,
+			Metadata:              json.RawMessage(`{}`),
+		})
+	}
+	return s.resRepo.SaveBatch(ctx, rows)
 }
 
 func immediateSMSStatusParts(status models.SMSSendStatus) (total, delivered, undelivered, unknown int64) {
@@ -2067,6 +1931,9 @@ func (s *SMSCampaignScheduler) handleExternalSMSStatusJob(
 	job *models.CampaignStatusJob,
 	providerName models.SMSProvider,
 ) error {
+	if len(job.TrackingIDs) == 0 {
+		return publishStatusJob(ctx, s.jobRepo, s.pcRepo, s.botClient, job, s.updateProcessedCampaignStats)
+	}
 	provider, err := s.providers.Provider(providerName)
 	if err != nil {
 		return err
@@ -2092,7 +1959,7 @@ func (s *SMSCampaignScheduler) handleExternalSMSStatusJob(
 		lookupIDs = append(lookupIDs, lookupID)
 	}
 	if len(lookupIDs) == 0 {
-		return s.markSMSStatusJobExecuted(ctx, job, nil)
+		return s.markSMSStatusJobFailure(ctx, job, fmt.Errorf("no provider lookup IDs for status job %d", job.ID))
 	}
 
 	fetchStartedAt := time.Now()
@@ -2107,19 +1974,7 @@ func (s *SMSCampaignScheduler) handleExternalSMSStatusJob(
 		)
 		return s.markSMSStatusJobFailure(ctx, job, fetchErr)
 	}
-	missingLookupIDs := missingExternalSMSStatusLookupIDs(providerName, lookupIDs, statusResult.Items)
-	var partialStatusErr error
-	if len(missingLookupIDs) > 0 {
-		partialStatusErr = fmt.Errorf(
-			"provider %q omitted delivery status for %d of %d lookup IDs",
-			providerName,
-			len(missingLookupIDs),
-			len(lookupIDs),
-		)
-	}
-
-	if err := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
-		now := utils.UTCNow()
+	checkpointErr := checkpointStatusResults(ctx, s.db, s.jobRepo, job, func(txCtx context.Context) ([]string, error) {
 		statusRows := make([]*models.SMSStatusResult, 0, len(statusResult.Items))
 		updates := make([]repository.SentSMSProviderUpdate, 0, len(statusResult.Items))
 		processedLookupIDs := make(map[string]struct{}, len(statusResult.Items))
@@ -2176,41 +2031,21 @@ func (s *SMSCampaignScheduler) handleExternalSMSStatusJob(
 			})
 		}
 		if err := s.sentRepo.UpdateProviderFieldsByTrackingIDs(txCtx, updates); err != nil {
-			return err
+			return nil, err
 		}
 		if err := s.resRepo.SaveBatch(txCtx, statusRows); err != nil {
-			return err
+			return nil, err
 		}
-		if partialStatusErr != nil {
-			job.RetryCount++
-			message := partialStatusErr.Error()
-			job.Error = &message
-			if job.RetryCount >= smsStatusJobMaxRetry {
-				job.ExecutedAt = &now
-			} else {
-				job.ExecutedAt = nil
-			}
-		} else {
-			job.ExecutedAt = &now
-			job.Error = nil
+		resolved := make([]string, 0, len(statusRows))
+		for _, row := range statusRows {
+			resolved = append(resolved, row.TrackingID)
 		}
-		job.UpdatedAt = now
-		return s.jobRepo.Update(txCtx, job)
-	}); err != nil {
-		return fmt.Errorf("persist %s delivery status results: %w", providerName, err)
-	}
-	statisticsErr := s.publishSMSStatusStatistics(ctx, job.ProcessedCampaignID)
-	if statisticsErr != nil {
-		statisticsErr = fmt.Errorf("publish %s delivery statistics: %w", providerName, statisticsErr)
-	}
-	if partialStatusErr != nil {
+		return resolved, nil
+	})
+	if checkpointErr != nil {
 		smsProviderStatusJobFailuresTotal.WithLabelValues(string(providerName)).Inc()
-		if statisticsErr != nil {
-			return fmt.Errorf("%v; publish known partial SMS statistics: %w", partialStatusErr, statisticsErr)
-		}
-		return partialStatusErr
 	}
-	return statisticsErr
+	return errors.Join(checkpointErr, publishStatusJob(ctx, s.jobRepo, s.pcRepo, s.botClient, job, s.updateProcessedCampaignStats))
 }
 
 func externalSMSStatusRequestID(provider models.SMSProvider, row *models.SentSMS) (string, bool) {
@@ -2265,55 +2100,7 @@ func (s *SMSCampaignScheduler) markSMSStatusJobFailure(ctx context.Context, job 
 	if provider, err := statusJobProvider(job); err == nil {
 		smsProviderStatusJobFailuresTotal.WithLabelValues(string(provider)).Inc()
 	}
-	now := utils.UTCNow()
-	job.RetryCount++
-	message := fetchErr.Error()
-	job.Error = &message
-	job.UpdatedAt = now
-	if job.RetryCount >= smsStatusJobMaxRetry {
-		job.ExecutedAt = &now
-	} else {
-		job.ExecutedAt = nil
-	}
-	// FetchStatus may return only after ctx reaches its deadline. Detach the
-	// durable retry-state update from that completed context while retaining
-	// any context values used by the repository, and bound it independently.
-	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), smsStatusJobFailurePersistTimeout)
-	defer cancel()
-	if err := s.jobRepo.Update(persistCtx, job); err != nil {
-		return fmt.Errorf("%w; persist failed status-job retry state: %v", fetchErr, err)
-	}
-	return fetchErr
-}
-
-func (s *SMSCampaignScheduler) markSMSStatusJobExecuted(ctx context.Context, job *models.CampaignStatusJob, errText *string) error {
-	now := utils.UTCNow()
-	job.ExecutedAt = &now
-	job.Error = errText
-	job.UpdatedAt = now
-	return s.jobRepo.Update(ctx, job)
-}
-
-func (s *SMSCampaignScheduler) publishSMSStatusStatistics(ctx context.Context, processedCampaignID uint) error {
-	stats, err := s.updateProcessedCampaignStats(ctx, processedCampaignID)
-	if err != nil || stats == nil {
-		return err
-	}
-	pc, err := s.pcRepo.ByID(ctx, processedCampaignID)
-	if err != nil {
-		return err
-	}
-	if pc == nil {
-		return fmt.Errorf("processed campaign not found for processed campaign id=%d", processedCampaignID)
-	}
-	publish, err := shouldPublishCurrentProcessedCampaignStatistics(ctx, s.jobRepo, pc, stats)
-	if err != nil {
-		return fmt.Errorf("check SMS delivery statistics finality: %w", err)
-	}
-	if publish {
-		return s.botClient.PushCampaignStatistics(ctx, pc.CampaignID, stats)
-	}
-	return nil
+	return markStatusJobFailure(ctx, s.jobRepo, job, fetchErr)
 }
 
 func allocateCandooCustomerIDs(ctx context.Context, db *gorm.DB, count int) ([]int64, error) {

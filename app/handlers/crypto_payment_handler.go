@@ -172,11 +172,13 @@ func (h *CryptoPaymentHandler) Webhook(c fiber.Ctx) error {
 }
 
 func cryptoPaymentsDisabled(c fiber.Ctx) error {
-	return c.Status(fiber.StatusServiceUnavailable).JSON(dto.APIResponse{
-		Success: false,
-		Message: "Crypto payments are disabled",
-		Error:   dto.ErrorDetail{Code: "CRYPTO_PAYMENTS_DISABLED"},
-	})
+	return errorResponse(
+		c,
+		fiber.StatusServiceUnavailable,
+		"Crypto payments are disabled",
+		"CRYPTO_PAYMENTS_DISABLED",
+		nil,
+	)
 }
 
 func (h *CryptoPaymentHandler) requestCtx(c fiber.Ctx, endpoint string) context.Context {
@@ -201,7 +203,13 @@ func mapCryptoErr(c fiber.Ctx, err error) error {
 		return c.Status(fiber.StatusBadRequest).
 			JSON(dto.APIResponse{Success: false, Message: "Amount too low", Error: dto.ErrorDetail{Code: "AMOUNT_TOO_LOW"}})
 	default:
-		return c.Status(fiber.StatusInternalServerError).
-			JSON(dto.APIResponse{Success: false, Message: "Crypto payment operation failed", Error: dto.ErrorDetail{Code: "CRYPTO_OPERATION_FAILED", Details: err.Error()}})
+		return errorResponse(
+			c,
+			fiber.StatusInternalServerError,
+			"Crypto payment operation failed",
+			"CRYPTO_OPERATION_FAILED",
+			err.Error(),
+			err,
+		)
 	}
 }

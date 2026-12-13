@@ -71,6 +71,7 @@ WHERE audience.id IS NULL
    OR audience.phone_number IS NULL OR BTRIM(audience.phone_number) = ''
    OR NOT (audience.tags && ?::integer[])
    OR NOT (audience.tags @> ARRAY[requested.assigned_tag_id]::integer[])
+   OR EXISTS (SELECT 1 FROM blocked_audiences AS blocked WHERE blocked.audience_id = requested.audience_id)
    OR (NOT ?::boolean AND (audience.color IS NULL OR audience.color <> ALL(?::text[])))
    OR EXISTS (SELECT 1 FROM bundle_audience_selection_members AS used WHERE used.bundle_id = ? AND used.audience_id = requested.audience_id)
    OR EXISTS (SELECT 1 FROM bundle_audience_exclusions AS excluded WHERE excluded.bundle_id = ? AND excluded.audience_id = requested.audience_id)

@@ -434,6 +434,9 @@ type SchedulerConfig struct {
 	CampaignExecutionInterval                          time.Duration `json:"campaign_execution_interval"`
 	CampaignExecutionMaxParallelRuns                   int           `json:"campaign_execution_max_parallel_runs"`
 	SMSCampaignBatchSendConcurrency                    int           `json:"sms_campaign_batch_send_concurrency"`
+	BaleCampaignBatchSendConcurrency                   int           `json:"bale_campaign_batch_send_concurrency"`
+	RubikaCampaignBatchSendConcurrency                 int           `json:"rubika_campaign_batch_send_concurrency"`
+	SplusCampaignBatchSendConcurrency                  int           `json:"splus_campaign_batch_send_concurrency"`
 	MessageSendDelay                                   time.Duration `json:"message_send_delay"`
 	MessageSendMockEnabled                             bool          `json:"message_send_mock_enabled"`
 	SmartTargetingCapacitySchedulerEnabled             bool          `json:"smart_targeting_capacity_scheduler_enabled"`
@@ -464,6 +467,15 @@ type SchedulerConfig struct {
 	ClickRateSchedulerBatchSize                        int           `json:"click_rate_scheduler_batch_size"`
 	ClickRateSchedulerMaxBatchesPerRun                 int           `json:"click_rate_scheduler_max_batches_per_run"`
 	ClickRateSchedulerJobTimeout                       time.Duration `json:"click_rate_scheduler_job_timeout"`
+	CampaignDeliveryRateMonitorEnabled                 bool          `json:"campaign_delivery_rate_monitor_enabled"`
+	CampaignDeliveryRateMonitorSchedule                string        `json:"campaign_delivery_rate_monitor_schedule"`
+	CampaignClickIntegrityMonitorEnabled               bool          `json:"campaign_click_integrity_monitor_enabled"`
+	CampaignClickIntegrityMonitorSchedule              string        `json:"campaign_click_integrity_monitor_schedule"`
+	CampaignMonitorLookbackDays                        int           `json:"campaign_monitor_lookback_days"`
+	CampaignDeliveryRateThreshold                      float64       `json:"campaign_delivery_rate_threshold"`
+	CampaignMonitorNotificationMaxAttempts             int           `json:"campaign_monitor_notification_max_attempts"`
+	CampaignMonitorNotificationRetryDelay              time.Duration `json:"campaign_monitor_notification_retry_delay"`
+	CampaignMonitorJobTimeout                          time.Duration `json:"campaign_monitor_job_timeout"`
 	PayamBalanceMonitorEnabled                         bool          `json:"payam_balance_monitor_enabled"`
 	PayamBalanceMonitorInterval                        time.Duration `json:"payam_balance_monitor_interval"`
 	PayamBalanceMonitorThresholdTomans                 int64         `json:"payam_balance_monitor_threshold_tomans"`
@@ -519,6 +531,9 @@ func loadSchedulerConfig() SchedulerConfig {
 		// lock waits and defeats the database connection-pool limit.
 		CampaignExecutionMaxParallelRuns:       getEnvInt("CAMPAIGN_EXECUTION_MAX_PARALLEL_RUNS", 2),
 		SMSCampaignBatchSendConcurrency:        getEnvInt("SMS_CAMPAIGN_BATCH_SEND_CONCURRENCY", 5),
+		BaleCampaignBatchSendConcurrency:       getEnvInt("BALE_CAMPAIGN_BATCH_SEND_CONCURRENCY", 1),
+		RubikaCampaignBatchSendConcurrency:     getEnvInt("RUBIKA_CAMPAIGN_BATCH_SEND_CONCURRENCY", 1),
+		SplusCampaignBatchSendConcurrency:      getEnvInt("SPLUS_CAMPAIGN_BATCH_SEND_CONCURRENCY", 1),
 		MessageSendDelay:                       getEnvDuration("CAMPAIGN_MESSAGE_SEND_DELAY", 23*time.Millisecond),
 		MessageSendMockEnabled:                 getEnvBool("CAMPAIGN_MESSAGE_SEND_MOCK_ENABLED", false),
 		SmartTargetingCapacitySchedulerEnabled: capacitySchedulerEnabled,
@@ -559,6 +574,15 @@ func loadSchedulerConfig() SchedulerConfig {
 		ClickRateSchedulerBatchSize:                    getEnvInt("CLICK_RATE_SCHEDULER_BATCH_SIZE", 5_000),
 		ClickRateSchedulerMaxBatchesPerRun:             getEnvInt("CLICK_RATE_SCHEDULER_MAX_BATCHES_PER_RUN", 100),
 		ClickRateSchedulerJobTimeout:                   getEnvDuration("CLICK_RATE_SCHEDULER_JOB_TIMEOUT", 30*time.Second),
+		CampaignDeliveryRateMonitorEnabled:             getEnvBool("CAMPAIGN_DELIVERY_RATE_MONITOR_ENABLED", true),
+		CampaignDeliveryRateMonitorSchedule:            getEnvString("CAMPAIGN_DELIVERY_RATE_MONITOR_SCHEDULE", "02:00"),
+		CampaignClickIntegrityMonitorEnabled:           getEnvBool("CAMPAIGN_CLICK_INTEGRITY_MONITOR_ENABLED", true),
+		CampaignClickIntegrityMonitorSchedule:          getEnvString("CAMPAIGN_CLICK_INTEGRITY_MONITOR_SCHEDULE", "03:00"),
+		CampaignMonitorLookbackDays:                    getEnvInt("CAMPAIGN_MONITOR_LOOKBACK_DAYS", 5),
+		CampaignDeliveryRateThreshold:                  getEnvFloat("CAMPAIGN_DELIVERY_RATE_THRESHOLD", 0.8),
+		CampaignMonitorNotificationMaxAttempts:         getEnvInt("CAMPAIGN_MONITOR_NOTIFICATION_MAX_ATTEMPTS", 3),
+		CampaignMonitorNotificationRetryDelay:          getEnvDuration("CAMPAIGN_MONITOR_NOTIFICATION_RETRY_DELAY", time.Second),
+		CampaignMonitorJobTimeout:                      getEnvDuration("CAMPAIGN_MONITOR_JOB_TIMEOUT", 15*time.Minute),
 		PayamBalanceMonitorEnabled:                     getEnvBool("PAYAM_BALANCE_MONITOR_ENABLED", true),
 		PayamBalanceMonitorInterval:                    getEnvDuration("PAYAM_BALANCE_MONITOR_INTERVAL", 5*time.Minute),
 		PayamBalanceMonitorThresholdTomans:             getEnvInt64("PAYAM_BALANCE_MONITOR_THRESHOLD_TOMANS", 100_000_000),
@@ -666,6 +690,9 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 		if err := loadEnvFile(); err != nil {
 			return nil, fmt.Errorf("failed to load .env file: %w", err)
 		}
+	}
+	if err := normalizeHTTPProxyEnvironment(); err != nil {
+		return nil, err
 	}
 	environment := strings.ToLower(getEnvString("APP_ENV", "production"))
 	if environment != "production" && environment != "development" && environment != "staging" {
@@ -1031,7 +1058,7 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 				Timeout:              getEnvDuration("SMART_TAG_EVALUATION_OPENAI_TIMEOUT", 120*time.Second),
 				MaxRetries:           getEnvInt("SMART_TAG_EVALUATION_OPENAI_MAX_RETRIES", 3),
 				MaxRequestsPerMinute: getEnvInt("SMART_TAG_EVALUATION_OPENAI_MAX_REQUESTS_PER_MINUTE", 60),
-				HTTPProxy:            getOptionalEnvString("SMART_TAG_EVALUATION_OPENAI_HTTP_PROXY"),
+				HTTPProxy:            getOptionalEnvHTTPProxy("SMART_TAG_EVALUATION_OPENAI_HTTP_PROXY"),
 			},
 			Batching: SmartTagBatchingConfig{
 				TagBatchSize:       getEnvInt("SMART_TAG_EVALUATION_BATCHING_TAG_BATCH_SIZE", 50),
@@ -1066,7 +1093,7 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 				},
 			},
 		},
-		IRHTTPSProxy: getEnvString("IR_HTTPS_PROXY", ""),
+		IRHTTPSProxy: utils.NormalizeHTTPProxy(getEnvString("IR_HTTPS_PROXY", "")),
 	}
 	if mockExternal {
 		cfg.SMS.ProviderDomain = "mock"
@@ -1180,6 +1207,33 @@ func getOptionalEnvString(key string) *string {
 	return &value
 }
 
+func getOptionalEnvHTTPProxy(key string) *string {
+	value := utils.NormalizeHTTPProxy(os.Getenv(key))
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
+func normalizeHTTPProxyEnvironment() error {
+	for _, key := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+		value, present := os.LookupEnv(key)
+		if !present {
+			continue
+		}
+		value = utils.NormalizeHTTPProxy(value)
+		if value == "" {
+			_ = os.Unsetenv(key)
+			continue
+		}
+		if _, err := utils.ParseHTTPProxy(value); err != nil {
+			return fmt.Errorf("%s is invalid: %w", key, err)
+		}
+		_ = os.Setenv(key, value)
+	}
+	return nil
+}
+
 func readConfigTextFile(path string, required bool) (string, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -1204,6 +1258,15 @@ func getEnvInt(key string, defaultValue int) int {
 func getEnvInt64(key string, defaultValue int64) int64 {
 	if value := os.Getenv(key); value != "" {
 		if parsed, err := strconv.ParseInt(value, 10, 64); err == nil {
+			return parsed
+		}
+	}
+	return defaultValue
+}
+
+func getEnvFloat(key string, defaultValue float64) float64 {
+	if value := os.Getenv(key); value != "" {
+		if parsed, err := strconv.ParseFloat(value, 64); err == nil {
 			return parsed
 		}
 	}
@@ -1391,8 +1454,18 @@ func ValidateProductionConfig(cfg *ProductionConfig) error {
 			errors = append(errors, "CANDOO_BALANCE_MONITOR_THRESHOLD_TOMANS must be between 1 and 922337203685477580")
 		}
 	}
-	if cfg.Scheduler.SMSCampaignBatchSendConcurrency < 1 || cfg.Scheduler.SMSCampaignBatchSendConcurrency > 5 {
-		errors = append(errors, "SMS_CAMPAIGN_BATCH_SEND_CONCURRENCY must be between 1 and 5")
+	for _, setting := range []struct {
+		name  string
+		value int
+	}{
+		{name: "SMS_CAMPAIGN_BATCH_SEND_CONCURRENCY", value: cfg.Scheduler.SMSCampaignBatchSendConcurrency},
+		{name: "BALE_CAMPAIGN_BATCH_SEND_CONCURRENCY", value: cfg.Scheduler.BaleCampaignBatchSendConcurrency},
+		{name: "RUBIKA_CAMPAIGN_BATCH_SEND_CONCURRENCY", value: cfg.Scheduler.RubikaCampaignBatchSendConcurrency},
+		{name: "SPLUS_CAMPAIGN_BATCH_SEND_CONCURRENCY", value: cfg.Scheduler.SplusCampaignBatchSendConcurrency},
+	} {
+		if setting.value < 1 || setting.value > 5 {
+			errors = append(errors, setting.name+" must be between 1 and 5")
+		}
 	}
 	if cfg.CandooSMS.Enabled && !cfg.MockExternal {
 		if strings.TrimSpace(cfg.CandooSMS.APIKey) == "" {
@@ -1565,6 +1638,39 @@ func ValidateProductionConfig(cfg *ProductionConfig) error {
 		}
 		if cfg.Scheduler.ClickRateSchedulerJobTimeout <= 0 {
 			errors = append(errors, "CLICK_RATE_SCHEDULER_JOB_TIMEOUT must be positive")
+		}
+	}
+	if cfg.Scheduler.CampaignDeliveryRateMonitorEnabled || cfg.Scheduler.CampaignClickIntegrityMonitorEnabled {
+		if cfg.Scheduler.CampaignMonitorLookbackDays <= 0 {
+			errors = append(errors, "CAMPAIGN_MONITOR_LOOKBACK_DAYS must be positive")
+		}
+		if cfg.Scheduler.CampaignMonitorNotificationMaxAttempts <= 0 {
+			errors = append(errors, "CAMPAIGN_MONITOR_NOTIFICATION_MAX_ATTEMPTS must be positive")
+		}
+		if cfg.Scheduler.CampaignMonitorNotificationRetryDelay <= 0 || cfg.Scheduler.CampaignMonitorJobTimeout <= 0 {
+			errors = append(errors, "CAMPAIGN_MONITOR notification retry delay and job timeout must be positive")
+		}
+	}
+	if cfg.Scheduler.CampaignDeliveryRateMonitorEnabled {
+		if _, err := time.Parse("15:04", cfg.Scheduler.CampaignDeliveryRateMonitorSchedule); err != nil {
+			errors = append(errors, "CAMPAIGN_DELIVERY_RATE_MONITOR_SCHEDULE must use HH:MM")
+		}
+		if cfg.Scheduler.CampaignDeliveryRateThreshold < 0 || cfg.Scheduler.CampaignDeliveryRateThreshold > 1 {
+			errors = append(errors, "CAMPAIGN_DELIVERY_RATE_THRESHOLD must be between 0 and 1")
+		}
+	}
+	if cfg.Scheduler.CampaignClickIntegrityMonitorEnabled {
+		if _, err := time.Parse("15:04", cfg.Scheduler.CampaignClickIntegrityMonitorSchedule); err != nil {
+			errors = append(errors, "CAMPAIGN_CLICK_INTEGRITY_MONITOR_SCHEDULE must use HH:MM")
+		}
+	}
+
+	if _, err := utils.ParseHTTPProxy(cfg.IRHTTPSProxy); err != nil {
+		errors = append(errors, fmt.Sprintf("IR_HTTPS_PROXY is invalid: %v", err))
+	}
+	if cfg.SmartTagEvaluation.OpenAI.HTTPProxy != nil {
+		if _, err := utils.ParseHTTPProxy(*cfg.SmartTagEvaluation.OpenAI.HTTPProxy); err != nil {
+			errors = append(errors, fmt.Sprintf("SMART_TAG_EVALUATION_OPENAI_HTTP_PROXY is invalid: %v", err))
 		}
 	}
 

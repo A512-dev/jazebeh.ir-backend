@@ -3,14 +3,20 @@
 
 \set ON_ERROR_STOP on
 
-\echo 'Running 0184_add_campaign_review_auto_approval_audit_down.sql...'
-\i migrations/0184_add_campaign_review_auto_approval_audit_down.sql
+\echo 'Running 0186_add_campaign_review_auto_approval_audit_down.sql...'
+\i migrations/0186_add_campaign_review_auto_approval_audit_down.sql
 
-\echo 'Running 0183_extend_campaign_review_audit_down.sql...'
-\i migrations/0183_extend_campaign_review_audit_down.sql
+\echo 'Running 0185_extend_campaign_review_audit_down.sql...'
+\i migrations/0185_extend_campaign_review_audit_down.sql
 
-\echo 'Running 0182_create_campaign_reviews_down.sql...'
-\i migrations/0182_create_campaign_reviews_down.sql
+\echo 'Running 0184_create_campaign_reviews_down.sql...'
+\i migrations/0184_create_campaign_reviews_down.sql
+
+\echo 'Running 0183_create_campaign_monitoring_down.sql...'
+\i migrations/0183_create_campaign_monitoring_down.sql
+
+\echo 'Running 0182_create_blocked_audiences_down.sql...'
+\i migrations/0182_create_blocked_audiences_down.sql
 
 \echo 'Running 0181_create_transaction_invoice_pdfs_down.sql...'
 \i migrations/0181_create_transaction_invoice_pdfs_down.sql

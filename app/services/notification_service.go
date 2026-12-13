@@ -68,11 +68,11 @@ func (s *NotificationServiceImpl) SendSMSBulk(ctx context.Context, mobiles []str
 		if len(recipient) == 12 && strings.HasPrefix(recipient, "989") {
 			recipients = append(recipients, recipient)
 		} else {
-			log.Printf("invalid mobile format skipped in bulk: %s", m)
+			return fmt.Errorf("invalid mobile number format in bulk: %s", m)
 		}
 	}
 	if len(recipients) == 0 {
-		return nil
+		return fmt.Errorf("no valid bulk SMS recipients")
 	}
 	return s.smsService.SendBulk(ctx, recipients, message, customerID)
 }

@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
@@ -21,6 +22,7 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
@@ -32,8 +34,11 @@ const (
 	trackingCounterHexLen = 16
 	trackingCounterBits   = 16 * 4
 
-	numJobsPerTick          = 1000
-	statusJobWorkerInterval = 10 * time.Millisecond
+	numJobsPerTick                  = 1000
+	statusJobWorkerInterval         = 10 * time.Millisecond
+	statusJobMaxConcurrentCampaigns = 10
+	statusJobFailurePersistTimeout  = 10 * time.Second
+	maxCampaignBatchSendConcurrency = 5
 
 	// statusJobMaxRetry is the maximum number of times a status-check job is
 	// retried before it is permanently marked as executed. Used by all platform
@@ -59,6 +64,446 @@ const (
 	campaignExecutionTimeout    = 8 * time.Hour
 	campaignExecutionStaleAfter = campaignExecutionTimeout + 2*time.Hour
 )
+
+type interleavedStatusJobRepository interface {
+	ListDueInterleavedByCampaign(ctx context.Context, platform string, now time.Time, limit int) ([]*models.CampaignStatusJob, error)
+}
+
+func listDueStatusJobs(
+	ctx context.Context,
+	repo repository.CampaignStatusJobRepository,
+	platform string,
+	now time.Time,
+	limit int,
+) ([]*models.CampaignStatusJob, error) {
+	if interleavedRepo, ok := repo.(interleavedStatusJobRepository); ok {
+		return interleavedRepo.ListDueInterleavedByCampaign(ctx, platform, now, limit)
+	}
+	return repo.ListDue(ctx, platform, now, limit)
+}
+
+type orderedCampaignBatchResult[B any, R any] struct {
+	sequence int
+	batch    B
+	result   R
+	err      error
+}
+
+func runOrderedCampaignBatchPipeline[B any, R any](
+	ctx context.Context,
+	concurrency, batchCount int,
+	admissionDelay time.Duration,
+	prepare func(sequence int) (B, error),
+	send func(B) (R, error),
+	process func(sequence int, batch B, result R, err error) error,
+) error {
+	if concurrency < 1 || concurrency > maxCampaignBatchSendConcurrency {
+		concurrency = 1
+	}
+	results := make(chan orderedCampaignBatchResult[B, R], concurrency)
+	completed := make(map[int]orderedCampaignBatchResult[B, R], concurrency)
+	nextSequence, nextToProcess, inFlight := 0, 0, 0
+	var admissionErr error
+
+	for nextSequence < batchCount || inFlight > 0 {
+		for admissionErr == nil && nextSequence < batchCount && nextSequence-nextToProcess < concurrency {
+			if err := ctx.Err(); err != nil {
+				admissionErr = err
+				break
+			}
+			if nextSequence > 0 && admissionDelay > 0 {
+				if err := sleepWithContext(ctx, admissionDelay); err != nil {
+					admissionErr = err
+					break
+				}
+			}
+			batch, err := prepare(nextSequence)
+			if err != nil {
+				admissionErr = err
+				break
+			}
+			sequence := nextSequence
+			nextSequence, inFlight = nextSequence+1, inFlight+1
+			go func() {
+				result, err := send(batch)
+				results <- orderedCampaignBatchResult[B, R]{sequence: sequence, batch: batch, result: result, err: err}
+			}()
+		}
+		if inFlight == 0 {
+			break
+		}
+		result := <-results
+		inFlight--
+		completed[result.sequence] = result
+		for {
+			ordered, ok := completed[nextToProcess]
+			if !ok {
+				break
+			}
+			delete(completed, nextToProcess)
+			if err := process(ordered.sequence, ordered.batch, ordered.result, ordered.err); err != nil {
+				admissionErr = errors.Join(admissionErr, fmt.Errorf("persist batch %d: %w", ordered.sequence, err))
+			}
+			nextToProcess++
+		}
+	}
+	return admissionErr
+}
+
+// Some bulk endpoints omit recipient identifiers in older, positional responses.
+// Only use positions for a complete unkeyed batch. Consume each keyed result once.
+func matchCampaignResponses[Request, Response any](requests []Request, responses []Response, requestKey func(Request) string, responseKey func(Response) string) []*Response {
+	matched := make([]*Response, len(requests))
+	byKey := make(map[string][]*Response, len(responses))
+	for i, item := range responses {
+		if key := responseKey(item); key != "" {
+			byKey[key] = append(byKey[key], &responses[i])
+		}
+	}
+	if len(byKey) == 0 && len(requests) == len(responses) {
+		for i := range requests {
+			matched[i] = &responses[i]
+		}
+		return matched
+	}
+	for i, request := range requests {
+		key := requestKey(request)
+		if items := byKey[key]; len(items) > 0 {
+			matched[i] = items[0]
+			byKey[key] = items[1:]
+		}
+	}
+	return matched
+}
+
+func groupStatusJobsByCampaign(jobs []*models.CampaignStatusJob) [][]*models.CampaignStatusJob {
+	groupsByCampaign := make(map[uint][]*models.CampaignStatusJob)
+	campaignOrder := make([]uint, 0)
+	for _, job := range jobs {
+		if job == nil {
+			continue
+		}
+		if _, exists := groupsByCampaign[job.ProcessedCampaignID]; !exists {
+			campaignOrder = append(campaignOrder, job.ProcessedCampaignID)
+		}
+		groupsByCampaign[job.ProcessedCampaignID] = append(groupsByCampaign[job.ProcessedCampaignID], job)
+	}
+	groups := make([][]*models.CampaignStatusJob, 0, len(campaignOrder))
+	for _, campaignID := range campaignOrder {
+		groups = append(groups, groupsByCampaign[campaignID])
+	}
+	return groups
+}
+
+func runStatusJobGroups(
+	parent context.Context,
+	groups [][]*models.CampaignStatusJob,
+	maxConcurrent int,
+	process func([]*models.CampaignStatusJob),
+) {
+	if len(groups) == 0 {
+		return
+	}
+	workerCount := maxConcurrent
+	if workerCount <= 0 || workerCount > statusJobMaxConcurrentCampaigns {
+		workerCount = statusJobMaxConcurrentCampaigns
+	}
+	if workerCount > len(groups) {
+		workerCount = len(groups)
+	}
+
+	groupQueue := make(chan []*models.CampaignStatusJob)
+	var workers sync.WaitGroup
+	workers.Add(workerCount)
+	for range workerCount {
+		go func() {
+			defer workers.Done()
+			for group := range groupQueue {
+				process(group)
+			}
+		}()
+	}
+	for _, group := range groups {
+		select {
+		case groupQueue <- group:
+		case <-parent.Done():
+			close(groupQueue)
+			workers.Wait()
+			return
+		}
+	}
+	close(groupQueue)
+	workers.Wait()
+}
+
+// Preserve each platform's polling cadence across the whole worker pool.
+func runPlatformStatusWorker(parent context.Context, jobs repository.CampaignStatusJobRepository, platform string, maxConcurrent int, logger *log.Logger, notify func(string), handle func(context.Context, *models.CampaignStatusJob) error) {
+	poll := time.NewTicker(statusJobWorkerInterval)
+	defer poll.Stop()
+	pace := time.NewTicker(time.Second)
+	defer pace.Stop()
+	for {
+		select {
+		case <-parent.Done():
+			return
+		case <-poll.C:
+			ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+			due, err := listDueStatusJobs(ctx, jobs, platform, utils.UTCNow(), numJobsPerTick)
+			cancel()
+			if err != nil {
+				logger.Printf("%s scheduler: list status jobs failed: %v", platform, err)
+				continue
+			}
+			runStatusJobGroups(parent, groupStatusJobsByCampaign(due), maxConcurrent, func(group []*models.CampaignStatusJob) {
+				processStatusJobGroup(parent, group, pace.C, 2*time.Minute, platform, logger, notify, handle)
+			})
+		}
+	}
+}
+
+func processStatusJobGroup(
+	parent context.Context,
+	jobs []*models.CampaignStatusJob,
+	admission <-chan time.Time,
+	timeout time.Duration,
+	platform string,
+	logger *log.Logger,
+	notify func(string),
+	handle func(context.Context, *models.CampaignStatusJob) error,
+) {
+	for _, job := range jobs {
+		if parent.Err() != nil {
+			return
+		}
+		if admission != nil {
+			select {
+			case <-admission:
+			case <-parent.Done():
+				return
+			}
+		}
+		jobCtx, jobCancel := context.WithTimeout(parent, timeout)
+		err := handle(jobCtx, job)
+		jobCancel()
+		if err != nil {
+			if logger != nil {
+				logger.Printf("%s scheduler: handle status job id=%d failed: %v", platform, job.ID, err)
+			}
+			if job.RetryCount >= statusJobMaxRetry && notify != nil {
+				notify(fmt.Sprintf("%s scheduler: status job id=%d has failed %d times with error: %v", platform, job.ID, job.RetryCount, err))
+			}
+			return
+		}
+		if logger != nil {
+			logger.Printf("%s scheduler: handle status job id=%d succeeded", platform, job.ID)
+		}
+	}
+}
+
+func markStatusJobFailure(
+	ctx context.Context,
+	repo repository.CampaignStatusJobRepository,
+	job *models.CampaignStatusJob,
+	failure error,
+) error {
+	if failure == nil {
+		return nil
+	}
+	if job == nil {
+		return fmt.Errorf("cannot mark a nil status job as failed: %w", failure)
+	}
+	next := *job
+	setJobFailure(&next, failure)
+	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusJobFailurePersistTimeout)
+	defer cancel()
+	if repo == nil {
+		return fmt.Errorf("%w; status-job repository is unavailable", failure)
+	}
+	if err := repo.Update(persistCtx, &next); err != nil {
+		return fmt.Errorf("%w; persist failed status-job retry state: %w", failure, err)
+	}
+	*job = next
+	return failure
+}
+
+func setJobFailure(job *models.CampaignStatusJob, failure error) {
+	now := utils.UTCNow()
+	job.RetryCount++
+	message := failure.Error()
+	job.Error = &message
+	job.UpdatedAt = now
+	if job.RetryCount >= statusJobMaxRetry {
+		job.ExecutedAt = &now
+	} else {
+		job.ExecutedAt = nil
+	}
+}
+
+// Commit known results and the remaining tracking IDs together. An empty
+// cursor keeps the job due solely for statistics publication after a restart.
+func checkpointStatusResults(ctx context.Context, db *gorm.DB, jobs repository.CampaignStatusJobRepository,
+	job *models.CampaignStatusJob, save func(context.Context) ([]string, error)) error {
+	next := *job
+	var partial error
+	err := persistCampaignBatch(ctx, db, func(txCtx context.Context) error {
+		resolved, err := save(txCtx)
+		if err != nil {
+			return err
+		}
+		next.TrackingIDs = missingStatusResponseIDs(job.TrackingIDs, resolved)
+		next.UpdatedAt = utils.UTCNow()
+		if len(next.TrackingIDs) > 0 {
+			partial = fmt.Errorf("%s status lookup omitted %d of %d tracking IDs", job.Platform, len(next.TrackingIDs), len(job.TrackingIDs))
+			setJobFailure(&next, partial)
+		} else {
+			next.RetryCount = 0
+			next.Error = nil
+		}
+		return jobs.Update(txCtx, &next)
+	})
+	if err != nil {
+		return markStatusJobFailure(ctx, jobs, job, fmt.Errorf("persist delivery status results: %w", err))
+	}
+	*job = next
+	return partial
+}
+
+func publishStatusJob(ctx context.Context, jobs repository.CampaignStatusJobRepository, campaigns repository.ProcessedCampaignRepository,
+	bot BotClient, job *models.CampaignStatusJob, update func(context.Context, uint) (map[string]any, error)) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	stats, err := update(ctx, job.ProcessedCampaignID)
+	if err == nil && stats != nil {
+		var pc *models.ProcessedCampaign
+		pc, err = campaigns.ByID(ctx, job.ProcessedCampaignID)
+		if err == nil && pc == nil {
+			err = fmt.Errorf("processed campaign %d missing", job.ProcessedCampaignID)
+		}
+		if err == nil {
+			publish := shouldPushCurrentProcessedCampaignStatistics(pc, stats)
+			if !publish && pc.IsCurrent && len(job.TrackingIDs) == 0 && finalZeroCandidate(stats) {
+				if finality, ok := jobs.(interface {
+					DeliveryStatusFinalExceptJob(context.Context, uint, uint) (bool, error)
+				}); ok {
+					publish, err = finality.DeliveryStatusFinalExceptJob(ctx, pc.ID, job.ID)
+				}
+			}
+			if err == nil && publish {
+				err = bot.PushCampaignStatistics(ctx, pc.CampaignID, stats)
+			}
+		}
+	}
+	// A partial lookup already consumed a retry. Its remaining IDs stay due.
+	if len(job.TrackingIDs) > 0 {
+		return err
+	}
+	if err != nil {
+		return markStatusJobFailure(ctx, jobs, job, fmt.Errorf("publish delivery statistics: %w", err))
+	}
+	next := *job
+	now := utils.UTCNow()
+	next.ExecutedAt = &now
+	next.UpdatedAt = now
+	next.Error = nil
+	if err := jobs.Update(ctx, &next); err != nil {
+		return err
+	}
+	*job = next
+	return nil
+}
+
+func finalZeroCandidate(stats map[string]any) bool {
+	sent, ok := stats["aggregatedTotalSent"].(int64)
+	unknown, _ := stats["aggregatedTotalUnKnownParts"].(int64)
+	return ok && sent == 0 && unknown == 0
+}
+
+func missingStatusResponseIDs(requestedIDs, receivedIDs []string) []string {
+	expected := make(map[string]struct{}, len(requestedIDs))
+	for _, id := range requestedIDs {
+		if id = strings.TrimSpace(id); id != "" {
+			expected[id] = struct{}{}
+		}
+	}
+	for _, id := range receivedIDs {
+		delete(expected, strings.TrimSpace(id))
+	}
+	missing := make([]string, 0, len(expected))
+	for _, id := range requestedIDs {
+		id = strings.TrimSpace(id)
+		if _, exists := expected[id]; exists {
+			missing = append(missing, id)
+			delete(expected, id)
+		}
+	}
+	return missing
+}
+
+// A provider request can consume its entire deadline. Commit the returned
+// outcomes and their follow-up jobs together without resending the batch.
+func persistCampaignBatch(ctx context.Context, db *gorm.DB, save func(context.Context) error) error {
+	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return repository.WithTransaction(persistCtx, db, save)
+}
+
+func persistImmediateStatusResults(
+	ctx context.Context,
+	jobRepo repository.CampaignStatusJobRepository,
+	platform string,
+	processedCampaignID uint,
+	trackingIDs []string,
+	saveResults func(context.Context, uint) error,
+) error {
+	if len(trackingIDs) == 0 {
+		return nil
+	}
+	now := utils.UTCNow()
+	job := &models.CampaignStatusJob{
+		ProcessedCampaignID: processedCampaignID,
+		CorrelationID:       uuid.NewString(),
+		Platform:            platform,
+		TrackingIDs:         pq.StringArray(trackingIDs),
+		ScheduledAt:         now,
+		ExecutedAt:          &now,
+		CreatedAt:           now,
+		UpdatedAt:           now,
+	}
+	if err := jobRepo.Save(ctx, job); err != nil {
+		return err
+	}
+	return saveResults(ctx, job.ID)
+}
+
+func immediateSendStatusParts(status string, partsDelivered int) (total, delivered, undelivered, unknown int64) {
+	if status == "pending" {
+		return 1, 0, 0, 1
+	}
+	if status == "successful" {
+		parts := int64(max(1, partsDelivered))
+		return parts, parts, 0, 0
+	}
+	return 1, 0, 1, 0
+}
+
+func immediateSendStatusMetadata(status string) json.RawMessage {
+	data, err := json.Marshal(map[string]any{"normalizedStatus": status, "source": "send_response"})
+	if err != nil {
+		return json.RawMessage(`{}`)
+	}
+	return data
+}
+
+func numericProviderStatusCode(code *string) *int64 {
+	if code == nil || strings.TrimSpace(*code) == "" {
+		return nil
+	}
+	value, err := strconv.ParseInt(strings.TrimSpace(*code), 10, 64)
+	if err != nil {
+		return nil
+	}
+	return &value
+}
 
 type AudiencePhonesResult struct {
 	Phones                    []string
@@ -115,15 +560,20 @@ func preparedCampaignStatistics(
 	return stats, nil
 }
 
-func shouldPushPreparedCampaignStatistics(stats map[string]any, preparedAudienceCount int) bool {
+func shouldPublishPreparedCampaignStatistics(ctx context.Context, jobs repository.CampaignStatusJobRepository, pcID uint, stats map[string]any, audienceCount int) (bool, error) {
 	if stats == nil {
-		return false
+		return false, nil
 	}
-	if preparedAudienceCount == 0 {
-		return true
+	if audienceCount == 0 {
+		return true, nil
 	}
-	sent, ok := stats["aggregatedTotalSent"].(int64)
-	return ok && sent > 0
+	if finalZeroCandidate(stats) {
+		if repo, ok := jobs.(deliveryStatusFinalRepository); ok {
+			return repo.DeliveryStatusFinal(ctx, pcID)
+		}
+	}
+	sent, _ := stats["aggregatedTotalSent"].(int64)
+	return sent > 0, nil
 }
 
 // shouldPushCurrentProcessedCampaignStatistics prevents a late status job for
@@ -160,8 +610,7 @@ func shouldPublishCurrentProcessedCampaignStatistics(
 	if pc == nil || !pc.IsCurrent || stats == nil {
 		return false, nil
 	}
-	sent, ok := stats["aggregatedTotalSent"].(int64)
-	if !ok || sent != 0 {
+	if !finalZeroCandidate(stats) {
 		return false, nil
 	}
 	finalityRepo, ok := jobRepo.(deliveryStatusFinalRepository)

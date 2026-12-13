@@ -156,6 +156,8 @@ Production requires this worker split in `.env.beta`:
 
 ```env
 CAMPAIGN_EXECUTION_ENABLED=false
+CAMPAIGN_DELIVERY_RATE_MONITOR_ENABLED=true
+CAMPAIGN_CLICK_INTEGRITY_MONITOR_ENABLED=true
 SMART_TARGETING_CAPACITY_SCHEDULER_ENABLED=true
 SMART_TARGETING_TEST_SAMPLING_SCHEDULER_ENABLED=true
 SMART_TARGETING_EXECUTION_CALCULATION_SCHEDULER_ENABLED=true
@@ -189,7 +191,7 @@ The wrapper performs these operations:
 2. validates pre-provisioned TLS certificates and renders nginx configuration;
 3. builds/starts the Compose dependencies;
 4. stops application writers and applies pending migrations through the current
-   checked-in manifest (currently `0174_make_bundle_campaign_titles_unique.sql`);
+   checked-in manifest (currently `0186_add_campaign_review_auto_approval_audit.sql`);
 5. starts and health-checks `yamata-app-beta`;
 6. recreates `yamata-campaign-scheduler-beta` from the API image and effective
    environment, with campaign-only worker overrides;

@@ -52,6 +52,7 @@ type AudienceProfileRepository interface {
 	ByID(ctx context.Context, id uint) (*models.AudienceProfile, error)
 	ByIDs(ctx context.Context, ids []int64) ([]*models.AudienceProfile, error)
 	ByUID(ctx context.Context, uid string) (*models.AudienceProfile, error)
+	// ByUIDs resolves Excel campaign targets and excludes globally blocked profiles.
 	ByUIDs(ctx context.Context, uids []string) ([]*models.AudienceProfile, error)
 	SelectCampaignCandidates(
 		ctx context.Context,

@@ -3,9 +3,37 @@ package handlers
 
 import (
 	"fmt"
+	"log"
 
+	"github.com/amirphl/Yamata-no-Orochi/app/dto"
 	"github.com/go-playground/validator/v10"
+	"github.com/gofiber/fiber/v3"
 )
+
+func errorResponse(c fiber.Ctx, statusCode int, message, errorCode string, details any, causes ...error) error {
+	if statusCode >= fiber.StatusInternalServerError {
+		var cause error
+		if len(causes) > 0 {
+			cause = causes[0]
+		}
+		log.Printf(
+			"HTTP server error: method=%s path=%q status=%d request_id=%q error_code=%q message=%q error=%v",
+			c.Method(), c.Path(), statusCode, c.Get("X-Request-ID"), errorCode, message, cause,
+		)
+	}
+	if err := c.Status(statusCode).JSON(dto.APIResponse{
+		Success: false,
+		Message: message,
+		Error:   dto.ErrorDetail{Code: errorCode, Details: details},
+	}); err != nil {
+		log.Printf(
+			"Failed to write HTTP error response: method=%s path=%q status=%d request_id=%q error_code=%q error=%v",
+			c.Method(), c.Path(), statusCode, c.Get("X-Request-ID"), errorCode, err,
+		)
+		return err
+	}
+	return nil
+}
 
 func getValidationErrorMessage(err validator.FieldError) string {
 	switch err.Tag() {

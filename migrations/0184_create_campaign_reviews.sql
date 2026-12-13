@@ -1,4 +1,4 @@
--- Migration: 0182_create_campaign_reviews.sql
+-- Migration: 0184_create_campaign_reviews.sql
 -- Description: Persist one campaign review per campaign with both stage outcomes.
 --
 -- The unique campaign_id is the only concurrency guard needed: repeated

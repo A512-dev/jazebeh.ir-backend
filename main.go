@@ -406,7 +406,7 @@ func initializeOTPSMSService(cfg *config.ProductionConfig) services.SMSService {
 	factory := services.ExternalFactory{Mock: cfg.MockExternal}
 	svc, err := factory.OTPSMS(cfg)
 	if err != nil {
-		log.Printf("Failed to initialize proxy-enabled OTP SMS service, falling back to direct connection: %v", err)
+		log.Printf("Failed to initialize proxy-enabled OTP SMS service, falling back to default transport: %v", err)
 		return services.NewPayamSMSService(&cfg.SMS, &cfg.PayamSMS)
 	}
 
@@ -1072,7 +1072,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			} else {
 				balanceClient, err = scheduler.NewPayamBalanceClientWithHTTPSProxy(cfg.PayamSMS, cfg.IRHTTPSProxy)
 				if err != nil {
-					log.Printf("payamsms balance monitor: proxy client setup failed, using direct connection: %v", err)
+					log.Printf("payamsms balance monitor: proxy client setup failed, using default transport: %v", err)
 					balanceClient = scheduler.NewPayamBalanceClient(cfg.PayamSMS)
 				}
 			}
@@ -1095,7 +1095,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			} else {
 				balanceClient, err = scheduler.NewCandooBalanceClientWithHTTPSProxy(cfg.CandooSMS, cfg.IRHTTPSProxy)
 				if err != nil {
-					log.Printf("candoo balance monitor: proxy client setup failed, using direct connection: %v", err)
+					log.Printf("candoo balance monitor: proxy client setup failed, using default transport: %v", err)
 					balanceClient = scheduler.NewCandooBalanceClient(cfg.CandooSMS)
 				}
 			}
@@ -1133,6 +1133,11 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			campaignExecutionLimiter,
 			cfg.Scheduler.SMSCampaignBatchSendConcurrency,
 		)
+		if !cfg.Scheduler.MessageSendMockEnabled {
+			if err := smsSched.ConfigureHTTPSProxy(cfg.PayamSMS, cfg.CandooSMS, cfg.IRHTTPSProxy); err != nil {
+				return nil, fmt.Errorf("initialize SMS campaign scheduler: %w", err)
+			}
+		}
 		stopSMSScheduler := smsSched.Start(context.Background())
 		stopFuncs = append(stopFuncs, stopSMSScheduler)
 
@@ -1155,7 +1160,13 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			cfg.Admin,
 			cfg.Scheduler.MessageSendMockEnabled,
 			campaignExecutionLimiter,
+			cfg.Scheduler.BaleCampaignBatchSendConcurrency,
 		)
+		if !cfg.Scheduler.MessageSendMockEnabled {
+			if err := baleSched.ConfigureHTTPSProxy(cfg.IRHTTPSProxy); err != nil {
+				return nil, fmt.Errorf("initialize Bale campaign scheduler: %w", err)
+			}
+		}
 		stopBaleScheduler := baleSched.Start(context.Background())
 		stopFuncs = append(stopFuncs, stopBaleScheduler)
 
@@ -1178,7 +1189,13 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			cfg.Admin,
 			cfg.Scheduler.MessageSendMockEnabled,
 			campaignExecutionLimiter,
+			cfg.Scheduler.RubikaCampaignBatchSendConcurrency,
 		)
+		if !cfg.Scheduler.MessageSendMockEnabled {
+			if err := rubikaSched.ConfigureHTTPSProxy(cfg.IRHTTPSProxy); err != nil {
+				return nil, fmt.Errorf("initialize Rubika campaign scheduler: %w", err)
+			}
+		}
 		stopRubikaScheduler := rubikaSched.Start(context.Background())
 		stopFuncs = append(stopFuncs, stopRubikaScheduler)
 
@@ -1201,7 +1218,13 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			cfg.Admin,
 			cfg.Scheduler.MessageSendMockEnabled,
 			campaignExecutionLimiter,
+			cfg.Scheduler.SplusCampaignBatchSendConcurrency,
 		)
+		if !cfg.Scheduler.MessageSendMockEnabled {
+			if err := splusSched.ConfigureHTTPSProxy(cfg.IRHTTPSProxy); err != nil {
+				return nil, fmt.Errorf("initialize Splus campaign scheduler: %w", err)
+			}
+		}
 		stopSplusScheduler := splusSched.Start(context.Background())
 		stopFuncs = append(stopFuncs, stopSplusScheduler)
 	}
@@ -1279,6 +1302,27 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			cfg.Scheduler.ClickRateSchedulerJobTimeout,
 		)
 		stopClickRateScheduler = clickRateScheduler.Start(context.Background())
+	}
+
+	if cfg.Scheduler.CampaignDeliveryRateMonitorEnabled || cfg.Scheduler.CampaignClickIntegrityMonitorEnabled {
+		campaignMonitorRepo := repository.NewCampaignMonitorRepository(db)
+		monitorCfg := scheduler.CampaignMonitorConfig{
+			LookbackDays:        cfg.Scheduler.CampaignMonitorLookbackDays,
+			DeliveryThreshold:   cfg.Scheduler.CampaignDeliveryRateThreshold,
+			NotificationRetries: cfg.Scheduler.CampaignMonitorNotificationMaxAttempts,
+			RetryDelay:          cfg.Scheduler.CampaignMonitorNotificationRetryDelay,
+			JobTimeout:          cfg.Scheduler.CampaignMonitorJobTimeout,
+		}
+		if cfg.Scheduler.CampaignDeliveryRateMonitorEnabled {
+			monitorCfg.Schedule = cfg.Scheduler.CampaignDeliveryRateMonitorSchedule
+			monitor := scheduler.NewCampaignDeliveryRateScheduler(campaignMonitorRepo, notificationService, cfg.Admin, log.Default(), monitorCfg)
+			stopFuncs = append(stopFuncs, monitor.Start(context.Background()))
+		}
+		if cfg.Scheduler.CampaignClickIntegrityMonitorEnabled {
+			monitorCfg.Schedule = cfg.Scheduler.CampaignClickIntegrityMonitorSchedule
+			monitor := scheduler.NewCampaignClickIntegrityScheduler(campaignMonitorRepo, notificationService, cfg.Admin, log.Default(), monitorCfg)
+			stopFuncs = append(stopFuncs, monitor.Start(context.Background()))
+		}
 	}
 
 	if cfg.Scheduler.BundleActionFileSchedulerEnabled {

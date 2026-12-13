@@ -496,7 +496,9 @@ func (c *httpBaleClient) sendNajvaBatchOnce(ctx context.Context, reqs []BaleSend
 		return nil, fmt.Errorf("najva batch send response is empty")
 	}
 
-	byReceptor := buildNajvaSendItemsByReceptor(items)
+	matched := matchCampaignResponses(reqs, items, func(req BaleSendMessageRequest) string { return normalizeNajvaPhoneNumber(req.PhoneNumber) }, func(item najvaSendItem) string {
+		return normalizeNajvaPhoneNumber(firstNonEmpty(item.Receptor, item.Receiver))
+	})
 
 	out := make([]BaleSendMessageResponse, 0, len(reqs))
 	for i := range reqs {
@@ -506,16 +508,8 @@ func (c *httpBaleClient) sendNajvaBatchOnce(ctx context.Context, reqs []BaleSend
 			RawBody:   body,
 		}
 
-		normalizedPhone := normalizeNajvaPhoneNumber(reqs[i].PhoneNumber)
-		item, ok := popNajvaSendItemForReceptor(byReceptor, normalizedPhone)
-		if !ok {
-			item, ok = popNajvaSendItemForReceptor(byReceptor, strings.TrimSpace(reqs[i].PhoneNumber))
-		}
-		if !ok && i < len(items) {
-			item = items[i]
-			ok = true
-		}
-		if !ok {
+		item := matched[i]
+		if item == nil {
 			resp.ErrorData = append(resp.ErrorData, BaleErrorData{
 				PhoneNumber: reqs[i].PhoneNumber,
 				CodeRaw:     "INCOMPLETE_RESPONSE",
@@ -600,7 +594,9 @@ func (c *httpBaleClient) sendNajvaP2PBatchOnce(ctx context.Context, reqs []BaleS
 		return nil, fmt.Errorf("najva p2p send response is empty")
 	}
 
-	byReceptor := buildNajvaSendItemsByReceptor(items)
+	matched := matchCampaignResponses(reqs, items, func(req BaleSendMessageRequest) string { return normalizeNajvaPhoneNumber(req.PhoneNumber) }, func(item najvaSendItem) string {
+		return normalizeNajvaPhoneNumber(firstNonEmpty(item.Receptor, item.Receiver))
+	})
 
 	out := make([]BaleSendMessageResponse, 0, len(reqs))
 	for i := range reqs {
@@ -610,16 +606,8 @@ func (c *httpBaleClient) sendNajvaP2PBatchOnce(ctx context.Context, reqs []BaleS
 			RawBody:   body,
 		}
 
-		normalizedPhone := normalizeNajvaPhoneNumber(reqs[i].PhoneNumber)
-		item, ok := popNajvaSendItemForReceptor(byReceptor, normalizedPhone)
-		if !ok {
-			item, ok = popNajvaSendItemForReceptor(byReceptor, strings.TrimSpace(reqs[i].PhoneNumber))
-		}
-		if !ok && i < len(items) {
-			item = items[i]
-			ok = true
-		}
-		if !ok {
+		item := matched[i]
+		if item == nil {
 			resp.ErrorData = append(resp.ErrorData, BaleErrorData{
 				PhoneNumber: reqs[i].PhoneNumber,
 				CodeRaw:     "INCOMPLETE_RESPONSE",
@@ -771,31 +759,17 @@ func (c *httpBaleClient) fetchStatusChunkOnce(ctx context.Context, ids []int64) 
 	}
 
 	out := make([]BaleStatusResponse, 0, len(items))
-	seen := make(map[string]struct{}, len(items))
+
 	for _, item := range items {
 		messageID := normalizeAnyToString(item.MessageID)
 		if messageID == "" {
 			continue
 		}
-		seen[messageID] = struct{}{}
+
 		out = append(out, BaleStatusResponse{
 			MessageID:  messageID,
 			Status:     normalizeAnyToInt(item.Status),
 			StatusText: firstNonEmpty(item.StatusText, najvaStatusText(normalizeAnyToInt(item.Status))),
-			RawBody:    body,
-			Provider:   baleProviderNajvaV2,
-		})
-	}
-	for _, id := range ids {
-		idStr := strconv.FormatInt(id, 10)
-		if _, ok := seen[idStr]; ok {
-			continue
-		}
-		// Defensive fallback for incomplete provider responses.
-		out = append(out, BaleStatusResponse{
-			MessageID:  idStr,
-			Status:     100,
-			StatusText: "message id not found in provider response",
 			RawBody:    body,
 			Provider:   baleProviderNajvaV2,
 		})
@@ -1259,38 +1233,6 @@ func normalizeNajvaPhoneNumber(raw string) string {
 		phone = "0" + strings.TrimLeft(phone, "0")
 	}
 	return phone
-}
-
-func buildNajvaSendItemsByReceptor(items []najvaSendItem) map[string][]najvaSendItem {
-	out := make(map[string][]najvaSendItem, len(items))
-	for _, item := range items {
-		receptor := firstNonEmpty(
-			strings.TrimSpace(item.Receptor),
-			strings.TrimSpace(item.Receiver),
-		)
-		if receptor == "" {
-			continue
-		}
-		out[receptor] = append(out[receptor], item)
-	}
-	return out
-}
-
-func popNajvaSendItemForReceptor(byReceptor map[string][]najvaSendItem, receptor string) (najvaSendItem, bool) {
-	if len(byReceptor) == 0 {
-		return najvaSendItem{}, false
-	}
-	items, ok := byReceptor[receptor]
-	if !ok || len(items) == 0 {
-		return najvaSendItem{}, false
-	}
-	item := items[0]
-	if len(items) == 1 {
-		delete(byReceptor, receptor)
-		return item, true
-	}
-	byReceptor[receptor] = items[1:]
-	return item, true
 }
 
 type najvaSendItem struct {

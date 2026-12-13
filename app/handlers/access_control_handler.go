@@ -60,8 +60,14 @@ func (h *AccessControlHandler) CreateRequest(c fiber.Ctx) error {
 
 	created, err := h.flow.CreateRequest(c.Context(), requesterID, modelReq)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).
-			JSON(dto.APIResponse{Success: false, Message: "Failed to create request", Error: dto.ErrorDetail{Code: "ACL_REQUEST_CREATE_FAILED", Details: map[string]any{"reason": err.Error()}}})
+		return errorResponse(
+			c,
+			fiber.StatusInternalServerError,
+			"Failed to create request",
+			"ACL_REQUEST_CREATE_FAILED",
+			map[string]any{"reason": err.Error()},
+			err,
+		)
 	}
 
 	return c.JSON(dto.APIResponse{Success: true, Data: map[string]any{"uuid": created.UUID.String(), "status": created.Status}})

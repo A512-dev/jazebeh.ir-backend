@@ -53,6 +53,14 @@ done
 	printf '[deploy-production] ERROR: CAMPAIGN_EXECUTION_ENABLED must be false in .env.beta\n' >&2
 	exit 1
 }
+[[ "${CAMPAIGN_DELIVERY_RATE_MONITOR_ENABLED:-true}" == true ]] || {
+	printf '[deploy-production] ERROR: CAMPAIGN_DELIVERY_RATE_MONITOR_ENABLED must be true; yamata-app-beta owns it\n' >&2
+	exit 1
+}
+[[ "${CAMPAIGN_CLICK_INTEGRITY_MONITOR_ENABLED:-true}" == true ]] || {
+	printf '[deploy-production] ERROR: CAMPAIGN_CLICK_INTEGRITY_MONITOR_ENABLED must be true; yamata-app-beta owns it\n' >&2
+	exit 1
+}
 [[ "${SMART_TARGETING_CAPACITY_SCHEDULER_ENABLED:-}" == true ]] || {
 	printf '[deploy-production] ERROR: SMART_TARGETING_CAPACITY_SCHEDULER_ENABLED must be true in .env.beta\n' >&2
 	exit 1

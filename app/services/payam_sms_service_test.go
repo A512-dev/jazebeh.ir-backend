@@ -88,3 +88,32 @@ func TestPayamSMSTokenUsesProviderExpiry(t *testing.T) {
 		t.Fatalf("cached token lifetime = %s, want approximately 9s", remaining)
 	}
 }
+
+func TestNewPayamSMSServiceWithHTTPSProxyAllowsMissingValue(t *testing.T) {
+	for _, proxyURL := range []string{"", "  ", "null", "NULL"} {
+		service, err := NewPayamSMSServiceWithHTTPSProxy(
+			&config.SMSConfig{Timeout: time.Second},
+			&config.PayamSMSConfig{},
+			proxyURL,
+		)
+		if err != nil {
+			t.Errorf("NewPayamSMSServiceWithHTTPSProxy(%q) error = %v", proxyURL, err)
+		}
+		if service == nil {
+			t.Errorf("NewPayamSMSServiceWithHTTPSProxy(%q) returned nil", proxyURL)
+		}
+	}
+}
+
+func TestNewPayamSMSServiceWithHTTPSProxyRejectsInvalidValue(t *testing.T) {
+	for _, proxyURL := range []string{"://invalid", "proxy.example:8080", "ftp://proxy.example:21"} {
+		_, err := NewPayamSMSServiceWithHTTPSProxy(
+			&config.SMSConfig{Timeout: time.Second},
+			&config.PayamSMSConfig{},
+			proxyURL,
+		)
+		if err == nil {
+			t.Errorf("NewPayamSMSServiceWithHTTPSProxy(%q) unexpectedly succeeded", proxyURL)
+		}
+	}
+}
