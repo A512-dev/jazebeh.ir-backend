@@ -14,6 +14,11 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+// CampaignRatingEngine produces the algorithmic campaign review decision.
+type CampaignRatingEngine interface {
+	Evaluate(ctx context.Context, input models.CampaignReviewInput) (models.CampaignReviewAlgorithmicResult, error)
+}
+
 // DeterministicCampaignRatingEngine evaluates only code-owned review rules.
 type DeterministicCampaignRatingEngine struct{ policy *config.CampaignReviewPolicy }
 

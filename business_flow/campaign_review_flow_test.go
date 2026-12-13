@@ -526,6 +526,17 @@ func TestCampaignReviewFlowRejectsUnreviewableCampaigns(t *testing.T) {
 	})
 }
 
+func TestCampaignReviewFlowMissingEngineUsesUnconfiguredPolicy(t *testing.T) {
+	flow := NewCampaignReviewFlow(nil, nil, nil, nil, nil).(*CampaignReviewFlowImpl)
+	result, err := flow.algorithmic.Evaluate(context.Background(), models.CampaignReviewInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.DeterministicComplete || result.Decision == models.ReviewPass {
+		t.Fatalf("missing policy must not pass review: %+v", result)
+	}
+}
+
 func TestCampaignReviewFlowFreezesTheReviewedInput(t *testing.T) {
 	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
 	campaign.BundleID = utils.ToPtr(uint(31))
