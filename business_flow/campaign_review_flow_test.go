@@ -891,6 +891,28 @@ func TestPrepareCampaignReviewMessageUsesDeliveryAndBillingRules(t *testing.T) {
 	}
 }
 
+func TestCampaignReviewRenderedBodyPartCountUsesExactBody(t *testing.T) {
+	cases := []struct {
+		name     string
+		platform string
+		body     string
+		want     int
+	}{
+		{name: "sms single part boundary", platform: models.CampaignPlatformSMS, body: strings.Repeat("a", 70), want: 1},
+		{name: "sms first concatenated part", platform: models.CampaignPlatformSMS, body: strings.Repeat("a", 71), want: 2},
+		{name: "sms exact two parts", platform: models.CampaignPlatformSMS, body: strings.Repeat("a", 132), want: 2},
+		{name: "sms third part", platform: models.CampaignPlatformSMS, body: strings.Repeat("a", 133), want: 3},
+		{name: "non sms", platform: models.CampaignPlatformBale, body: strings.Repeat("a", 1000), want: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := campaignReviewRenderedBodyPartCount(tc.platform, tc.body); got != tc.want {
+				t.Fatalf("part count = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestReviewInputKeepsAvailablePricingFacts(t *testing.T) {
 	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
 	flow, _, _ := newCampaignReviewTestFlow(campaign, nil, nil)

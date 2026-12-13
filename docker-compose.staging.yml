@@ -120,6 +120,8 @@ services:
       SERVER_PORT: "8080"
       BOT_API_DOMAIN: http://app-beta:8080
       CAMPAIGN_EXECUTION_ENABLED: "true"
+      # app-beta owns campaign review; this container runs execution only, so
+      # keep review disabled and clear its paths to ignore any staging env-file values.
       CAMPAIGN_REVIEW_ENABLED: "false"
       CAMPAIGN_REVIEW_TEST_ENABLED: "false"
       CAMPAIGN_REVIEW_AI_ENABLED: "false"
