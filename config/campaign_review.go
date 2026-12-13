@@ -133,7 +133,7 @@ func (policy *CampaignReviewPolicy) validateAndNormalize() error {
 		return errors.New("version contains unresolved REPLACE_ME")
 	}
 
-	hosts, err := normalizeCampaignReviewHosts("authorized_shortener_hosts", policy.AuthorizedShortenerHosts)
+	hosts, err := normalizeCampaignReviewShortenerHosts(policy.AuthorizedShortenerHosts, policy.Profile == CampaignReviewProfileDevelopment)
 	if err != nil {
 		return err
 	}
@@ -240,10 +240,21 @@ func (policy *CampaignReviewPolicy) prohibitedPhrasePath() string {
 }
 
 func normalizeCampaignReviewHosts(field string, values []string) ([]string, error) {
+	return normalizeCampaignReviewHostsWithIPs(field, values, false)
+}
+
+func normalizeCampaignReviewShortenerHosts(values []string, allowIPs bool) ([]string, error) {
+	return normalizeCampaignReviewHostsWithIPs("authorized_shortener_hosts", values, allowIPs)
+}
+
+func normalizeCampaignReviewHostsWithIPs(field string, values []string, allowIPs bool) ([]string, error) {
 	hosts := make([]string, 0, len(values))
 	seen := make(map[string]struct{}, len(values))
 	for index, raw := range values {
 		host, err := normalizeCampaignReviewHost(raw)
+		if ip := net.ParseIP(strings.TrimSpace(raw)); allowIPs && ip != nil && ip.To4() != nil && !strings.Contains(raw, ":") {
+			host, err = ip.To4().String(), nil
+		}
 		if err != nil {
 			return nil, fmt.Errorf("%s[%d]: %w", field, index, err)
 		}

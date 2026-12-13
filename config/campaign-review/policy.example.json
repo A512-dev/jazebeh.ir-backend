@@ -19,5 +19,7 @@
     "file": "prohibited-phrases.txt",
     "version": "REPLACE_ME"
   },
-  "brand_domains": {}
+  "brand_domains": {
+  "ایران": ["iran.ir"]
+  }
 }
