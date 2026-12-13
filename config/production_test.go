@@ -228,7 +228,7 @@ func TestSchedulerDeploymentDisablesCampaignReview(t *testing.T) {
 	}
 }
 
-func TestCampaignReviewPreviewKeepsExistingProxyTimeout(t *testing.T) {
+func TestCampaignReviewPreviewUsesGenericAPIProxyDefaults(t *testing.T) {
 	_, testFile, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("resolve test file path")
@@ -241,9 +241,9 @@ func TestCampaignReviewPreviewKeepsExistingProxyTimeout(t *testing.T) {
 			t.Fatal(err)
 		}
 		contents := string(data)
-		preview := regexp.MustCompile(`(?s)location ~ \^/api/v1/campaigns/\[\^/\]\+/test-send\$ \{([^}]*)\}`).FindStringSubmatch(contents)
-		if len(preview) != 2 || !strings.Contains(preview[1], "proxy_send_timeout 300s") || !strings.Contains(preview[1], "proxy_read_timeout 300s") {
-			t.Fatalf("%s is missing the 300-second /test-send proxy budget", name)
+		previewRoute := regexp.MustCompile(`location ~ \^/api/v1/campaigns/\[\^/\]\+/test-send\$`)
+		if previewRoute.MatchString(contents) {
+			t.Fatalf("%s must let /test-send use the generic API proxy defaults", name)
 		}
 		catchAll := regexp.MustCompile(`(?s)location ~ \^/api/ \{([^}]*)\}`).FindStringSubmatch(contents)
 		if len(catchAll) != 2 {

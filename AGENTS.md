@@ -45,3 +45,4 @@ Follow the command-output instructions in `/Users/mac/.codex/RTK.md` when availa
 
 - Write or update a related Markdown change note while changes are uncommitted.
 - Commit only with explicit user permission. When authorized, use small batches and clear commit messages, and include a Markdown file describing each batch.
+- For requested behavior or configuration changes, update every small affected source, configuration, test, and current documentation file needed to make the result consistent. Carry out the requested change instead of stopping at an explanation of the issue.

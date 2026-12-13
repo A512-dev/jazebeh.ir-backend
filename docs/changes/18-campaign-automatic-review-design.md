@@ -202,10 +202,10 @@ Completed changes:
   retained for later approval checks.
 
 Proxy behavior at Milestone 2: `/test-send` had no route-specific Nginx
-timeout, so it fell through to the generic `/api/` route and its shorter proxy
-budget. This was resolved by the Milestone 8 follow-up, which added a
-300-second route-specific `/test-send` location to the beta and staging
-templates; see the Milestone 8 section below.
+timeout, so it fell through to the generic `/api/` route. A Milestone 8
+follow-up temporarily added a 300-second route-specific `/test-send` location
+to the beta and staging templates. Change 22 removed that override; the
+endpoint now uses the generic `/api/` proxy defaults.
 
 Checks and results:
 - `gofmt` on changed Go files: pass.

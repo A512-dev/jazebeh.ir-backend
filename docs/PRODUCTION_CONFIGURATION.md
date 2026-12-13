@@ -171,8 +171,8 @@ opt out. Production remains disabled pending deployment verification; keep
 `CAMPAIGN_REVIEW_ENABLED`, `CAMPAIGN_REVIEW_TEST_ENABLED` and
 `CAMPAIGN_REVIEW_AI_ENABLED` false there until deployment verification has
 passed. `CAMPAIGN_REVIEW_TEST_ENABLED` refers only to the single-number
-`/test-send` preview, not campaigns with `phase=test`. The `/test-send` route
-has a 300-second proxy budget; keep `CAMPAIGN_REVIEW_TEST_TIMEOUT` below it.
+`/test-send` preview, not campaigns with `phase=test`. `/test-send` uses the
+generic `/api/` proxy location and its default proxy timeout settings.
 
 Campaign review AI ships disabled in production, so no prompt file is needed
 there and every finalized campaign continues to manual admin review. When the
