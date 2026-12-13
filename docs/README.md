@@ -54,6 +54,7 @@ Use these files when documentation and implementation differ:
 | [Jazebeh audience CSV import runbook](JAZEBEH_AUDIENCE_CSV_IMPORT_RUNBOOK.md) | Production procedure for validating, importing, monitoring, and verifying large mixed new/update audience exports |
 | [Resumable audience CSV batch import](JAZEBEH_AUDIENCE_CSV_BATCH_IMPORT_RUNBOOK.md) | Nightly 100,000-row atomic audience upserts that retain checkpointed progress while application services remain running |
 | [Smart Targeting API](smart-targeting-api.md) | Tag selection, exact capacity, Test sampling, and Execution ordering |
+| [Campaign review guide](campaign-review-guide.md) | Review rules, AI findings, approval safeguards, and test-send previews |
 | [Short-link and click-rate flow](../business_flow/SHORT_LINKS_AND_CLICK_RATE_README.md) | Local/external click collection, materialization, backfill, and monitoring limits |
 | [Normal-targeting campaign diagnostics](normal-targeting-campaign-diagnostics/) | Reporting and validation queries for standard campaign selection and delivery |
 | [Bale integration](bale.md) | Implemented Najva v2/Safir v3 client, batching, uploads, status, and retries |
