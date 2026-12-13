@@ -34,15 +34,15 @@ func NewCampaignMonitorRepository(db *gorm.DB) CampaignMonitorRepository {
 func (r *CampaignMonitorRepositoryImpl) ListNewCandidates(ctx context.Context, monitorType string, from, to time.Time, staleBefore time.Time) ([]*models.CampaignMonitorCandidate, error) {
 	var rows []*models.CampaignMonitorCandidate
 	err := r.db.WithContext(ctx).Raw(`
-		SELECT pc.id AS processed_campaign_id, pc.campaign_id, c.platform,
+		SELECT pc.id AS processed_campaign_id, pc.campaign_id,
+			COALESCE(NULLIF(LOWER(TRIM(pc.campaign_json ->> 'platform')), ''), 'sms') AS platform,
 			pc.created_at AS executed_at, pc.statistics, cardinality(pc.audience_ids) AS audience_count,
 			(SELECT COUNT(*) FROM short_link_clicks slc
 			 WHERE slc.campaign_id = pc.campaign_id AND NOT slc.is_test) AS total_clicks
 		FROM processed_campaigns pc
-		JOIN campaigns c ON c.id = pc.campaign_id
 		WHERE pc.is_current
 			AND pc.created_at >= ? AND pc.created_at < ?
-			AND c.platform IN ('sms', 'bale', 'rubika', 'splus')
+			AND COALESCE(NULLIF(LOWER(TRIM(pc.campaign_json ->> 'platform')), ''), 'sms') IN ('sms', 'bale', 'rubika', 'splus')
 			AND NOT EXISTS (
 				SELECT 1 FROM campaign_monitor_evaluations e
 				WHERE e.processed_campaign_id = pc.id
