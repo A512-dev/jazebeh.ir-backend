@@ -1,3 +1,5 @@
+// This file orchestrates campaign review stages and approval eligibility.
+// Campaign finalization and test-send integration live in campaign_flow.go.
 package businessflow
 
 import (
