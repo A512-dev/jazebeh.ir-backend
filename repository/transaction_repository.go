@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -340,6 +342,46 @@ func (r *TransactionRepositoryImpl) ByFilter(
 		return nil, err
 	}
 	return transactions, nil
+}
+
+// CampaignBilledPriceFactors returns the pricing factors frozen in the latest
+// campaign budget reservation. Keeping ledger selection and metadata decoding
+// here prevents business flows from depending on transaction persistence details.
+func (r *TransactionRepositoryImpl) CampaignBilledPriceFactors(
+	ctx context.Context,
+	campaignID uint,
+) (*float64, *float64, error) {
+	source, operation := "campaign_update", "reserve_budget"
+	rows, err := r.ByFilter(ctx, models.TransactionFilter{
+		CampaignID: &campaignID,
+		Source:     &source,
+		Operation:  &operation,
+	}, "id DESC", 1, 0)
+	if err != nil || len(rows) == 0 || rows[0] == nil {
+		return nil, nil, err
+	}
+	var metadata map[string]any
+	if err := json.Unmarshal(rows[0].Metadata, &metadata); err != nil {
+		return nil, nil, nil
+	}
+	line := transactionMetadataFloat(metadata["line_number_price_factor"])
+	segment := transactionMetadataFloat(metadata["segment_price_factor"])
+	return validTransactionPriceFactor(line), validTransactionPriceFactor(segment), nil
+}
+
+func transactionMetadataFloat(value any) *float64 {
+	factor, ok := value.(float64)
+	if !ok {
+		return nil
+	}
+	return &factor
+}
+
+func validTransactionPriceFactor(factor *float64) *float64 {
+	if factor == nil || *factor <= 0 || math.IsNaN(*factor) || math.IsInf(*factor, 0) {
+		return nil
+	}
+	return factor
 }
 
 // HasCompletedCampaignPartialRefund checks the financial ledger unscoped. A
