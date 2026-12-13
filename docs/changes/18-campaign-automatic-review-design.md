@@ -706,9 +706,10 @@ Still required before completion:
 - Configure and verify a destination-restricted staging egress proxy; default
   staging network isolation remains unchanged.
 - Deploy with Docker on the staging host and exercise approved, suspicious,
-  provider-failure, duplicate and uncertain preview through Nginx. Verify the
-  300-second proxy budget, notification at-most-once behavior, customer-wide
-  cooldown, and absence of pre-provider retries.
+  provider-failure, duplicate and uncertain preview through Nginx. Verify
+  `/test-send` uses the generic `/api/` proxy defaults, notification
+  at-most-once behavior, customer-wide cooldown, and absence of pre-provider
+  retries.
 - Extend production preflight as needed and record staging deployment and
   rollback evidence.
 
