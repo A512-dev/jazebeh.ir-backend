@@ -23,7 +23,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const campaignTestCooldown = 30 * time.Second
+const campaignTestCooldown = 5 * time.Second
 const asyncCampaignTestSendTimeout = 60 * time.Second
 
 // campaignTestSendDispatchFunc runs one already-built test message. The boolean
