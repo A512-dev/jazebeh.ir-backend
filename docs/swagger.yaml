@@ -2742,6 +2742,8 @@ definitions:
         items:
           $ref: '#/definitions/dto.DepositReceiptItem'
         type: array
+      pagination:
+        $ref: '#/definitions/dto.PaginationInfo'
     type: object
   dto.ListLatestSegmentPriceFactorsResponse:
     properties:
@@ -5544,7 +5546,7 @@ paths:
   /api/v1/admin/payments/deposit-receipts:
     get:
       description: Lists deposit receipts with optional filters, previews, and note
-        (including an empty note).
+        (including an empty note), with page metadata.
       parameters:
       - description: Receipt status (pending|approved|rejected)
         in: query
@@ -5562,11 +5564,19 @@ paths:
         in: query
         name: customer_name
         type: string
-      - description: Limit (default 50)
+      - description: Page number (default 1, minimum 1)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (default 50, minimum 1)
+        in: query
+        name: page_size
+        type: integer
+      - description: Legacy page size (default 50); use with offset
         in: query
         name: limit
         type: integer
-      - description: Offset
+      - description: Legacy zero-based offset; use with limit
         in: query
         name: offset
         type: integer
@@ -5587,7 +5597,7 @@ paths:
                   $ref: '#/definitions/dto.ListDepositReceiptsResponse'
               type: object
         "400":
-          description: Invalid language
+          description: Invalid query parameter
           schema:
             $ref: '#/definitions/dto.APIResponse'
         "401":

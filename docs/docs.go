@@ -2371,7 +2371,7 @@ const docTemplate = `{
         },
         "/api/v1/admin/payments/deposit-receipts": {
             "get": {
-                "description": "Lists deposit receipts with optional filters, previews, and note (including an empty note).",
+                "description": "Lists deposit receipts with optional filters, previews, and note (including an empty note), with page metadata.",
                 "produces": [
                     "application/json"
                 ],
@@ -2406,13 +2406,25 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "Limit (default 50)",
+                        "description": "Page number (default 1, minimum 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 50, minimum 1)",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Legacy page size (default 50); use with offset",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Offset",
+                        "description": "Legacy zero-based offset; use with limit",
                         "name": "offset",
                         "in": "query"
                     },
@@ -2443,7 +2455,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Invalid language",
+                        "description": "Invalid query parameter",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -14081,6 +14093,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/dto.DepositReceiptItem"
                     }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/dto.PaginationInfo"
                 }
             }
         },

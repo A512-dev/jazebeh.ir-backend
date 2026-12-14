@@ -286,29 +286,57 @@ func (h *PaymentAdminHandler) PreviewWalletChargeImpact(c fiber.Ctx) error {
 
 // ListDepositReceipts lists receipts with filters.
 // @Summary Admin list deposit receipts
-// @Description Lists deposit receipts with optional filters, previews, and note (including an empty note).
+// @Description Lists deposit receipts with optional filters, previews, and note (including an empty note), with page metadata.
 // @Tags Payments Admin
 // @Produce json
 // @Param status query string false "Receipt status (pending|approved|rejected)"
 // @Param lang query string false "Language filter (FA or EN)"
 // @Param customer_id query int false "Filter by customer ID"
 // @Param customer_name query string false "Filter by customer representative/company name"
-// @Param limit query int false "Limit (default 50)"
-// @Param offset query int false "Offset"
+// @Param page query int false "Page number (default 1, minimum 1)"
+// @Param page_size query int false "Page size (default 50, minimum 1)"
+// @Param limit query int false "Legacy page size (default 50); use with offset"
+// @Param offset query int false "Legacy zero-based offset; use with limit"
 // @Param order query string false "Order by clause (default id DESC)"
 // @Success 200 {object} dto.APIResponse{data=dto.ListDepositReceiptsResponse} "Receipts retrieved"
-// @Failure 400 {object} dto.APIResponse "Invalid language"
+// @Failure 400 {object} dto.APIResponse "Invalid query parameter"
 // @Failure 401 {object} dto.APIResponse "Unauthorized"
 // @Failure 500 {object} dto.APIResponse "Internal server error"
 // @Router /api/v1/admin/payments/deposit-receipts [get]
 func (h *PaymentAdminHandler) ListDepositReceipts(c fiber.Ctx) error {
 	status := c.Query("status")
 	lang := c.Query("lang")
-	limit, err := strconv.Atoi(c.Query("limit", "50"))
-	if err != nil || limit <= 0 {
-		return h.ErrorResponse(c, fiber.StatusBadRequest, "limit must be a positive integer", "INVALID_LIMIT", nil)
+	page := 1
+	if pageStr := c.Query("page"); pageStr != "" {
+		parsed, err := strconv.Atoi(pageStr)
+		if err != nil || parsed <= 0 {
+			return h.ErrorResponse(c, fiber.StatusBadRequest, "page must be a positive integer", "INVALID_PAGE", nil)
+		}
+		page = parsed
 	}
-	offset, err := strconv.Atoi(c.Query("offset", "0"))
+	pageSize := c.Query("page_size")
+	if pageSize == "" {
+		pageSize = c.Query("limit", "50")
+	}
+	limit, err := strconv.Atoi(pageSize)
+	if err != nil || limit <= 0 {
+		if c.Query("page_size") == "" {
+			return h.ErrorResponse(c, fiber.StatusBadRequest, "limit must be a positive integer", "INVALID_LIMIT", nil)
+		}
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "page_size must be a positive integer", "INVALID_PAGE_SIZE", nil)
+	}
+	offset := 0
+	if c.Query("page") != "" || c.Query("page_size") != "" {
+		if c.Query("offset") != "" || c.Query("limit") != "" {
+			return h.ErrorResponse(c, fiber.StatusBadRequest, "Use page and page_size or limit and offset, not both", "MIXED_PAGINATION_PARAMETERS", nil)
+		}
+		if page-1 > int(^uint(0)>>1)/limit {
+			return h.ErrorResponse(c, fiber.StatusBadRequest, "page is too large", "INVALID_PAGE", nil)
+		}
+		offset = (page - 1) * limit
+	} else if offsetStr := c.Query("offset"); offsetStr != "" {
+		offset, err = strconv.Atoi(offsetStr)
+	}
 	if err != nil || offset < 0 {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "offset must be a non-negative integer", "INVALID_OFFSET", nil)
 	}

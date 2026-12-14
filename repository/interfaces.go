@@ -323,15 +323,6 @@ type CryptoDepositRepository interface {
 	Update(ctx context.Context, deposit *models.CryptoDeposit) error
 }
 
-// DepositReceiptRepository defines data access for offline deposit receipts.
-type DepositReceiptRepository interface {
-	Save(ctx context.Context, receipt *models.DepositReceipt) error
-	Update(ctx context.Context, receipt *models.DepositReceipt) error
-	ByID(ctx context.Context, id uint) (*models.DepositReceipt, error)
-	ByUUID(ctx context.Context, uuid string) (*models.DepositReceipt, error)
-	List(ctx context.Context, f models.DepositReceiptFilter, limit, offset int, order string) ([]*models.DepositReceipt, error)
-}
-
 // AgencyDiscountRepository defines the interface for agency discount data access
 type AgencyDiscountRepository interface {
 	Repository[models.AgencyDiscount, models.AgencyDiscountFilter]
