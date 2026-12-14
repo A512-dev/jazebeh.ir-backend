@@ -127,13 +127,13 @@ func TestNormalizeSmartTargetingQueryDefaults(t *testing.T) {
 		wantDir   string
 	}{
 		{
-			name:      "execution with Test CTR fallback ordering",
+			name:      "execution defaults to persona fit",
 			evaluated: true,
 			execution: true,
-			wantSort:  "execution_default",
+			wantSort:  "bundle_persona_fit_score",
 			wantDir:   "desc",
 		},
-		{name: "execution without evaluation", evaluated: false, execution: true, wantSort: "execution_default", wantDir: "desc"},
+		{name: "execution without evaluation", evaluated: false, execution: true, wantSort: "database_order", wantDir: "asc"},
 		{name: "evaluated", evaluated: true, wantSort: "bundle_persona_fit_score", wantDir: "desc"},
 		{name: "not evaluated", evaluated: false, wantSort: "database_order", wantDir: "asc"},
 	}
@@ -180,12 +180,6 @@ func TestNormalizeSmartTargetingQueryValidation(t *testing.T) {
 		ErrSmartTargetingSearchTooLong,
 	) {
 		t.Fatalf("expected search-too-long, got %v", err)
-	}
-	if _, _, _, err := normalizeSmartTargetingQuery("", "execution_default", "desc", true, true); !errors.Is(
-		err,
-		ErrSmartTargetingSortInvalid,
-	) {
-		t.Fatalf("expected internal execution default to be rejected, got %v", err)
 	}
 }
 
@@ -615,8 +609,8 @@ func TestListTagsPopulatesSelectionForCampaignRoute(t *testing.T) {
 	if len(response.SelectedTagIDs) != 1 || response.SelectedTagIDs[0] != 5 {
 		t.Fatalf("selected tag IDs = %v, want [5]", response.SelectedTagIDs)
 	}
-	if response.EffectiveSortBy != "execution_default" || response.EffectiveSortDirection != "desc" {
-		t.Fatalf("execution ordering = (%q, %q), want execution_default desc",
+	if response.EffectiveSortBy != "bundle_persona_fit_score" || response.EffectiveSortDirection != "desc" {
+		t.Fatalf("execution ordering = (%q, %q), want bundle_persona_fit_score desc",
 			response.EffectiveSortBy, response.EffectiveSortDirection)
 	}
 }

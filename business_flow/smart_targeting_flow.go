@@ -116,10 +116,7 @@ func normalizeSmartTargetingQuery(
 	direction = strings.TrimSpace(strings.ToLower(direction))
 	defaultSort := sortBy == ""
 	if sortBy == "" {
-		if executionPhase {
-			sortBy = "execution_default"
-			direction = "desc"
-		} else if evaluationAvailable {
+		if evaluationAvailable {
 			sortBy = "bundle_persona_fit_score"
 			direction = "desc"
 		} else {
@@ -129,10 +126,6 @@ func normalizeSmartTargetingQuery(
 	}
 	switch sortBy {
 	case "tag_capacity", "test_phase_avg_ctr", "overall_avg_ctr", "test_phase_avg_atr", "overall_avg_atr":
-	case "execution_default":
-		if !defaultSort || !executionPhase {
-			return "", "", "", ErrSmartTargetingSortInvalid
-		}
 	case "bundle_persona_fit_score":
 		if !evaluationAvailable {
 			return "", "", "", ErrSmartTargetingScoreUnavailable
@@ -362,9 +355,7 @@ func (s *SmartTargetingFlowImpl) ListBundleTags(
 		return nil, NewBusinessError("SMART_TARGETING_EVALUATION_LOOKUP_FAILED", "Failed to lookup bundle evaluation", err)
 	}
 	response, err := s.listAvailableTags(ctx, req, smartTargetingTagListSource{
-		bundleID: bundle.ID,
-		// Execution-phase ordering stays campaign-route-only, so the bundle
-		// table keeps its existing default even for Execution campaigns.
+		bundleID:            bundle.ID,
 		campaignID:          campaignID,
 		evaluationAvailable: evaluated,
 		usedInCampaignOnly:  req.UsedInCampaignOnly && campaignID != 0,

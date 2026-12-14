@@ -105,7 +105,10 @@ available_tags.tag_id ASC`, nil
 	default:
 		return "", fmt.Errorf("invalid sort field")
 	}
-	return expression + " " + direction + " NULLS LAST, available_tags.tag_id ASC", nil
+	if sortBy == "bundle_persona_fit_score" {
+		return expression + " " + direction + " NULLS LAST, available_tags.tag_id ASC", nil
+	}
+	return expression + " " + direction + " NULLS LAST, available_tags.bundle_persona_fit_score " + direction + " NULLS LAST, available_tags.tag_id ASC", nil
 }
 
 // availableSmartTagsQuery exposes exactly one coherent tag source per bundle.
