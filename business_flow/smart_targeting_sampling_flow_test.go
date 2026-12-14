@@ -136,6 +136,7 @@ func (s *samplingSelectedTagRepositoryStub) ListAvailable(
 	campaignID uint,
 	_ string,
 	capacity *int64,
+	_, _, _ *float64,
 	usedInCampaignOnly bool,
 	_ string,
 	_ string,

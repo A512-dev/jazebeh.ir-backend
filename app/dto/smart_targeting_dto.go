@@ -42,11 +42,15 @@ type ListSmartTargetingTagsRequest struct {
 	// Capacity, when present, returns only tags whose capacity is strictly
 	// greater than this value. A pointer keeps an omitted filter distinct from
 	// a zero-capacity threshold.
-	Capacity      *int64
-	SortBy        string
-	SortDirection string
-	Page          int
-	PageSize      int
+	Capacity *int64
+	// Minimum metric filters are inclusive and omitted when nil.
+	MinBundlePersonaFitScore *float64
+	MinTestPhaseAvgCTR       *float64
+	MinOverallAvgCTR         *float64
+	SortBy                   string
+	SortDirection            string
+	Page                     int
+	PageSize                 int
 }
 
 // SmartTargetingTagItem is one selectable tag row. Evaluated bundles expose

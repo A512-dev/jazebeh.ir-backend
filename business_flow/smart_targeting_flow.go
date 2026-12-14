@@ -193,6 +193,19 @@ func (s *SmartTargetingFlowImpl) listAvailableTags(
 	source smartTargetingTagListSource,
 	offset int,
 ) (*dto.ListSmartTargetingTagsResponse, error) {
+	if req.MinBundlePersonaFitScore != nil {
+		if *req.MinBundlePersonaFitScore < 0 || *req.MinBundlePersonaFitScore > 100 {
+			return nil, NewBusinessError("SMART_TARGETING_MINIMUM_INVALID", ErrSmartTargetingMinimumInvalid.Error(), ErrSmartTargetingMinimumInvalid)
+		}
+		if !source.evaluationAvailable {
+			return nil, NewBusinessError("SMART_TARGETING_QUERY_INVALID", ErrSmartTargetingScoreUnavailable.Error(), ErrSmartTargetingScoreUnavailable)
+		}
+	}
+	for _, threshold := range []*float64{req.MinTestPhaseAvgCTR, req.MinOverallAvgCTR} {
+		if threshold != nil && (*threshold < 0 || *threshold > 1) {
+			return nil, NewBusinessError("SMART_TARGETING_MINIMUM_INVALID", ErrSmartTargetingMinimumInvalid.Error(), ErrSmartTargetingMinimumInvalid)
+		}
+	}
 	// it gives this error after this method is called "smart targeting sort field or direction is invalid"
 	search, sortBy, direction, err := normalizeSmartTargetingQuery(
 		req.Search,
@@ -210,6 +223,9 @@ func (s *SmartTargetingFlowImpl) listAvailableTags(
 		source.campaignID,
 		search,
 		req.Capacity,
+		req.MinBundlePersonaFitScore,
+		req.MinTestPhaseAvgCTR,
+		req.MinOverallAvgCTR,
 		source.usedInCampaignOnly,
 		sortBy,
 		direction,

@@ -171,6 +171,7 @@ func (r *CampaignSelectedTagRepositoryImpl) baseAvailableQuery(
 	bundleID uint,
 	search string,
 	capacity *int64,
+	minBundlePersonaFitScore, minTestPhaseAvgCTR, minOverallAvgCTR *float64,
 ) *gorm.DB {
 	query := availableSmartTagsQuery(r.getDB(ctx), bundleID).
 		Joins(`LEFT JOIN tag_test_phase_performance_summaries AS tag_test_summary
@@ -182,6 +183,15 @@ func (r *CampaignSelectedTagRepositoryImpl) baseAvailableQuery(
 	query = applySmartTagSearch(query, search)
 	if capacity != nil {
 		query = query.Where("available_tags.tag_audience_count > ?", *capacity)
+	}
+	if minBundlePersonaFitScore != nil {
+		query = query.Where("available_tags.bundle_persona_fit_score >= ?", *minBundlePersonaFitScore)
+	}
+	if minTestPhaseAvgCTR != nil {
+		query = query.Where("tag_test_summary.test_phase_avg_ctr >= ?", *minTestPhaseAvgCTR)
+	}
+	if minOverallAvgCTR != nil {
+		query = query.Where("tag_overall_summary.overall_avg_ctr >= ?", *minOverallAvgCTR)
 	}
 	return query
 }
@@ -262,6 +272,7 @@ func (r *CampaignSelectedTagRepositoryImpl) ListAvailable(
 	bundleID, campaignID uint,
 	search string,
 	capacity *int64,
+	minBundlePersonaFitScore, minTestPhaseAvgCTR, minOverallAvgCTR *float64,
 	usedInCampaignOnly bool,
 	sortBy, sortDirection string,
 	limit, offset int,
@@ -272,7 +283,7 @@ func (r *CampaignSelectedTagRepositoryImpl) ListAvailable(
 	}
 
 	countQuery := applyCampaignSelectionFilter(
-		r.baseAvailableQuery(ctx, bundleID, search, capacity),
+		r.baseAvailableQuery(ctx, bundleID, search, capacity, minBundlePersonaFitScore, minTestPhaseAvgCTR, minOverallAvgCTR),
 		campaignID,
 		bundleID,
 		usedInCampaignOnly,
@@ -283,7 +294,7 @@ func (r *CampaignSelectedTagRepositoryImpl) ListAvailable(
 	}
 
 	rows := make([]*models.SmartTargetingTagRow, 0)
-	query := r.listAvailableRowsQuery(ctx, bundleID, campaignID, search, capacity, order, usedInCampaignOnly)
+	query := r.listAvailableRowsQuery(ctx, bundleID, campaignID, search, capacity, minBundlePersonaFitScore, minTestPhaseAvgCTR, minOverallAvgCTR, order, usedInCampaignOnly)
 	if limit > 0 {
 		query = query.Limit(limit)
 	}
@@ -309,11 +320,12 @@ func (r *CampaignSelectedTagRepositoryImpl) listAvailableRowsQuery(
 	bundleID, campaignID uint,
 	search string,
 	capacity *int64,
+	minBundlePersonaFitScore, minTestPhaseAvgCTR, minOverallAvgCTR *float64,
 	order string,
 	usedInCampaignOnly bool,
 ) *gorm.DB {
 	query := applyCampaignSelectionFilter(
-		r.baseAvailableQuery(ctx, bundleID, search, capacity),
+		r.baseAvailableQuery(ctx, bundleID, search, capacity, minBundlePersonaFitScore, minTestPhaseAvgCTR, minOverallAvgCTR),
 		campaignID,
 		bundleID,
 		usedInCampaignOnly,
@@ -374,7 +386,7 @@ func (r *CampaignSelectedTagRepositoryImpl) ListAvailableTagIDs(
 		return nil, err
 	}
 	var ids []uint
-	query := applyActionTagMetrics(r.baseAvailableQuery(ctx, bundleID, search, nil), bundleID).Select("available_tags.tag_id").Order(order)
+	query := applyActionTagMetrics(r.baseAvailableQuery(ctx, bundleID, search, nil, nil, nil, nil), bundleID).Select("available_tags.tag_id").Order(order)
 	if limit > 0 {
 		query = query.Limit(limit)
 	}
