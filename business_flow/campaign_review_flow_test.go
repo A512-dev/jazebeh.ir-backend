@@ -929,30 +929,31 @@ func TestReviewInputKeepsAvailablePricingFacts(t *testing.T) {
 
 type reviewPriceTransactionRepo struct {
 	repository.TransactionRepository
-	rows []*models.Transaction
-	err  error
+	line, segment *float64
+	err           error
 }
 
-func (r reviewPriceTransactionRepo) ByFilter(_ context.Context, filter models.TransactionFilter, _ string, _, _ int) ([]*models.Transaction, error) {
-	if filter.CampaignID == nil || *filter.CampaignID != 41 || filter.Source == nil || *filter.Source != "campaign_update" || filter.Operation == nil || *filter.Operation != "reserve_budget" {
-		return nil, errors.New("wrong filter")
+func (r reviewPriceTransactionRepo) CampaignBilledPriceFactors(_ context.Context, campaignID uint) (*float64, *float64, error) {
+	if campaignID != 41 {
+		return nil, nil, errors.New("wrong campaign ID")
 	}
-	return r.rows, r.err
+	return r.line, r.segment, r.err
 }
 func TestReviewPriceFactsUseFinalizationMetadata(t *testing.T) {
 	for _, tc := range []struct {
-		name, metadata        string
+		name                  string
+		line, segment         *float64
 		failure               bool
 		wantLine, wantSegment bool
 	}{
-		{"both", `{"line_number_price_factor":1.5,"segment_price_factor":1}`, false, true, true},
-		{"partial", `{"line_number_price_factor":1.5}`, false, true, false},
-		{"invalid", `{"line_number_price_factor":0,"segment_price_factor":-1}`, false, false, false},
-		{"malformed", `{`, false, false, false},
-		{"repository failure", `{}`, true, false, false},
+		{"both", floatPtr(1.5), floatPtr(1), false, true, true},
+		{"partial", floatPtr(1.5), nil, false, true, false},
+		{"invalid", nil, nil, false, false, false},
+		{"malformed", nil, nil, false, false, false},
+		{"repository failure", floatPtr(1.5), floatPtr(1), true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			repo := reviewPriceTransactionRepo{rows: []*models.Transaction{{Metadata: json.RawMessage(tc.metadata)}}}
+			repo := reviewPriceTransactionRepo{line: tc.line, segment: tc.segment}
 			if tc.failure {
 				repo.err = errors.New("unavailable")
 			}
