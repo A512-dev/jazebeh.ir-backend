@@ -117,7 +117,7 @@ func TestBaseAvailableSmartTagsQueryReadsMaterializedTestPerformance(t *testing.
 	repo := &CampaignSelectedTagRepositoryImpl{db: db}
 
 	var rows []uint
-	statement := repo.baseAvailableQuery(t.Context(), 42, "", nil).
+	statement := repo.baseAvailableQuery(t.Context(), 42, "", nil, nil, nil, nil).
 		Select("available_tags.tag_id").
 		Order("tag_test_summary.test_phase_avg_ctr DESC NULLS LAST").
 		Find(&rows).Statement
@@ -149,7 +149,7 @@ func TestBaseAvailableSmartTagsQueryFiltersCapacityStrictly(t *testing.T) {
 	repo := &CampaignSelectedTagRepositoryImpl{db: db}
 	capacity := int64(100)
 	var rows []uint
-	statement := repo.baseAvailableQuery(t.Context(), 42, "", &capacity).
+	statement := repo.baseAvailableQuery(t.Context(), 42, "", &capacity, nil, nil, nil).
 		Select("available_tags.tag_id").
 		Find(&rows).Statement
 	if statement.Error != nil {
@@ -214,7 +214,7 @@ func TestCampaignTestPerformanceJoinIsBundleScoped(t *testing.T) {
 	repo := &CampaignSelectedTagRepositoryImpl{db: db}
 
 	var rows []uint
-	statement := applyCampaignTestPerformance(repo.baseAvailableQuery(t.Context(), 42, "", nil), 77, 42).
+	statement := applyCampaignTestPerformance(repo.baseAvailableQuery(t.Context(), 42, "", nil, nil, nil, nil), 77, 42).
 		Select("available_tags.tag_id").
 		Find(&rows).Statement
 	if statement.Error != nil {
@@ -243,7 +243,7 @@ func TestListAvailableProjectsSchedulerRuntimeUsedInBundleFlag(t *testing.T) {
 	repo := &CampaignSelectedTagRepositoryImpl{db: db}
 
 	var rows []*models.SmartTargetingTagRow
-	statement := repo.listAvailableRowsQuery(t.Context(), 42, 77, "", nil, "available_tags.tag_id ASC", false).
+	statement := repo.listAvailableRowsQuery(t.Context(), 42, 77, "", nil, nil, nil, nil, "available_tags.tag_id ASC", false).
 		Limit(20).
 		Find(&rows).Statement
 	if statement.Error != nil {
@@ -354,7 +354,7 @@ func TestListAvailableRowsQueryProjectsCampaignSelectionState(t *testing.T) {
 	repo := &CampaignSelectedTagRepositoryImpl{db: db}
 
 	var rows []*models.SmartTargetingTagRow
-	statement := repo.listAvailableRowsQuery(t.Context(), 42, 77, "", nil, "available_tags.tag_id ASC", false).
+	statement := repo.listAvailableRowsQuery(t.Context(), 42, 77, "", nil, nil, nil, nil, "available_tags.tag_id ASC", false).
 		Find(&rows).Statement
 	if statement.Error != nil {
 		t.Fatalf("build campaign-aware available-tag query: %v", statement.Error)
@@ -393,7 +393,7 @@ func TestListAvailableRowsQueryFiltersSelectionBeforePagination(t *testing.T) {
 	repo := &CampaignSelectedTagRepositoryImpl{db: db}
 
 	var rows []*models.SmartTargetingTagRow
-	statement := repo.listAvailableRowsQuery(t.Context(), 42, 77, "", nil, "available_tags.tag_id ASC", true).
+	statement := repo.listAvailableRowsQuery(t.Context(), 42, 77, "", nil, nil, nil, nil, "available_tags.tag_id ASC", true).
 		Limit(20).
 		Offset(40).
 		Find(&rows).Statement
@@ -442,7 +442,7 @@ func TestApplyCampaignSelectionFilterSkipsCountQueryWithoutFlag(t *testing.T) {
 	repo := &CampaignSelectedTagRepositoryImpl{db: db}
 
 	var total int64
-	unfiltered := applyCampaignSelectionFilter(repo.baseAvailableQuery(t.Context(), 42, "", nil), 77, 42, false).
+	unfiltered := applyCampaignSelectionFilter(repo.baseAvailableQuery(t.Context(), 42, "", nil, nil, nil, nil), 77, 42, false).
 		Count(&total).Statement
 	if unfiltered.Error != nil {
 		t.Fatalf("build unfiltered count query: %v", unfiltered.Error)
@@ -454,7 +454,7 @@ func TestApplyCampaignSelectionFilterSkipsCountQueryWithoutFlag(t *testing.T) {
 		t.Fatalf("unfiltered count binds = %#v, want %#v", unfiltered.Vars, want)
 	}
 
-	filtered := applyCampaignSelectionFilter(repo.baseAvailableQuery(t.Context(), 42, "", nil), 77, 42, true).
+	filtered := applyCampaignSelectionFilter(repo.baseAvailableQuery(t.Context(), 42, "", nil, nil, nil, nil), 77, 42, true).
 		Count(&total).Statement
 	if filtered.Error != nil {
 		t.Fatalf("build filtered count query: %v", filtered.Error)
