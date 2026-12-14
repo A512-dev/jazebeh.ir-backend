@@ -151,6 +151,7 @@ func NewPaymentHandler(
 	// Setup custom validations
 	handler.setupCustomValidations()
 	handler.validator.RegisterAlias("max_payment_amount", "max="+strconv.FormatUint(utils.MaxPaymentAmountWithTax, 10))
+	handler.validator.RegisterAlias("max_deposit_receipt_amount", "max="+strconv.FormatUint(utils.MaxDepositReceiptAmountWithTax, 10))
 
 	return handler
 }

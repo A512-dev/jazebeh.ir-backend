@@ -294,6 +294,7 @@ definitions:
         maxLength: 1000
         type: string
       amount_with_tax:
+        maximum: 2200000000
         minimum: 1000
         type: integer
       customer_id:
@@ -1008,6 +1009,7 @@ definitions:
   dto.AdminPreviewWalletChargeImpactRequest:
     properties:
       amount_with_tax:
+        maximum: 2200000000
         minimum: 1000
         type: integer
       customer_id:
@@ -2003,6 +2005,7 @@ definitions:
     properties:
       amount:
         description: Amount including tax in tomans
+        maximum: 2200000000
         minimum: 1000
         type: integer
       lang:
@@ -3457,6 +3460,7 @@ definitions:
   dto.SubmitDepositReceiptRequest:
     properties:
       amount:
+        maximum: 8800000000
         minimum: 1000
         type: integer
       content_type:

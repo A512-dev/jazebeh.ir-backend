@@ -9925,6 +9925,7 @@ const docTemplate = `{
                 },
                 "amount_with_tax": {
                     "type": "integer",
+                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "customer_id": {
@@ -11001,6 +11002,7 @@ const docTemplate = `{
             "properties": {
                 "amount_with_tax": {
                     "type": "integer",
+                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "customer_id": {
@@ -12477,6 +12479,7 @@ const docTemplate = `{
                 "amount": {
                     "description": "Amount including tax in tomans",
                     "type": "integer",
+                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "lang": {
@@ -14601,6 +14604,7 @@ const docTemplate = `{
             "properties": {
                 "amount": {
                     "type": "integer",
+                    "maximum": 8800000000,
                     "minimum": 1000
                 },
                 "content_type": {

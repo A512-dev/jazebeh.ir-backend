@@ -9914,6 +9914,7 @@
                 },
                 "amount_with_tax": {
                     "type": "integer",
+                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "customer_id": {
@@ -10990,6 +10991,7 @@
             "properties": {
                 "amount_with_tax": {
                     "type": "integer",
+                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "customer_id": {
@@ -12466,6 +12468,7 @@
                 "amount": {
                     "description": "Amount including tax in tomans",
                     "type": "integer",
+                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "lang": {
@@ -14590,6 +14593,7 @@
             "properties": {
                 "amount": {
                     "type": "integer",
+                    "maximum": 8800000000,
                     "minimum": 1000
                 },
                 "content_type": {

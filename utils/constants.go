@@ -49,6 +49,9 @@ const (
 
 	// MaxPaymentAmountWithTax is 2 billion toman before 10% tax.
 	MaxPaymentAmountWithTax uint64 = 2_200_000_000
+
+	// MaxDepositReceiptAmountWithTax is 8 billion toman before 10% tax.
+	MaxDepositReceiptAmountWithTax uint64 = 8_800_000_000
 )
 
 const (
