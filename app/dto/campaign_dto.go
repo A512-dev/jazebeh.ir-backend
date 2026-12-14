@@ -349,6 +349,7 @@ type AdminGetCampaignResponse struct {
 	LineNumber            *string        `json:"line_number,omitempty"              validate:"omitempty"`
 	MediaUUID             *uuid.UUID     `json:"media_uuid,omitempty"`
 	PlatformSettingsID    *uint          `json:"platform_settings_id,omitempty"`
+	PlatformSettingsName  *string        `json:"platform_settings_name,omitempty"`
 	Platform              string         `json:"platform"`
 	PlatformBasePrice     *uint64        `json:"platform_base_price,omitempty"`
 	Budget                *uint64        `json:"budget,omitempty"                   validate:"omitempty"`
@@ -356,6 +357,8 @@ type AdminGetCampaignResponse struct {
 	SegmentPriceFactor    float64        `json:"segment_price_factor,omitempty"`
 	LineNumberPriceFactor float64        `json:"line_number_price_factor,omitempty"`
 	Statistics            map[string]any `json:"statistics,omitempty"`
+	TotalSent             *uint64        `json:"total_sent,omitempty"`
+	TotalDelivered        *uint64        `json:"total_delivered,omitempty"`
 	TotalClicks           *int64         `json:"total_clicks,omitempty"`
 	ClickRate             *float64       `json:"click_rate,omitempty"`
 	NumAudience           *uint64        `json:"num_audience,omitempty"`

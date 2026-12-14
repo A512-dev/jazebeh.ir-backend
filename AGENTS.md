@@ -19,6 +19,8 @@ Use `gofmt` formatting and standard Go naming: exported identifiers use PascalCa
 
 ## Layer Boundaries
 
+Keep HTTP handlers focused on request parsing, invoking business-flow interfaces, and formatting responses. Do not import or expose domain or persistence models in handlers; pass purpose-built DTOs or business-flow result types across the boundary. Keep business decisions and orchestration in business flows, persistence in repositories, and wire dependencies at the composition root.
+
 Business flows orchestrate use cases and must access persisted data only through interfaces and implementations in `repository/`. Do not put SQL, ORM queries, database handles, or persistence-specific filtering and decoding in `business_flow/`; add the needed operation to a repository interface and implement it in `repository/` instead. Keep database access out of services and handlers as well; wire repository dependencies at the application composition root.
 
 ## Commits & Pull Requests

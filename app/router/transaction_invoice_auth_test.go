@@ -87,6 +87,10 @@ type invoiceStubCampaignAdminHandlerInterface struct {
 	handlers.CampaignAdminHandlerInterface
 }
 
+func (invoiceStubCampaignAdminHandlerInterface) CampaignResource(_ string, next fiber.Handler) fiber.Handler {
+	return next
+}
+
 func (invoiceStubCampaignAdminHandlerInterface) GetCampaignReview(c fiber.Ctx) error {
 	return c.SendStatus(204)
 }

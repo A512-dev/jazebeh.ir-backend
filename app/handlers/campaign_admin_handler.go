@@ -19,6 +19,7 @@ import (
 
 // CampaignAdminHandlerInterface defines the contract for campaign admin handlers
 type CampaignAdminHandlerInterface interface {
+	CampaignResource(resource string, next fiber.Handler) fiber.Handler
 	ListCampaigns(c fiber.Ctx) error
 	GetCampaign(c fiber.Ctx) error
 	GetCampaignReview(c fiber.Ctx) error
@@ -656,4 +657,82 @@ func (h *CampaignAdminHandler) createRequestContextWithTimeout(
 func (h *CampaignAdminHandler) setupCustomValidations() {
 	// Add custom validation rules if needed
 	// Example: h.validator.RegisterValidation("custom_rule", customValidationFunc)
+}
+
+// adminCampaignParams substitutes only trusted, server-resolved path parameters.
+type adminCampaignParams struct {
+	fiber.Ctx
+	params map[string]string
+}
+
+func (c *adminCampaignParams) Params(key string, defaults ...string) string {
+	if value, ok := c.params[key]; ok {
+		return value
+	}
+	return c.Ctx.Params(key, defaults...)
+}
+
+// CampaignResource adapts an existing customer read handler for an authorized admin.
+func (h *CampaignAdminHandler) CampaignResource(resource string, next fiber.Handler) fiber.Handler {
+	return func(c fiber.Ctx) error { return h.ReadCampaignResource(c, resource, next) }
+}
+
+// ReadCampaignResource adapts customer read handlers after admin authorization.
+// @Summary Read campaign report resources as an administrator
+// @Description Requires campaign:read. Bundle, action metrics and tags use the corresponding customer response shapes; exports return the existing XLSX or CSV file.
+// @Tags Admin Campaigns
+// @Security BearerAuth
+// @Param id path int true "Campaign ID"
+// @Param selected_campaign_uuid query string false "Must match the selected campaign UUID (tags only)"
+// @Param used_in_campaign query bool false "Filter to selected campaign tags (tags only)"
+// @Param page query int false "Page (tags only)"
+// @Param page_size query int false "Page size (tags only)"
+// @Param search query string false "Tag search (tags only)"
+// @Param capacity query int false "Minimum capacity (tags only)"
+// @Param sort_by query string false "Sort field (tags only)"
+// @Param sort_direction query string false "Sort direction (tags only)"
+// @Success 200 {object} dto.APIResponse
+// @Failure 400 {object} dto.APIResponse
+// @Failure 401 {object} dto.APIResponse
+// @Failure 403 {object} dto.APIResponse
+// @Failure 404 {object} dto.APIResponse
+// @Router /api/v1/admin/campaigns/{id}/bundle [get]
+// @Router /api/v1/admin/campaigns/{id}/action-metrics [get]
+// @Router /api/v1/admin/campaigns/{id}/smart-targeting/tags [get]
+// @Router /api/v1/admin/campaigns/{id}/export [get]
+// @Router /api/v1/admin/campaigns/{id}/click-report [get]
+func (h *CampaignAdminHandler) ReadCampaignResource(c fiber.Ctx, resource string, next fiber.Handler) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
+	if err != nil || id == 0 {
+		return h.ErrorResponse(c, 400, "Invalid campaign ID", "INVALID_CAMPAIGN_ID", nil)
+	}
+
+	ctx, cancel := h.createRequestContextWithTimeout(c, c.Path(), 30*time.Second)
+	defer cancel()
+	campaign, err := h.campaignFlow.ResolveCampaignForAdminRead(ctx, uint(id))
+	if businessflow.IsCampaignNotFound(err) {
+		return h.ErrorResponse(c, 404, "Campaign not found", "CAMPAIGN_NOT_FOUND", nil)
+	}
+	if err != nil {
+		return h.ErrorResponse(c, 500, "Failed to get campaign", "ADMIN_GET_CAMPAIGN_FAILED", nil)
+	}
+	if campaign == nil || campaign.CustomerID == 0 {
+		return h.ErrorResponse(c, 404, "Campaign not found", "CAMPAIGN_NOT_FOUND", nil)
+	}
+	params := map[string]string{"uuid": campaign.CampaignUUID}
+	if resource == "bundle" || resource == "tags" {
+		if campaign.BundleID == nil || *campaign.BundleID == 0 {
+			return h.ErrorResponse(c, 404, "Campaign bundle not found", "BUNDLE_NOT_FOUND", nil)
+		}
+		params["id"] = strconv.FormatUint(uint64(*campaign.BundleID), 10)
+	}
+	if resource == "tags" {
+		selected := c.Query("selected_campaign_uuid")
+		if selected != "" && !strings.EqualFold(selected, campaign.CampaignUUID) {
+			return h.ErrorResponse(c, 400, "Selected campaign does not match campaign", "INVALID_SELECTED_CAMPAIGN", nil)
+		}
+	}
+	c.Locals("customer_id", campaign.CustomerID)
+	defer c.Locals("customer_id", nil)
+	return next(&adminCampaignParams{Ctx: c, params: params})
 }

@@ -768,6 +768,8 @@ definitions:
         type: integer
       platform_settings_id:
         type: integer
+      platform_settings_name:
+        type: string
       review_summary:
         $ref: '#/definitions/dto.AdminCampaignReviewSummary'
       sample_size_per_tag:
@@ -794,6 +796,10 @@ definitions:
       title:
         type: string
       total_clicks:
+        type: integer
+      total_delivered:
+        type: integer
+      total_sent:
         type: integer
       updated_at:
         type: string
@@ -4356,6 +4362,282 @@ paths:
       summary: Admin Get Campaign
       tags:
       - Admin Campaigns
+  /api/v1/admin/campaigns/{id}/action-metrics:
+    get:
+      description: Requires campaign:read. Bundle, action metrics and tags use the
+        corresponding customer response shapes; exports return the existing XLSX or
+        CSV file.
+      parameters:
+      - description: Campaign ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Must match the selected campaign UUID (tags only)
+        in: query
+        name: selected_campaign_uuid
+        type: string
+      - description: Filter to selected campaign tags (tags only)
+        in: query
+        name: used_in_campaign
+        type: boolean
+      - description: Page (tags only)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (tags only)
+        in: query
+        name: page_size
+        type: integer
+      - description: Tag search (tags only)
+        in: query
+        name: search
+        type: string
+      - description: Minimum capacity (tags only)
+        in: query
+        name: capacity
+        type: integer
+      - description: Sort field (tags only)
+        in: query
+        name: sort_by
+        type: string
+      - description: Sort direction (tags only)
+        in: query
+        name: sort_direction
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Read campaign report resources as an administrator
+      tags:
+      - Admin Campaigns
+  /api/v1/admin/campaigns/{id}/bundle:
+    get:
+      description: Requires campaign:read. Bundle, action metrics and tags use the
+        corresponding customer response shapes; exports return the existing XLSX or
+        CSV file.
+      parameters:
+      - description: Campaign ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Must match the selected campaign UUID (tags only)
+        in: query
+        name: selected_campaign_uuid
+        type: string
+      - description: Filter to selected campaign tags (tags only)
+        in: query
+        name: used_in_campaign
+        type: boolean
+      - description: Page (tags only)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (tags only)
+        in: query
+        name: page_size
+        type: integer
+      - description: Tag search (tags only)
+        in: query
+        name: search
+        type: string
+      - description: Minimum capacity (tags only)
+        in: query
+        name: capacity
+        type: integer
+      - description: Sort field (tags only)
+        in: query
+        name: sort_by
+        type: string
+      - description: Sort direction (tags only)
+        in: query
+        name: sort_direction
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Read campaign report resources as an administrator
+      tags:
+      - Admin Campaigns
+  /api/v1/admin/campaigns/{id}/click-report:
+    get:
+      description: Requires campaign:read. Bundle, action metrics and tags use the
+        corresponding customer response shapes; exports return the existing XLSX or
+        CSV file.
+      parameters:
+      - description: Campaign ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Must match the selected campaign UUID (tags only)
+        in: query
+        name: selected_campaign_uuid
+        type: string
+      - description: Filter to selected campaign tags (tags only)
+        in: query
+        name: used_in_campaign
+        type: boolean
+      - description: Page (tags only)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (tags only)
+        in: query
+        name: page_size
+        type: integer
+      - description: Tag search (tags only)
+        in: query
+        name: search
+        type: string
+      - description: Minimum capacity (tags only)
+        in: query
+        name: capacity
+        type: integer
+      - description: Sort field (tags only)
+        in: query
+        name: sort_by
+        type: string
+      - description: Sort direction (tags only)
+        in: query
+        name: sort_direction
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Read campaign report resources as an administrator
+      tags:
+      - Admin Campaigns
+  /api/v1/admin/campaigns/{id}/export:
+    get:
+      description: Requires campaign:read. Bundle, action metrics and tags use the
+        corresponding customer response shapes; exports return the existing XLSX or
+        CSV file.
+      parameters:
+      - description: Campaign ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Must match the selected campaign UUID (tags only)
+        in: query
+        name: selected_campaign_uuid
+        type: string
+      - description: Filter to selected campaign tags (tags only)
+        in: query
+        name: used_in_campaign
+        type: boolean
+      - description: Page (tags only)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (tags only)
+        in: query
+        name: page_size
+        type: integer
+      - description: Tag search (tags only)
+        in: query
+        name: search
+        type: string
+      - description: Minimum capacity (tags only)
+        in: query
+        name: capacity
+        type: integer
+      - description: Sort field (tags only)
+        in: query
+        name: sort_by
+        type: string
+      - description: Sort direction (tags only)
+        in: query
+        name: sort_direction
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Read campaign report resources as an administrator
+      tags:
+      - Admin Campaigns
   /api/v1/admin/campaigns/{id}/review:
     get:
       parameters:
@@ -4393,6 +4675,75 @@ paths:
           schema:
             $ref: '#/definitions/dto.APIResponse'
       summary: Admin Get Campaign Review
+      tags:
+      - Admin Campaigns
+  /api/v1/admin/campaigns/{id}/smart-targeting/tags:
+    get:
+      description: Requires campaign:read. Bundle, action metrics and tags use the
+        corresponding customer response shapes; exports return the existing XLSX or
+        CSV file.
+      parameters:
+      - description: Campaign ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Must match the selected campaign UUID (tags only)
+        in: query
+        name: selected_campaign_uuid
+        type: string
+      - description: Filter to selected campaign tags (tags only)
+        in: query
+        name: used_in_campaign
+        type: boolean
+      - description: Page (tags only)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (tags only)
+        in: query
+        name: page_size
+        type: integer
+      - description: Tag search (tags only)
+        in: query
+        name: search
+        type: string
+      - description: Minimum capacity (tags only)
+        in: query
+        name: capacity
+        type: integer
+      - description: Sort field (tags only)
+        in: query
+        name: sort_by
+        type: string
+      - description: Sort direction (tags only)
+        in: query
+        name: sort_direction
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Read campaign report resources as an administrator
       tags:
       - Admin Campaigns
   /api/v1/admin/campaigns/approve:
