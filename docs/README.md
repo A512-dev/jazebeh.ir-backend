@@ -18,7 +18,7 @@ The application is a Go 1.26 service built on Fiber v3, GORM, PostgreSQL, and Re
 - Prometheus metrics, Grafana dashboards, structured/rotated logs, request IDs, and Sentry-compatible GlitchTip reporting.
 
 The checked-in aggregate migration manifest currently ends at
-`0183_create_campaign_monitoring.sql`. Recent schema work includes globally
+`0186_add_campaign_review_auto_approval_audit.sql`. Recent schema work includes globally
 blocked campaign audiences and durable campaign delivery/click-integrity
 monitoring. Treat the aggregate manifest as the authoritative migration history
 before operating on an existing database.
@@ -52,6 +52,7 @@ Use these files when documentation and implementation differ:
 | [Jazebeh audience CSV import runbook](JAZEBEH_AUDIENCE_CSV_IMPORT_RUNBOOK.md) | Production procedure for validating, importing, monitoring, and verifying large mixed new/update audience exports |
 | [Resumable audience CSV batch import](JAZEBEH_AUDIENCE_CSV_BATCH_IMPORT_RUNBOOK.md) | Nightly 100,000-row atomic audience upserts that retain checkpointed progress while application services remain running |
 | [Smart Targeting API](smart-targeting-api.md) | Tag selection, exact capacity, Test sampling, and Execution ordering |
+| [Campaign review guide](campaign-review-guide.md) | Review rules, AI findings, approval safeguards, and test-send previews |
 | [Short-link and click-rate flow](../business_flow/SHORT_LINKS_AND_CLICK_RATE_README.md) | Local/external click collection, materialization, backfill, and monitoring limits |
 | [Normal-targeting campaign diagnostics](normal-targeting-campaign-diagnostics/) | Reporting and validation queries for standard campaign selection and delivery |
 | [Bale integration](bale.md) | Implemented Najva v2/Safir v3 client, batching, uploads, status, and retries |
@@ -153,6 +154,46 @@ Smart-tag evaluation is off by default. When enabling it:
 - Enable `CLICK_RATE_SCHEDULER_ENABLED` on exactly one process that owns click-rate backfill; local/external click writers materialize live events independently.
 
 The scheduler poll interval, maximum parallel runs, tag batch size, validation strictness, model, reasoning effort, token limit, timeout, retry count, temperature, and optional proxy are configurable through `env.template`.
+
+## Campaign Review
+
+Campaign review ships in manual mode:
+
+- Leave `CAMPAIGN_REVIEW_AI_ENABLED=false` (the default). The AI stage then
+  reports `unconfigured` and makes no provider call, so every finalized
+  campaign still waits for an administrator.
+- To enable automatic approval, configure a valid
+  `CAMPAIGN_REVIEW_POLICY_FILE`, set `CAMPAIGN_REVIEW_AI_ENABLED=true`, put the
+  prompt text in the file named by `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT`, and
+  configure `CAMPAIGN_REVIEW_OPENAI_MODEL` plus the rest of
+  `CAMPAIGN_REVIEW_OPENAI_*` through `env.template`.
+- Set the environment variable named by `CAMPAIGN_REVIEW_OPENAI_API_KEY_ENV`
+  (defaults to `OPENAI_API_KEY`) with the credential itself.
+
+Automatic approval requires more than an AI pass: the final result must be
+`approved` with a complete score, both stages must explicitly pass, the campaign
+must still be waiting for approval, and the frozen input hash and campaign facts
+must be unchanged. The guarded path then uses the same campaign/budget
+transaction as an administrator, claims the approval once, records the
+`campaign_review_auto_approved` audit action, and marks the review approved only
+when that transaction commits. A missing or failed approval path returns the
+review to manual handling; it never retries the budget transaction
+automatically.
+
+The pipeline itself is live: a campaign finalized through the customer update
+endpoint gets exactly one review row, written after the budget transaction
+commits. With the shipped configuration that row stays in `manual_review` with
+an `unclassified` decision. Approved campaigns send best-effort customer/admin
+SMS notifications guarded by the campaign-review notification ledger, so a
+repeated dispatch does not send the same message twice. A review failure is
+logged and never blocks finalization, because the campaign and its reserved
+budget are already persisted at that point.
+
+Administrator campaign lists include a compact review summary. The read-only
+`GET /api/v1/admin/campaigns/{id}/review` endpoint exposes review criteria,
+stage outcomes, safe diagnostics, policy version, and approval progress. See
+[Milestone 9 in the campaign review plan](changes/18-campaign-automatic-review-design.md)
+for the status values and frontend response handling.
 
 ## Production Deployment Stack
 

@@ -162,8 +162,9 @@ func (f *MultimediaFlowImpl) DownloadMultimedia(ctx context.Context, customerID 
 		return "", "", nil, err
 	}
 
-	filename := filepath.Base(cleanPath)
-	contentType := mime.TypeByExtension(strings.ToLower(filepath.Ext(filename)))
+	storedName := filepath.Base(cleanPath)
+	filename := multimediaDownloadFilename(asset, cleanPath)
+	contentType := mime.TypeByExtension(strings.ToLower(filepath.Ext(storedName)))
 	if contentType == "" {
 		contentType = asset.MimeType
 	}
@@ -261,6 +262,30 @@ func sanitizeMultimediaPath(path string) (string, error) {
 		return "", NewBusinessError("INVALID_PATH", "path is outside allowed directory", nil)
 	}
 	return filepath.FromSlash(cleaned), nil
+}
+
+// multimediaDownloadFilename prefers the client supplied name recorded at upload
+// time and falls back to the generated storage basename when that name is
+// unusable, so downloaded files keep a safe, meaningful name.
+func multimediaDownloadFilename(asset *models.MultimediaAsset, storedPath string) string {
+	storedName := filepath.Base(storedPath)
+	if asset == nil {
+		return storedName
+	}
+
+	name := strings.TrimSpace(asset.OriginalFilename)
+	name = filepath.Base(filepath.FromSlash(strings.ReplaceAll(name, `\`, `/`)))
+	switch name {
+	case "", ".", "..":
+		return storedName
+	}
+
+	ext := filepath.Ext(name)
+	if strings.TrimSpace(strings.TrimSuffix(name, ext)) == "" {
+		return asset.UUID.String() + strings.ToLower(ext)
+	}
+
+	return name
 }
 
 func generateImageThumbnail(srcPath string) (string, string, []byte, error) {

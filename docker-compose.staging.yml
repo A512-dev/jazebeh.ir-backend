@@ -89,9 +89,21 @@ services:
       EXTERNAL_SHORTLINK_ENABLED: "true"
       MOCK_OTP_OUTBOX: /data/mock-otp.jsonl
       SENTRY_ENVIRONMENT: staging
+      CAMPAIGN_REVIEW_ENABLED: "${CAMPAIGN_REVIEW_ENABLED:-true}"
+      CAMPAIGN_REVIEW_TEST_ENABLED: "${CAMPAIGN_REVIEW_TEST_ENABLED:-true}"
+      CAMPAIGN_REVIEW_AI_ENABLED: "${CAMPAIGN_REVIEW_AI_ENABLED:-true}"
+      CAMPAIGN_REVIEW_AI_TRANSPORT: "${CAMPAIGN_REVIEW_AI_TRANSPORT:-mock}"
+      CAMPAIGN_REVIEW_OPENAI_MODEL: "${CAMPAIGN_REVIEW_OPENAI_MODEL:-mock}"
+      CAMPAIGN_REVIEW_OPENAI_API_KEY_ENV: OPENAI_API_KEY
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      CAMPAIGN_REVIEW_OPENAI_BASE_URL: "${CAMPAIGN_REVIEW_OPENAI_BASE_URL:-https://api.openai.com/v1}"
+      CAMPAIGN_REVIEW_OPENAI_HTTP_PROXY: "${CAMPAIGN_REVIEW_OPENAI_HTTP_PROXY:-}"
+      CAMPAIGN_REVIEW_POLICY_FILE: /etc/yamata/campaign-review/policy.development.json
+      CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT: "${CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT:-/etc/yamata/campaign-review/system-prompt.development.txt}"
     volumes:
       - ./config/mock-persona-prompt.txt:/SMART_TAG_EVALUATION_PERSONA_ANALYSIS_SYSTEM_PROMPT:ro
       - ./config/mock-scoring-prompt.txt:/SMART_TAG_EVALUATION_TAG_SCORING_SYSTEM_PROMPT:ro
+      - ./config/campaign-review:/etc/yamata/campaign-review:ro
   campaign-scheduler-beta:
     image: yamata-no-orochi-staging
     container_name: yamata-campaign-scheduler-beta
@@ -110,6 +122,13 @@ services:
       CAMPAIGN_EXECUTION_ENABLED: "true"
       CAMPAIGN_DELIVERY_RATE_MONITOR_ENABLED: "false"
       CAMPAIGN_CLICK_INTEGRITY_MONITOR_ENABLED: "false"
+      # app-beta owns campaign review; this container runs execution only, so
+      # keep review disabled and clear its paths to ignore any staging env-file values.
+      CAMPAIGN_REVIEW_ENABLED: "false"
+      CAMPAIGN_REVIEW_TEST_ENABLED: "false"
+      CAMPAIGN_REVIEW_AI_ENABLED: "false"
+      CAMPAIGN_REVIEW_POLICY_FILE: ""
+      CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT: ""
       CAMPAIGN_EXECUTION_MAX_PARALLEL_RUNS: "2"
       SMS_CAMPAIGN_BATCH_SEND_CONCURRENCY: "2"
       BALE_CAMPAIGN_BATCH_SEND_CONCURRENCY: "2"

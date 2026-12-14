@@ -880,6 +880,70 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/admin/campaigns/{id}/review": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Campaigns"
+                ],
+                "summary": "Admin Get Campaign Review",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Campaign ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.AdminCampaignReviewDetail"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid campaign ID",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Campaign not found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Failed to load campaign review",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Campaign review data is unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/customer-management": {
             "get": {
                 "produces": [
@@ -7101,7 +7165,7 @@ const docTemplate = `{
         },
         "/api/v1/campaigns/{uuid}/test-send": {
             "post": {
-                "description": "Send a best-effort test message for a campaign to a target phone number",
+                "description": "Send a campaign test message. When review is enabled, provide a unique key of at most 128 characters in the JSON idempotency_key field or Idempotency-Key header. If both are supplied they must match. Reuse the key for retries; successful review is required before delivery.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7119,6 +7183,12 @@ const docTemplate = `{
                         "name": "uuid",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Unique request key, alternative to JSON idempotency_key (maximum 128 characters)",
+                        "name": "Idempotency-Key",
+                        "in": "header"
                     },
                     {
                         "description": "Campaign test-send target",
@@ -7179,6 +7249,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/dto.APIResponse"
                         }
                     },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
@@ -7187,6 +7263,18 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -9542,6 +9630,189 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.AdminCampaignReviewCriterion": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "evidence": {
+                    "type": "string"
+                },
+                "points": {
+                    "type": "integer"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.AdminCampaignReviewDetail": {
+            "type": "object",
+            "properties": {
+                "ai": {
+                    "$ref": "#/definitions/dto.AdminCampaignReviewStage"
+                },
+                "algorithmic": {
+                    "$ref": "#/definitions/dto.AdminCampaignReviewStage"
+                },
+                "approval_progress": {
+                    "type": "string"
+                },
+                "campaign_id": {
+                    "type": "integer"
+                },
+                "classification": {
+                    "type": "string"
+                },
+                "completed_at": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "criteria": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.AdminCampaignReviewCriterion"
+                    }
+                },
+                "current_stage": {
+                    "type": "string"
+                },
+                "final_explanation": {
+                    "type": "string"
+                },
+                "final_result": {
+                    "type": "string"
+                },
+                "input_hash": {
+                    "type": "string"
+                },
+                "policy_version": {
+                    "type": "string"
+                },
+                "preparation_diagnostics": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.AdminCampaignReviewDiagnostic"
+                    }
+                },
+                "progress": {
+                    "type": "string"
+                },
+                "review_id": {
+                    "type": "integer"
+                },
+                "score_complete": {
+                    "type": "boolean"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "total_points": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.AdminCampaignReviewDiagnostic": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.AdminCampaignReviewRuleContribution": {
+            "type": "object",
+            "properties": {
+                "decision": {
+                    "type": "string"
+                },
+                "explanation": {
+                    "type": "string"
+                },
+                "rule_code": {
+                    "type": "string"
+                },
+                "rule_version": {
+                    "type": "string"
+                },
+                "score_delta": {
+                    "type": "number"
+                }
+            }
+        },
+        "dto.AdminCampaignReviewStage": {
+            "type": "object",
+            "properties": {
+                "decision": {
+                    "type": "string"
+                },
+                "error": {
+                    "$ref": "#/definitions/dto.AdminCampaignReviewDiagnostic"
+                },
+                "evaluated_at": {
+                    "type": "string"
+                },
+                "explanation": {
+                    "type": "string"
+                },
+                "model_name": {
+                    "type": "string"
+                },
+                "rule_contributions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.AdminCampaignReviewRuleContribution"
+                    }
+                },
+                "score": {
+                    "type": "number"
+                }
+            }
+        },
+        "dto.AdminCampaignReviewSummary": {
+            "type": "object",
+            "properties": {
+                "approval_progress": {
+                    "type": "string"
+                },
+                "classification": {
+                    "type": "string"
+                },
+                "final_result": {
+                    "type": "string"
+                },
+                "progress": {
+                    "type": "string"
+                },
+                "score_complete": {
+                    "type": "boolean"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "total_points": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.AdminCancelCampaignRequest": {
             "type": "object",
             "required": [
@@ -9654,6 +9925,7 @@ const docTemplate = `{
                 },
                 "amount_with_tax": {
                     "type": "integer",
+                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "customer_id": {
@@ -10357,6 +10629,9 @@ const docTemplate = `{
                 "platform_settings_id": {
                     "type": "integer"
                 },
+                "review_summary": {
+                    "$ref": "#/definitions/dto.AdminCampaignReviewSummary"
+                },
                 "sample_size_per_tag": {
                     "type": "integer"
                 },
@@ -10727,6 +11002,7 @@ const docTemplate = `{
             "properties": {
                 "amount_with_tax": {
                     "type": "integer",
+                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "customer_id": {
@@ -12203,6 +12479,7 @@ const docTemplate = `{
                 "amount": {
                     "description": "Amount including tax in tomans",
                     "type": "integer",
+                    "maximum": 2200000000,
                     "minimum": 1000
                 },
                 "lang": {
@@ -13824,6 +14101,10 @@ const docTemplate = `{
                 "target_phone_number"
             ],
             "properties": {
+                "idempotency_key": {
+                    "type": "string",
+                    "example": "7c861d96-2c2d-4a2a-a145-16efcbbe6487"
+                },
                 "target_phone_number": {
                     "type": "string"
                 }
@@ -13835,6 +14116,9 @@ const docTemplate = `{
                 "delivery": {
                     "type": "string"
                 },
+                "duplicate": {
+                    "type": "boolean"
+                },
                 "message": {
                     "type": "string"
                 },
@@ -13842,6 +14126,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "recipient": {
+                    "type": "string"
+                },
+                "review_id": {
+                    "type": "integer"
+                },
+                "review_result": {
                     "type": "string"
                 },
                 "warning": {
@@ -14314,6 +14604,7 @@ const docTemplate = `{
             "properties": {
                 "amount": {
                     "type": "integer",
+                    "maximum": 8800000000,
                     "minimum": 1000
                 },
                 "content_type": {

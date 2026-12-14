@@ -43,6 +43,7 @@ type ProductionConfig struct {
 	Crypto             CryptoConfig             `json:"crypto"`
 	Message            MessageConfig            `json:"message"`
 	SmartTagEvaluation SmartTagEvaluationConfig `json:"smart_tag_evaluation"`
+	CampaignReview     CampaignReviewConfig     `json:"campaign_review"`
 	IRHTTPSProxy       string                   `json:"ir_https_proxy"`
 }
 
@@ -649,9 +650,37 @@ type SmartTagValidationConfig struct {
 	MaxMissingTagCount   int  `json:"max_missing_tag_count"`
 }
 
+// CampaignReviewConfig configures the campaign review stages and the loaded
+// policy bundle. Enforcement is disabled by default, so a deployment that does
+// not opt in keeps sending each finalized campaign to manual admin review.
+type CampaignReviewConfig struct {
+	Diagnostics []CampaignReviewDiagnostic `json:"diagnostics,omitempty"`
+	Enabled     bool                       `json:"enabled"`
+	TestEnabled bool                       `json:"test_enabled"`
+	PolicyFile  string                     `json:"policy_file"`
+	TestTimeout time.Duration              `json:"test_timeout"`
+	Policy      *CampaignReviewPolicy      `json:"policy,omitempty"`
+	AI          CampaignReviewAIConfig     `json:"ai"`
+}
+
+// CampaignReviewAIConfig configures the AI review stage and its Responses API
+// transport. SystemPrompt holds the prompt text read from the path in
+// CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT, which is required whenever AI runs against
+// live services or an enforcement gate is enabled. MaxExplanationChars caps the
+// persisted explanation length so one verbose response cannot bloat the review
+// row.
+type CampaignReviewAIConfig struct {
+	Enabled             bool                 `json:"enabled"`
+	Transport           string               `json:"transport"`
+	SystemPrompt        string               `json:"system_prompt"`
+	MaxExplanationChars int                  `json:"max_explanation_chars"`
+	OpenAI              SmartTagOpenAIConfig `json:"openai"`
+}
+
 const (
 	smartTagPersonaAnalysisSystemPromptFile = "SMART_TAG_EVALUATION_PERSONA_ANALYSIS_SYSTEM_PROMPT"
 	smartTagTagScoringSystemPromptFile      = "SMART_TAG_EVALUATION_TAG_SCORING_SYSTEM_PROMPT"
+	campaignReviewAISystemPromptFile        = "CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT"
 )
 
 // LoadProductionConfig loads and validates configuration from environment variables
@@ -699,6 +728,39 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load smart tag scoring system prompt: %w", err)
+	}
+	reviewDefault := environment == "development" || environment == "staging"
+	campaignReviewEnabled := getEnvBool("CAMPAIGN_REVIEW_ENABLED", reviewDefault)
+	campaignReviewTestEnabled := getEnvBool("CAMPAIGN_REVIEW_TEST_ENABLED", reviewDefault)
+	campaignReviewPolicyFile := strings.TrimSpace(getEnvString("CAMPAIGN_REVIEW_POLICY_FILE", ""))
+	campaignReviewTestTimeout := getEnvDuration("CAMPAIGN_REVIEW_TEST_TIMEOUT", 120*time.Second)
+	campaignReviewAIEnabled := getEnvBool("CAMPAIGN_REVIEW_AI_ENABLED", reviewDefault)
+	campaignReviewAITransportDefault := "mock"
+	if environment == "production" {
+		campaignReviewAITransportDefault = "live"
+	}
+	campaignReviewAITransport := strings.ToLower(strings.TrimSpace(getEnvString("CAMPAIGN_REVIEW_AI_TRANSPORT", campaignReviewAITransportDefault)))
+	campaignReviewEnforcementEnabled := campaignReviewEnabled || campaignReviewTestEnabled
+	campaignReviewPromptRequired := campaignReviewAIEnabled && (!mockExternal || campaignReviewEnforcementEnabled)
+	campaignReviewPromptPath := strings.TrimSpace(os.Getenv(campaignReviewAISystemPromptFile))
+	promptPathMissing := campaignReviewPromptPath == "" && campaignReviewPromptRequired
+	if campaignReviewPromptPath == "" {
+		campaignReviewPromptPath = campaignReviewAISystemPromptFile
+	}
+	campaignReviewAISystemPrompt, promptErr := readConfigTextFile(campaignReviewPromptPath, campaignReviewPromptRequired)
+	if promptPathMissing {
+		promptErr = fmt.Errorf("campaign review prompt path is missing")
+	}
+	var campaignReviewPolicy *CampaignReviewPolicy
+	var policyErr error
+	if campaignReviewEnforcementEnabled {
+		campaignReviewPolicy, policyErr = LoadCampaignReviewPolicy(campaignReviewPolicyFile)
+		if policyErr == nil {
+			policyErr = ValidateCampaignReviewPolicyEnvironment(campaignReviewPolicy, environment, mockExternal)
+			if policyErr != nil {
+				campaignReviewPolicy = nil
+			}
+		}
 	}
 
 	cfg := &ProductionConfig{
@@ -1008,6 +1070,29 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 				MaxMissingTagCount:   getEnvInt("SMART_TAG_EVALUATION_VALIDATION_MAX_MISSING_TAG_COUNT", 1),
 			},
 		},
+		CampaignReview: CampaignReviewConfig{
+			Enabled:     campaignReviewEnabled,
+			TestEnabled: campaignReviewTestEnabled,
+			PolicyFile:  campaignReviewPolicyFile,
+			TestTimeout: campaignReviewTestTimeout,
+			Policy:      campaignReviewPolicy,
+			AI: CampaignReviewAIConfig{
+				Enabled:             campaignReviewAIEnabled,
+				Transport:           campaignReviewAITransport,
+				SystemPrompt:        campaignReviewAISystemPrompt,
+				MaxExplanationChars: getEnvInt("CAMPAIGN_REVIEW_AI_MAX_EXPLANATION_CHARS", 1000),
+				OpenAI: SmartTagOpenAIConfig{
+					APIKeyEnv:       getEnvString("CAMPAIGN_REVIEW_OPENAI_API_KEY_ENV", "OPENAI_API_KEY"),
+					BaseURL:         getEnvString("CAMPAIGN_REVIEW_OPENAI_BASE_URL", "https://api.openai.com/v1"),
+					Model:           getEnvString("CAMPAIGN_REVIEW_OPENAI_MODEL", ""),
+					ReasoningEffort: getOptionalEnvString("CAMPAIGN_REVIEW_OPENAI_REASONING_EFFORT"),
+					MaxOutputTokens: getEnvInt("CAMPAIGN_REVIEW_OPENAI_MAX_OUTPUT_TOKENS", 2000),
+					Temperature:     getOptionalEnvFloat64("CAMPAIGN_REVIEW_OPENAI_TEMPERATURE"),
+					Timeout:         getEnvDuration("CAMPAIGN_REVIEW_OPENAI_TIMEOUT", 60*time.Second),
+					HTTPProxy:       getOptionalEnvString("CAMPAIGN_REVIEW_OPENAI_HTTP_PROXY"),
+				},
+			},
+		},
 		IRHTTPSProxy: utils.NormalizeHTTPProxy(getEnvString("IR_HTTPS_PROXY", "")),
 	}
 	if mockExternal {
@@ -1016,6 +1101,7 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 		cfg.Scheduler.MessageSendMockEnabled = true
 		cfg.ExternalShortLink.Mock = true
 		cfg.SmartTagEvaluation.OpenAI.Mock = true
+		cfg.CampaignReview.AI.OpenAI.Mock = cfg.CampaignReview.AI.Transport == "mock"
 		cfg.Atipay.Mock = true
 		if environment == "development" {
 			cfg.Sentry.DSN = ""
@@ -1034,6 +1120,13 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 			}
 		}
 	}
+	campaignReviewLiveTransportAllowed := environment == "production" ||
+		(environment == "staging" && mockExternal)
+	if cfg.CampaignReview.AI.Transport != "live" || !campaignReviewLiveTransportAllowed {
+		cfg.CampaignReview.AI.OpenAI.Mock = true
+	}
+
+	cfg.CampaignReview.Diagnostics = campaignReviewDiagnostics(cfg, promptErr, policyErr)
 
 	// Validate the loaded configuration
 	if err := ValidateProductionConfig(cfg); err != nil {

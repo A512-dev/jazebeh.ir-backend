@@ -279,7 +279,7 @@ step recreates them with the correct runtime environment.
 ## 6. Apply the current head and validate the destination
 
 Before deployment, review pending migration notes in `migrations/README.md`.
-The current head is `0183_create_campaign_monitoring.sql`. Migrations `0182` and
+The current head is `0186_add_campaign_review_auto_approval_audit.sql`. Migrations `0182` and
 `0183` add global blocked audiences and campaign monitoring. Earlier migration
 `0174` can rename duplicate Bundle campaign titles and has no down migration.
 The application does not run migrations automatically at startup and does not

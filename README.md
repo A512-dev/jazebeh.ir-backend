@@ -75,6 +75,8 @@ Smart-tag evaluation system prompts are not environment variables. Put their mul
 
 The files are read verbatim at startup. Both must exist when `SMART_TAG_EVALUATION_ENABLED=true`.
 
+Campaign review AI works the same way: it ships disabled (`CAMPAIGN_REVIEW_AI_ENABLED=false`), and when enabled it reads the prompt text from a file named `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` at the repository root. See `docs/PRODUCTION_CONFIGURATION.md` for the related settings.
+
 Common local values:
 
 ```bash
@@ -155,7 +157,7 @@ Note: `make run-dev-simple` currently expects `scripts/run-dev.sh`, which is not
 ## Database Migrations
 
 Migrations live in `migrations/`; the current schema head is
-`0183_create_campaign_monitoring.sql`. The intended aggregate files are:
+`0186_add_campaign_review_auto_approval_audit.sql`. The intended aggregate files are:
 
 - `migrations/run_all_up.sql`
 - `migrations/run_all_down.sql`

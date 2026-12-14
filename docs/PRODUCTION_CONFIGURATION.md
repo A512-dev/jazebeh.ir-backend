@@ -195,6 +195,45 @@ SMART_TAG_EVALUATION_TAG_SCORING_SYSTEM_PROMPT
 contains the API key and defaults to `OPENAI_API_KEY`. Configure the named
 variable, not the prompt files, with the credential.
 
+## Campaign review AI prompt handling
+
+For the complete private bundle setup and updates, see
+[`PRODUCTION_DEPLOYMENT.md`](PRODUCTION_DEPLOYMENT.md#campaign-review-policy-bundle).
+The automated review and third-page preview enforcement are implemented.
+Development and staging default to enabled with mock AI; explicit false values
+opt out. Production remains disabled pending deployment verification; keep
+`CAMPAIGN_REVIEW_ENABLED`, `CAMPAIGN_REVIEW_TEST_ENABLED` and
+`CAMPAIGN_REVIEW_AI_ENABLED` false there until deployment verification has
+passed. `CAMPAIGN_REVIEW_TEST_ENABLED` refers only to the single-number
+`/test-send` preview, not campaigns with `phase=test`. `/test-send` uses the
+generic `/api/` proxy location and its default proxy timeout settings.
+
+Campaign review AI ships disabled in production, so no prompt file is needed
+there and every finalized campaign continues to manual admin review. When the
+stage is enabled in production, the file named by
+`CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` must exist in the container (mount it
+read-only, like the smart-tag prompt files). Missing or invalid review settings
+produce sanitized diagnostics instead of aborting startup and leave the review
+in manual handling. With an enabled valid policy, a complete approved review can
+use the guarded automatic approval transaction.
+`CAMPAIGN_REVIEW_OPENAI_API_KEY_ENV` names the variable that holds the
+credential and defaults to `OPENAI_API_KEY`.
+`CAMPAIGN_REVIEW_AI_TRANSPORT` is independently set to `mock` or `live`;
+development and staging default to `mock`, production defaults to `live`.
+Staging can opt into live campaign-review AI while other external services
+remain mocked. This requires destination-restricted proxy egress and does not
+enable direct public egress.
+
+Only `pass` and `suspicious` are accepted from the provider. A missing,
+unparseable, or out-of-range answer is recorded as a stage error and never as an
+accusation, so an enabled stage cannot approve a campaign on its own.
+
+The pipeline runs for every campaign finalized through the customer update
+endpoint: one review row is written after the budget transaction commits, and a
+review failure is logged instead of failing finalization. With the stage
+disabled the row stays in manual review, so the approval queue behaves exactly as
+it did before the pipeline existed.
+
 ## Runtime caveats
 
 - TLS terminates at nginx in the production stack; `TLS_ENABLED=false` is appropriate

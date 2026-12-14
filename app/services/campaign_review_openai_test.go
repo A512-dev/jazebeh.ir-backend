@@ -1,0 +1,210 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/amirphl/Yamata-no-Orochi/models"
+)
+
+// recordingCampaignReviewClient is a transport double: it records how many
+// provider calls happened and which payload was forwarded.
+type recordingCampaignReviewClient struct {
+	calls    int
+	payload  map[string]any
+	response *SmartTagOpenAIResult
+	err      error
+}
+
+func (c *recordingCampaignReviewClient) CallResponsesAPI(_ context.Context, payload map[string]any) (*SmartTagOpenAIResult, error) {
+	c.calls++
+	c.payload = payload
+	return c.response, c.err
+}
+
+// stubCampaignReviewPolicy is a policy double. A nil parse function returns an
+// empty result with parseErr.
+type stubCampaignReviewPolicy struct {
+	payload  map[string]any
+	buildErr error
+	parse    func(*SmartTagOpenAIResult) (models.CampaignReviewAIResult, error)
+	parseErr error
+}
+
+func (p stubCampaignReviewPolicy) BuildPayload(_ models.CampaignReviewInput) (map[string]any, error) {
+	return p.payload, p.buildErr
+}
+
+func (p stubCampaignReviewPolicy) ParseResponse(result *SmartTagOpenAIResult, _ models.CampaignReviewInput) (models.CampaignReviewAIResult, error) {
+	if p.parse != nil {
+		return p.parse(result)
+	}
+	if p.parseErr != nil {
+		return models.CampaignReviewAIResult{}, p.parseErr
+	}
+	return models.CampaignReviewAIResult{}, nil
+}
+
+func TestCampaignReviewOpenAIReviewerUnconfiguredPolicyMakesNoProviderCall(t *testing.T) {
+	client := &recordingCampaignReviewClient{response: &SmartTagOpenAIResult{}}
+	reviewer := NewCampaignReviewOpenAIReviewer(client, NewUnconfiguredCampaignReviewPolicyAdapter())
+
+	result, err := reviewer.Review(context.Background(), models.CampaignReviewInput{CampaignID: 9})
+	if err != nil {
+		t.Fatalf("Review() error = %v", err)
+	}
+	if client.calls != 0 {
+		t.Fatalf("provider calls = %d, want 0 while the policy is unconfigured", client.calls)
+	}
+	if result.Decision != models.ReviewUnconfigured {
+		t.Fatalf("Decision = %q, want %q", result.Decision, models.ReviewUnconfigured)
+	}
+	if result.Classification != models.CampaignReviewClassificationUnclassified {
+		t.Fatalf("Classification = %q, want %q", result.Classification, models.CampaignReviewClassificationUnclassified)
+	}
+	if result.SuspiciousnessScore != nil {
+		t.Fatal("SuspiciousnessScore should stay nil")
+	}
+	if result.Error != nil {
+		t.Fatalf("Error = %v, want nil", result.Error)
+	}
+}
+
+func TestCampaignReviewOpenAIReviewerWithoutPolicyReportsUnconfigured(t *testing.T) {
+	client := &recordingCampaignReviewClient{}
+	reviewer := NewCampaignReviewOpenAIReviewer(client, nil)
+
+	result, err := reviewer.Review(context.Background(), models.CampaignReviewInput{})
+	if err != nil {
+		t.Fatalf("Review() error = %v", err)
+	}
+	if client.calls != 0 {
+		t.Fatalf("provider calls = %d, want 0", client.calls)
+	}
+	if result.Decision != models.ReviewUnconfigured {
+		t.Fatalf("Decision = %q, want %q", result.Decision, models.ReviewUnconfigured)
+	}
+}
+
+func TestCampaignReviewOpenAIReviewerPropagatesProviderError(t *testing.T) {
+	providerErr := errors.New("provider unavailable")
+	client := &recordingCampaignReviewClient{err: providerErr}
+	policy := stubCampaignReviewPolicy{payload: map[string]any{"marker": "campaign-review"}}
+
+	result, err := NewCampaignReviewOpenAIReviewer(client, policy).Review(context.Background(), models.CampaignReviewInput{})
+	if !errors.Is(err, providerErr) {
+		t.Fatalf("Review() error = %v, want %v", err, providerErr)
+	}
+	if result.Decision != models.ReviewUnconfigured {
+		t.Fatalf("Decision = %q, want %q (a failure is not an accusation)", result.Decision, models.ReviewUnconfigured)
+	}
+	if result.Classification != models.CampaignReviewClassificationUnclassified {
+		t.Fatalf("Classification = %q, want %q", result.Classification, models.CampaignReviewClassificationUnclassified)
+	}
+	if result.SuspiciousnessScore != nil {
+		t.Fatal("SuspiciousnessScore should stay nil on failure")
+	}
+	if result.Error == nil || result.Error.Code != campaignReviewProviderFailureCode {
+		t.Fatalf("Error = %v, want code %q", result.Error, campaignReviewProviderFailureCode)
+	}
+}
+
+func TestCampaignReviewOpenAIReviewerRequiresClientWhenPolicyIsConfigured(t *testing.T) {
+	policy := stubCampaignReviewPolicy{payload: map[string]any{"marker": "campaign-review"}}
+
+	result, err := NewCampaignReviewOpenAIReviewer(nil, policy).Review(context.Background(), models.CampaignReviewInput{})
+	if !errors.Is(err, ErrCampaignReviewClientUnavailable) {
+		t.Fatalf("Review() error = %v, want %v", err, ErrCampaignReviewClientUnavailable)
+	}
+	if result.Error == nil || result.Error.Code != campaignReviewClientMissingCode {
+		t.Fatalf("Error = %v, want code %q", result.Error, campaignReviewClientMissingCode)
+	}
+}
+
+func TestCampaignReviewOpenAIReviewerRejectsPolicyWithoutPayload(t *testing.T) {
+	client := &recordingCampaignReviewClient{}
+	policy := stubCampaignReviewPolicy{}
+
+	result, err := NewCampaignReviewOpenAIReviewer(client, policy).Review(context.Background(), models.CampaignReviewInput{})
+	if !errors.Is(err, ErrCampaignReviewPolicyPayloadMissing) {
+		t.Fatalf("Review() error = %v, want %v", err, ErrCampaignReviewPolicyPayloadMissing)
+	}
+	if client.calls != 0 {
+		t.Fatalf("provider calls = %d, want 0", client.calls)
+	}
+	if result.Decision != models.ReviewUnconfigured {
+		t.Fatalf("Decision = %q, want %q", result.Decision, models.ReviewUnconfigured)
+	}
+}
+
+func TestCampaignReviewOpenAIReviewerReportsBuildFailure(t *testing.T) {
+	buildErr := errors.New("prompt template missing")
+	client := &recordingCampaignReviewClient{}
+	policy := stubCampaignReviewPolicy{buildErr: buildErr}
+
+	result, err := NewCampaignReviewOpenAIReviewer(client, policy).Review(context.Background(), models.CampaignReviewInput{})
+	if !errors.Is(err, buildErr) {
+		t.Fatalf("Review() error = %v, want %v", err, buildErr)
+	}
+	if client.calls != 0 {
+		t.Fatalf("provider calls = %d, want 0", client.calls)
+	}
+	if result.Error == nil || result.Error.Message != buildErr.Error() {
+		t.Fatalf("Error = %v, want the build failure recorded", result.Error)
+	}
+}
+
+func TestCampaignReviewOpenAIReviewerPropagatesParseError(t *testing.T) {
+	parseErr := errors.New("response contract violated")
+	client := &recordingCampaignReviewClient{response: &SmartTagOpenAIResult{}}
+	policy := stubCampaignReviewPolicy{payload: map[string]any{"marker": "campaign-review"}, parseErr: parseErr}
+
+	result, err := NewCampaignReviewOpenAIReviewer(client, policy).Review(context.Background(), models.CampaignReviewInput{})
+	if !errors.Is(err, parseErr) {
+		t.Fatalf("Review() error = %v, want %v", err, parseErr)
+	}
+	if result.Decision != models.ReviewUnconfigured {
+		t.Fatalf("Decision = %q, want %q", result.Decision, models.ReviewUnconfigured)
+	}
+	if result.Error == nil || result.Error.Message != parseErr.Error() {
+		t.Fatalf("Error = %v, want the parse failure recorded", result.Error)
+	}
+}
+
+func TestCampaignReviewOpenAIReviewerRejectsInvalidDecision(t *testing.T) {
+	client := &recordingCampaignReviewClient{response: &SmartTagOpenAIResult{}}
+	policy := stubCampaignReviewPolicy{
+		payload: map[string]any{"marker": "campaign-review"},
+		parse: func(*SmartTagOpenAIResult) (models.CampaignReviewAIResult, error) {
+			return models.CampaignReviewAIResult{Decision: models.ReviewDecision("approved")}, nil
+		},
+	}
+
+	result, err := NewCampaignReviewOpenAIReviewer(client, policy).Review(context.Background(), models.CampaignReviewInput{})
+	if !errors.Is(err, ErrCampaignReviewDecisionInvalid) {
+		t.Fatalf("Review() error = %v, want %v", err, ErrCampaignReviewDecisionInvalid)
+	}
+	if result.Decision != models.ReviewUnconfigured {
+		t.Fatalf("Decision = %q, want %q", result.Decision, models.ReviewUnconfigured)
+	}
+}
+
+func TestUnconfiguredCampaignReviewPolicyAdapterNeverBuildsPayload(t *testing.T) {
+	policy := NewUnconfiguredCampaignReviewPolicyAdapter()
+
+	payload, err := policy.BuildPayload(models.CampaignReviewInput{})
+	if !errors.Is(err, ErrCampaignReviewPolicyUnconfigured) {
+		t.Fatalf("BuildPayload() error = %v, want %v", err, ErrCampaignReviewPolicyUnconfigured)
+	}
+	if payload != nil {
+		t.Fatalf("BuildPayload() = %#v, want nil", payload)
+	}
+	result, err := policy.ParseResponse(&SmartTagOpenAIResult{}, models.CampaignReviewInput{})
+	if !errors.Is(err, ErrCampaignReviewPolicyUnconfigured) {
+		t.Fatalf("ParseResponse() error = %v, want %v", err, ErrCampaignReviewPolicyUnconfigured)
+	}
+	if result.Decision != models.ReviewUnconfigured || result.SuspiciousnessScore != nil {
+		t.Fatalf("ParseResponse() = %#v, want an unconfigured result without a score", result)
+	}
+}

@@ -158,9 +158,9 @@ for the initial restore. Do not replace the canonical scripts with manual
 ## 6. Migration-state rules
 
 The current schema head is
-`0183_create_campaign_monitoring.sql`. The aggregate up manifest has 184 files,
+`0186_add_campaign_review_auto_approval_audit.sql`. The aggregate up manifest has 188 files,
 including duplicate ordinals `0024` and `0104`; the complete filename is the
-migration identity. There are 180 down files. The application does not use
+migration identity. There are 184 down files. The application does not use
 `golang-migrate`, does not create `schema_migrations`, and does not automatically
 run migrations on startup.
 

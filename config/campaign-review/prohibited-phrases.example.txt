@@ -1,0 +1,4 @@
+placeholder-phrase-one
+!placeholder-leading-bang
+placeholder-comma-left,placeholder-comma-right
+عبارت نمونه جایگزین

@@ -63,6 +63,7 @@ const (
 	AuditActionCampaignReportExportFailed              = "campaign_report_export_failed"
 	AuditActionCampaignAudienceClickReportExported     = "campaign_audience_click_report_exported"
 	AuditActionCampaignAudienceClickReportExportFailed = "campaign_audience_click_report_export_failed"
+	AuditActionCampaignReviewAutoApproved              = "campaign_review_auto_approved"
 	AuditActionBundleCreated                           = "bundle_created"
 	AuditActionBundleCreationFailed                    = "bundle_creation_failed"
 	AuditActionBundleUpdated                           = "bundle_updated"

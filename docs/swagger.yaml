@@ -100,6 +100,126 @@ definitions:
       message:
         type: string
     type: object
+  dto.AdminCampaignReviewCriterion:
+    properties:
+      code:
+        type: string
+      description:
+        type: string
+      evidence:
+        type: string
+      points:
+        type: integer
+      source:
+        type: string
+      status:
+        type: string
+    type: object
+  dto.AdminCampaignReviewDetail:
+    properties:
+      ai:
+        $ref: '#/definitions/dto.AdminCampaignReviewStage'
+      algorithmic:
+        $ref: '#/definitions/dto.AdminCampaignReviewStage'
+      approval_progress:
+        type: string
+      campaign_id:
+        type: integer
+      classification:
+        type: string
+      completed_at:
+        type: string
+      created_at:
+        type: string
+      criteria:
+        items:
+          $ref: '#/definitions/dto.AdminCampaignReviewCriterion'
+        type: array
+      current_stage:
+        type: string
+      final_explanation:
+        type: string
+      final_result:
+        type: string
+      input_hash:
+        type: string
+      policy_version:
+        type: string
+      preparation_diagnostics:
+        items:
+          $ref: '#/definitions/dto.AdminCampaignReviewDiagnostic'
+        type: array
+      progress:
+        type: string
+      review_id:
+        type: integer
+      score_complete:
+        type: boolean
+      status:
+        type: string
+      total_points:
+        type: integer
+      updated_at:
+        type: string
+    type: object
+  dto.AdminCampaignReviewDiagnostic:
+    properties:
+      code:
+        type: string
+      message:
+        type: string
+    type: object
+  dto.AdminCampaignReviewRuleContribution:
+    properties:
+      decision:
+        type: string
+      explanation:
+        type: string
+      rule_code:
+        type: string
+      rule_version:
+        type: string
+      score_delta:
+        type: number
+    type: object
+  dto.AdminCampaignReviewStage:
+    properties:
+      decision:
+        type: string
+      error:
+        $ref: '#/definitions/dto.AdminCampaignReviewDiagnostic'
+      evaluated_at:
+        type: string
+      explanation:
+        type: string
+      model_name:
+        type: string
+      rule_contributions:
+        items:
+          $ref: '#/definitions/dto.AdminCampaignReviewRuleContribution'
+        type: array
+      score:
+        type: number
+    type: object
+  dto.AdminCampaignReviewSummary:
+    properties:
+      approval_progress:
+        type: string
+      classification:
+        type: string
+      final_result:
+        type: string
+      progress:
+        type: string
+      score_complete:
+        type: boolean
+      status:
+        type: string
+      total_points:
+        type: integer
+      updated_at:
+        type: string
+    type: object
   dto.AdminCancelCampaignRequest:
     properties:
       campaign_id:
@@ -174,6 +294,7 @@ definitions:
         maxLength: 1000
         type: string
       amount_with_tax:
+        maximum: 2200000000
         minimum: 1000
         type: integer
       customer_id:
@@ -647,6 +768,8 @@ definitions:
         type: integer
       platform_settings_id:
         type: integer
+      review_summary:
+        $ref: '#/definitions/dto.AdminCampaignReviewSummary'
       sample_size_per_tag:
         type: integer
       scheduleat:
@@ -886,6 +1009,7 @@ definitions:
   dto.AdminPreviewWalletChargeImpactRequest:
     properties:
       amount_with_tax:
+        maximum: 2200000000
         minimum: 1000
         type: integer
       customer_id:
@@ -1881,6 +2005,7 @@ definitions:
     properties:
       amount:
         description: Amount including tax in tomans
+        maximum: 2200000000
         minimum: 1000
         type: integer
       lang:
@@ -2972,6 +3097,9 @@ definitions:
     type: object
   dto.SendCampaignTestMessageRequest:
     properties:
+      idempotency_key:
+        example: 7c861d96-2c2d-4a2a-a145-16efcbbe6487
+        type: string
       target_phone_number:
         type: string
     required:
@@ -2981,11 +3109,17 @@ definitions:
     properties:
       delivery:
         type: string
+      duplicate:
+        type: boolean
       message:
         type: string
       platform:
         type: string
       recipient:
+        type: string
+      review_id:
+        type: integer
+      review_result:
         type: string
       warning:
         type: string
@@ -3326,6 +3460,7 @@ definitions:
   dto.SubmitDepositReceiptRequest:
     properties:
       amount:
+        maximum: 8800000000
         minimum: 1000
         type: integer
       content_type:
@@ -4219,6 +4354,45 @@ paths:
           schema:
             $ref: '#/definitions/dto.APIResponse'
       summary: Admin Get Campaign
+      tags:
+      - Admin Campaigns
+  /api/v1/admin/campaigns/{id}/review:
+    get:
+      parameters:
+      - description: Campaign ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AdminCampaignReviewDetail'
+              type: object
+        "400":
+          description: Invalid campaign ID
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "404":
+          description: Campaign not found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "500":
+          description: Failed to load campaign review
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "503":
+          description: Campaign review data is unavailable
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: Admin Get Campaign Review
       tags:
       - Admin Campaigns
   /api/v1/admin/campaigns/approve:
@@ -7929,13 +8103,20 @@ paths:
     post:
       consumes:
       - application/json
-      description: Send a best-effort test message for a campaign to a target phone
-        number
+      description: Send a campaign test message. When review is enabled, provide a
+        unique key of at most 128 characters in the JSON idempotency_key field or
+        Idempotency-Key header. If both are supplied they must match. Reuse the key
+        for retries; successful review is required before delivery.
       parameters:
       - description: Campaign UUID
         in: path
         name: uuid
         required: true
+        type: string
+      - description: Unique request key, alternative to JSON idempotency_key (maximum
+          128 characters)
+        in: header
+        name: Idempotency-Key
         type: string
       - description: Campaign test-send target
         in: body
@@ -7975,12 +8156,24 @@ paths:
           description: Conflict
           schema:
             $ref: '#/definitions/dto.APIResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
         "429":
           description: Too Many Requests
           schema:
             $ref: '#/definitions/dto.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/dto.APIResponse'
       summary: Send Campaign Test Message

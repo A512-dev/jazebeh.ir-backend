@@ -17,6 +17,10 @@ This repository is a Go backend for the Jazebeh campaign platform. `main.go` wir
 
 Use `gofmt` formatting and standard Go naming: exported identifiers use PascalCase, unexported identifiers use camelCase, and package names are short and lowercase. Follow existing layer boundaries and pass `context.Context` through request and database operations. Name tests `TestBehavior` in `*_test.go`, and prefer table-driven cases where useful. Add focused tests for behavior changes, including failure paths; run integration tests only with appropriately isolated PostgreSQL and Redis instances. No repository-wide coverage threshold is documented.
 
+## Layer Boundaries
+
+Business flows orchestrate use cases and must access persisted data only through interfaces and implementations in `repository/`. Do not put SQL, ORM queries, database handles, or persistence-specific filtering and decoding in `business_flow/`; add the needed operation to a repository interface and implement it in `repository/` instead. Keep database access out of services and handlers as well; wire repository dependencies at the application composition root.
+
 ## Commits & Pull Requests
 
 Recent commits commonly use short, imperative subjects such as `Document campaign environment settings`; describe the change specifically. Pull requests should explain the problem and behavior change, identify relevant issues, list validation performed, and call out migrations, configuration changes, or deployment effects. Include screenshots when a visible interface changes.
@@ -41,3 +45,4 @@ Follow the command-output instructions in `/Users/mac/.codex/RTK.md` when availa
 
 - Write or update a related Markdown change note while changes are uncommitted.
 - Commit only with explicit user permission. When authorized, use small batches and clear commit messages, and include a Markdown file describing each batch.
+- For requested behavior or configuration changes, update every small affected source, configuration, test, and current documentation file needed to make the result consistent. Carry out the requested change instead of stopping at an explanation of the issue.

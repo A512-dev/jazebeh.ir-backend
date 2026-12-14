@@ -211,6 +211,65 @@ func TestSchedulerDeploymentInheritsProductionConfigEnvironmentVariables(t *test
 	t.Fatalf("scheduler deployment does not preserve production configuration environment variables: %s", strings.Join(variables, ", "))
 }
 
+func TestSchedulerDeploymentDisablesCampaignReview(t *testing.T) {
+	_, testFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("resolve test file path")
+	}
+	script, err := os.ReadFile(filepath.Join(filepath.Dir(testFile), "..", "scripts", "deploy-campaign-scheduler-beta.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(script), `$1 !~ /^CAMPAIGN_REVIEW_/`) {
+		t.Fatal("scheduler must exclude review settings inherited from the API")
+	}
+	if strings.Contains(string(script), "CAMPAIGN_REVIEW_CONFIG_SOURCE") {
+		t.Fatal("scheduler must not mount review configuration")
+	}
+}
+
+func TestCampaignReviewPreviewUsesGenericAPIProxyDefaults(t *testing.T) {
+	_, testFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("resolve test file path")
+	}
+	root := filepath.Join(filepath.Dir(testFile), "..")
+	for _, name := range []string{"yamata-beta.conf", "staging.conf.template"} {
+		path := filepath.Join(root, "docker", "nginx", "sites-available", name)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents := string(data)
+		previewRoute := regexp.MustCompile(`location ~ \^/api/v1/campaigns/\[\^/\]\+/test-send\$`)
+		if previewRoute.MatchString(contents) {
+			t.Fatalf("%s must let /test-send use the generic API proxy defaults", name)
+		}
+		catchAll := regexp.MustCompile(`(?s)location ~ \^/api/ \{([^}]*)\}`).FindStringSubmatch(contents)
+		if len(catchAll) != 2 {
+			t.Fatalf("%s is missing the generic API proxy route", name)
+		}
+		if strings.Contains(catchAll[1], "proxy_read_timeout") || strings.Contains(catchAll[1], "proxy_send_timeout") {
+			t.Fatalf("%s changes the existing generic API proxy timeout", name)
+		}
+	}
+}
+
+func TestCampaignReviewBundleMountAllowsMissingHostDirectory(t *testing.T) {
+	_, testFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("resolve test file path")
+	}
+	compose, err := os.ReadFile(filepath.Join(filepath.Dir(testFile), "..", "docker-compose.beta.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents := string(compose)
+	if !strings.Contains(contents, "source: ${CAMPAIGN_REVIEW_CONFIG_DIR:-/etc/yamata/campaign-review}\n        target: /etc/yamata/campaign-review\n        read_only: true\n        bind:\n          create_host_path: true") {
+		t.Fatal("production review bundle mount must create a missing host directory and remain read-only")
+	}
+}
+
 func sourceEnvironmentKeys(pattern *regexp.Regexp, source []byte) map[string]struct{} {
 	keys := make(map[string]struct{})
 	for _, match := range pattern.FindAllStringSubmatch(string(source), -1) {
@@ -717,6 +776,62 @@ func TestValidateProductionConfigRejectsNonpositiveSmartTagDailyLimit(t *testing
 	err := ValidateProductionConfig(cfg)
 	if err == nil || !strings.Contains(err.Error(), "SMART_TAG_EVALUATION_DAILY_LIMIT_PER_CUSTOMER") {
 		t.Fatalf("validation error = %v, want daily-limit validation failure", err)
+	}
+}
+
+func TestValidateProductionConfigRejectsIncompleteCampaignReviewAI(t *testing.T) {
+	cfg := &ProductionConfig{CampaignReview: CampaignReviewConfig{AI: CampaignReviewAIConfig{Enabled: true}}}
+
+	err := campaignReviewDiagnosticsError(cfg)
+	if err == nil {
+		t.Fatal("validation error = nil, want campaign review validation failures")
+	}
+	for _, want := range []string{
+		"CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT",
+		"CAMPAIGN_REVIEW_OPENAI_MODEL",
+		"CAMPAIGN_REVIEW_OPENAI_TIMEOUT",
+		"CAMPAIGN_REVIEW_OPENAI_MAX_OUTPUT_TOKENS",
+		"CAMPAIGN_REVIEW_AI_MAX_EXPLANATION_CHARS",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("validation error %q does not include %q", err, want)
+		}
+	}
+}
+
+func TestValidateProductionConfigAcceptsConfiguredCampaignReviewAI(t *testing.T) {
+	cfg := &ProductionConfig{MockExternal: true, CampaignReview: CampaignReviewConfig{AI: CampaignReviewAIConfig{
+		Enabled:             true,
+		SystemPrompt:        "Review this campaign.",
+		MaxExplanationChars: 500,
+		OpenAI: SmartTagOpenAIConfig{
+			Model:           "review-model",
+			Timeout:         time.Minute,
+			MaxOutputTokens: 500,
+		},
+	}}}
+
+	err := campaignReviewDiagnosticsError(cfg)
+	if err != nil && strings.Contains(err.Error(), "CAMPAIGN_REVIEW") {
+		t.Fatalf("validation error = %v, want no campaign review failures", err)
+	}
+}
+
+func TestValidateProductionConfigSkipsDisabledCampaignReviewAI(t *testing.T) {
+	err := campaignReviewDiagnosticsError(&ProductionConfig{})
+	if err != nil && strings.Contains(err.Error(), "CAMPAIGN_REVIEW") {
+		t.Fatalf("validation error = %v, want the disabled stage to skip validation", err)
+	}
+}
+
+func TestCampaignReviewTransportRequiresExplicitValidValue(t *testing.T) {
+	t.Setenv("APP_ENV", "staging")
+	cfg := &ProductionConfig{MockExternal: true, CampaignReview: CampaignReviewConfig{AI: CampaignReviewAIConfig{
+		Enabled: true, Transport: "smtp", SystemPrompt: "valid prompt", MaxExplanationChars: 100,
+		OpenAI: SmartTagOpenAIConfig{Model: "mock", Timeout: time.Minute, MaxOutputTokens: 100},
+	}}}
+	if got := CampaignReviewDiagnostics(cfg, nil, nil); len(got) == 0 || !strings.Contains(got[0].Message, "CAMPAIGN_REVIEW_AI_TRANSPORT") {
+		t.Fatalf("diagnostics = %+v, want invalid transport diagnostic", got)
 	}
 }
 

@@ -559,5 +559,14 @@
 \echo 'Running 0183_create_campaign_monitoring.sql...'
 \i migrations/0183_create_campaign_monitoring.sql
 
+\echo 'Running 0184_create_campaign_reviews.sql...'
+\i migrations/0184_create_campaign_reviews.sql
+
+\echo 'Running 0185_extend_campaign_review_audit.sql...'
+\i migrations/0185_extend_campaign_review_audit.sql
+
+\echo 'Running 0186_add_campaign_review_auto_approval_audit.sql...'
+\i migrations/0186_add_campaign_review_auto_approval_audit.sql
+
 \echo 'All migrations completed successfully!'
 \echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.' 

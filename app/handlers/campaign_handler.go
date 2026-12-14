@@ -292,12 +292,13 @@ func (h *CampaignHandler) GetSmartTargetingTestSamplingByID(c fiber.Ctx) error {
 
 // CampaignHandler handles campaign-related HTTP requests
 type CampaignHandler struct {
-	campaignFlow       businessflow.CampaignFlow
-	smartTargetingFlow businessflow.SmartTargetingFlow
-	capacityFlow       businessflow.SmartTargetingCapacityFlow
-	actionFlow         businessflow.BundleActionFlow
-	reportJobFlow      businessflow.CampaignAudienceReportJobFlow
-	validator          *validator.Validate
+	campaignFlow              businessflow.CampaignFlow
+	smartTargetingFlow        businessflow.SmartTargetingFlow
+	capacityFlow              businessflow.SmartTargetingCapacityFlow
+	actionFlow                businessflow.BundleActionFlow
+	reportJobFlow             businessflow.CampaignAudienceReportJobFlow
+	campaignReviewTestTimeout time.Duration
+	validator                 *validator.Validate
 }
 
 func (h *CampaignHandler) ErrorResponse(c fiber.Ctx, statusCode int, message, errorCode string, details any) error {
@@ -319,14 +320,16 @@ func NewCampaignHandler(
 	capacityFlow businessflow.SmartTargetingCapacityFlow,
 	actionFlow businessflow.BundleActionFlow,
 	reportJobFlow businessflow.CampaignAudienceReportJobFlow,
+	campaignReviewTestTimeout time.Duration,
 ) *CampaignHandler {
 	handler := &CampaignHandler{
-		campaignFlow:       campaignFlow,
-		smartTargetingFlow: smartTargetingFlow,
-		capacityFlow:       capacityFlow,
-		actionFlow:         actionFlow,
-		reportJobFlow:      reportJobFlow,
-		validator:          validator.New(),
+		campaignFlow:              campaignFlow,
+		smartTargetingFlow:        smartTargetingFlow,
+		capacityFlow:              capacityFlow,
+		actionFlow:                actionFlow,
+		reportJobFlow:             reportJobFlow,
+		campaignReviewTestTimeout: campaignReviewTestTimeout,
+		validator:                 validator.New(),
 	}
 
 	// Setup custom validations
@@ -1774,13 +1777,16 @@ func (h *CampaignHandler) GetApprovedRunningSummary(c fiber.Ctx) error {
 	})
 }
 
-// SendCampaignTestMessage attempts best-effort delivery of a single test message to the requested target phone.
+// SendCampaignTestMessage sends a single test message to the requested target phone.
+// With automatic campaign review enabled, the request is claimed by Idempotency-Key,
+// reviewed before provider contact, and delivered at most once.
 // @Summary Send Campaign Test Message
-// @Description Send a best-effort test message for a campaign to a target phone number
+// @Description Send a campaign test message. When review is enabled, provide a unique key of at most 128 characters in the JSON idempotency_key field or Idempotency-Key header. If both are supplied they must match. Reuse the key for retries; successful review is required before delivery.
 // @Tags Campaigns
 // @Accept json
 // @Produce json
 // @Param uuid path string true "Campaign UUID"
+// @Param Idempotency-Key header string false "Unique request key, alternative to JSON idempotency_key (maximum 128 characters)"
 // @Param request body dto.SendCampaignTestMessageRequest true "Campaign test-send target"
 // @Success 200 {object} dto.APIResponse{data=dto.SendCampaignTestMessageResponse}
 // @Failure 400 {object} dto.APIResponse
@@ -1788,8 +1794,11 @@ func (h *CampaignHandler) GetApprovedRunningSummary(c fiber.Ctx) error {
 // @Failure 403 {object} dto.APIResponse
 // @Failure 404 {object} dto.APIResponse
 // @Failure 409 {object} dto.APIResponse
+// @Failure 422 {object} dto.APIResponse
 // @Failure 429 {object} dto.APIResponse
 // @Failure 500 {object} dto.APIResponse
+// @Failure 502 {object} dto.APIResponse
+// @Failure 503 {object} dto.APIResponse
 // @Router /api/v1/campaigns/{uuid}/test-send [post]
 func (h *CampaignHandler) SendCampaignTestMessage(c fiber.Ctx) error {
 	var req dto.SendCampaignTestMessageRequest
@@ -1821,13 +1830,54 @@ func (h *CampaignHandler) SendCampaignTestMessage(c fiber.Ctx) error {
 
 	req.UUID = campaignUUID
 	req.CustomerID = customerID
+	headerKey := strings.TrimSpace(c.Get("Idempotency-Key"))
+	bodyKey := strings.TrimSpace(req.IdempotencyKey)
+	if headerKey != "" && bodyKey != "" && headerKey != bodyKey {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Idempotency keys do not match", "CAMPAIGN_TEST_SEND_IDEMPOTENCY_KEY_INVALID", nil)
+	}
+	if headerKey != "" {
+		req.IdempotencyKey = headerKey
+	} else {
+		req.IdempotencyKey = bodyKey
+	}
 	metadata := businessflow.NewClientMetadata(c.IP(), c.Get("User-Agent"))
 
-	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/campaigns/"+campaignUUID+"/test-send", 30*time.Second)
+	timeout := h.campaignReviewTestTimeout
+	if timeout <= 0 {
+		timeout = 120 * time.Second
+	}
+	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/campaigns/"+campaignUUID+"/test-send", timeout)
 	defer cancel()
 	res, err := h.campaignFlow.SendCampaignTestMessage(ctx, &req, metadata)
 	if err != nil {
 		log.Println("Campaign test send failed", err)
+		var previewErr *businessflow.CampaignTestPreviewError
+		if errors.As(err, &previewErr) && previewErr != nil {
+			status := fiber.StatusInternalServerError
+			switch previewErr.Code {
+			case "CAMPAIGN_TEST_SEND_IDEMPOTENCY_KEY_REQUIRED",
+				"CAMPAIGN_TEST_SEND_IDEMPOTENCY_KEY_INVALID",
+				"CAMPAIGN_TEST_SEND_RECIPIENT_INVALID":
+				status = fiber.StatusBadRequest
+			case "CAMPAIGN_TEST_SEND_IDEMPOTENCY_CONFLICT",
+				"CAMPAIGN_TEST_SEND_INPUTS_CHANGED",
+				"CAMPAIGN_TEST_SEND_REVIEW_IN_PROGRESS",
+				"CAMPAIGN_TEST_SEND_DELIVERY_UNCERTAIN":
+				status = fiber.StatusConflict
+			case "CAMPAIGN_TEST_SEND_REVIEW_BLOCKED":
+				status = fiber.StatusUnprocessableEntity
+			case "CAMPAIGN_TEST_SEND_REVIEW_UNAVAILABLE",
+				"CAMPAIGN_TEST_SEND_PREPARATION_FAILED":
+				status = fiber.StatusServiceUnavailable
+			case "CAMPAIGN_TEST_SEND_DELIVERY_FAILED":
+				status = fiber.StatusBadGateway
+			}
+			details := fiber.Map{"review_id": previewErr.ReviewID}
+			if previewErr.FinalResult != "" {
+				details["review_result"] = previewErr.FinalResult
+			}
+			return h.ErrorResponse(c, status, previewErr.Message, previewErr.Code, details)
+		}
 		return h.handleCampaignFlowError(c, err, fiber.StatusInternalServerError, "Campaign test send failed", "CAMPAIGN_TEST_SEND_FAILED")
 	}
 

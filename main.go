@@ -507,6 +507,9 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	tagTestPerformanceRepo := repository.NewTagTestPerformanceRepository(db)
 	clickRateRepo := repository.NewClickRateRepository(db)
 	campaignRefundReconciliationRepo := repository.NewCampaignRefundReconciliationRepository(db)
+	campaignReviewRepo := repository.NewCampaignReviewRepository(db)
+	campaignReviewNotificationRepo := repository.NewCampaignReviewNotificationRepository(db)
+	campaignReviewPreviewRepo := repository.NewCampaignReviewPreviewAttemptRepository(db)
 	segmentPriceFactorRepo := repository.NewSegmentPriceFactorRepository(db)
 	platformBasePriceRepo := repository.NewPlatformBasePriceRepository(db)
 	pagePriceRepo := repository.NewPagePriceRepository(db)
@@ -638,8 +641,51 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			mockShortLinkDomain = "https://staging.jazebeh.ir/s"
 		}
 	}
+	var campaignReviewReviewer services.CampaignReviewAIReviewer
+	for _, diagnostic := range cfg.CampaignReview.Diagnostics {
+		log.Printf("Campaign review configuration: %s: %s", diagnostic.Code, diagnostic.Message)
+		if campaignReviewReviewer == nil && (diagnostic.Code == "AI_DISABLED" || diagnostic.Code == "AI_CONFIGURATION_INVALID") {
+			campaignReviewReviewer = services.NewUnavailableCampaignReviewAIReviewer(diagnostic.Code, diagnostic.Message)
+		}
+	}
+	if campaignReviewReviewer == nil {
+		campaignReviewReviewer, err = services.NewCampaignReviewAIReviewerFromConfig(
+			cfg.CampaignReview.AI,
+			services.ExternalFactory{Mock: cfg.MockExternal},
+		)
+		if err != nil {
+			diagnostic := config.CampaignReviewDiagnostic{Code: "AI_CONFIGURATION_INVALID", Message: "campaign review AI reviewer could not be initialized"}
+			cfg.CampaignReview.Diagnostics = append(cfg.CampaignReview.Diagnostics, diagnostic)
+			log.Printf("Campaign review configuration: %s: %s", diagnostic.Code, diagnostic.Message)
+			campaignReviewReviewer = services.NewUnavailableCampaignReviewAIReviewer(diagnostic.Code, diagnostic.Message)
+		}
+	}
+	// The deterministic engine is always wired: without a usable policy it
+	// reports an unconfigured stage and routes the campaign to manual review.
+	// The approver is attached below, after the shared campaign approval flow
+	// exists, and still requires an approved complete result plus unchanged
+	// input before any budget is consumed.
+	campaignReviewFlow := businessflow.NewCampaignReviewFlow(
+		campaignRepo,
+		customerRepo,
+		campaignReviewRepo,
+		services.NewDeterministicCampaignRatingEngine(cfg.CampaignReview.Policy),
+		campaignReviewReviewer,
+	)
+	if reviewFlow, ok := campaignReviewFlow.(*businessflow.CampaignReviewFlowImpl); ok {
+		reviewFlow.SetConfigurationDiagnostics(cfg.CampaignReview.Diagnostics)
+		version := ""
+		if cfg.CampaignReview.Policy != nil {
+			version = cfg.CampaignReview.Policy.Version
+		}
+		if flow, ok := campaignFlow.(*businessflow.CampaignFlowImpl); ok {
+			reviewFlow.SetReviewFactSources(version, flow.ReviewBilledFactors)
+		}
+	}
 	if flow, ok := campaignFlow.(*businessflow.CampaignFlowImpl); ok {
 		flow.SetMockExternalServices(cfg.MockExternal, mockShortLinkDomain)
+		flow.SetCampaignReviewFlow(campaignReviewFlow)
+		flow.SetCampaignReviewPreviewGate(cfg.CampaignReview.TestEnabled, campaignReviewPreviewRepo)
 	}
 	smartTargetingFlow := businessflow.NewSmartTargetingFlow(
 		campaignRepo,
@@ -766,6 +812,17 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		cfg.Message,
 		cfg.Cache,
 	)
+	if flow, ok := adminCampaignFlow.(*businessflow.AdminCampaignFlowImpl); ok {
+		flow.SetCampaignReviewRepository(campaignReviewRepo)
+		if reviewFlow, ok := campaignReviewFlow.(*businessflow.CampaignReviewFlowImpl); ok {
+			reviewFlow.SetApprover(businessflow.NewCampaignReviewApprover(
+				flow,
+				campaignReviewNotificationRepo,
+				notificationService,
+				cfg.Admin,
+			))
+		}
+	}
 
 	lineNumberFlow := businessflow.NewLineNumberFlow(lineNumberRepo)
 
@@ -879,6 +936,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		smartTargetingCapacityFlow,
 		bundleActionFlow,
 		campaignAudienceReportJobFlow,
+		cfg.CampaignReview.TestTimeout,
 	)
 	transactionInvoicePDFFlow := businessflow.NewTransactionInvoicePDFFlow(transactionInvoicePDFRepo, transactionInvoicePDFRuntime.Store(), transactionInvoicePDFRuntime.Renderer(), transactionInvoiceFlow)
 	stopFuncs = append(stopFuncs, scheduler.StartTransactionInvoicePDFCleanup(context.Background(), transactionInvoicePDFFlow))

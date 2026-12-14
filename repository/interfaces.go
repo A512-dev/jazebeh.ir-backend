@@ -231,6 +231,12 @@ type TransactionRepository interface {
 	) ([]*AgencyCustomerDiscountAggregate, error)
 }
 
+// CampaignBilledPriceFactorReader reads the pricing facts frozen in a
+// campaign's finalization reservation.
+type CampaignBilledPriceFactorReader interface {
+	CampaignBilledPriceFactors(ctx context.Context, campaignID uint) (*float64, *float64, error)
+}
+
 // TransactionInvoiceRepository defines persistence operations for editable
 // transaction invoices and their ordered line items.
 type TransactionInvoiceRepository interface {
