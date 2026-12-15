@@ -29,6 +29,9 @@ func buildTransactionInvoice(
 	if transaction.Amount > math.MaxInt64 {
 		return nil, ErrTransactionInvoiceAmountOverflow
 	}
+	if req.InvoiceNumber.Set && (req.InvoiceNumber.Value == nil || *req.InvoiceNumber.Value == 0 || *req.InvoiceNumber.Value > math.MaxInt64) {
+		return nil, ErrTransactionInvoiceNumberInvalid
+	}
 
 	invoice := &models.TransactionInvoice{TransactionID: transaction.ID}
 	applyTransactionInvoiceContent(invoice, &req.TransactionInvoiceContentRequest)

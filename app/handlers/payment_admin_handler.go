@@ -706,15 +706,15 @@ func (h *PaymentAdminHandler) createRequestContextWithTimeout(
 
 // CreateTransactionInvoice creates an editable invoice for a transaction.
 // @Summary Create transaction invoice
-// @Description Creates an editable invoice for a transaction UUID. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. Line totals and service subtotal are calculated by the server; submitted values are ignored. Line total is editable total minus discount; omitted tax defaults to 10 percent of subtotal. Explicit totals override calculations. An active or external invoice causes a conflict.
+// @Description Creates an editable invoice for a transaction UUID. Optionally supply a positive invoice_number; if omitted, the server allocates a unique number starting at 1000 or above. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. Line totals and service subtotal are calculated by the server; submitted values are ignored. Line total is editable total minus discount; omitted tax defaults to 10 percent of subtotal. Explicit totals override calculations. An active or external invoice, or an already-used invoice_number, causes a conflict. Returns the saved invoice including its final number.
 // @Tags Payments Admin
 // @Accept json
 // @Produce json
 // @Param request body dto.TransactionInvoiceCreateSwagger true "Invoice content"
 // @Success 201 {object} dto.APIResponse{data=dto.TransactionInvoiceResponse}
-// @Failure 400 {object} dto.APIResponse "Invalid input"
+// @Failure 400 {object} dto.APIResponse "Invalid invoice number, date, or content"
 // @Failure 404 {object} dto.APIResponse "Transaction not found"
-// @Failure 409 {object} dto.APIResponse "Invoice conflict"
+// @Failure 409 {object} dto.APIResponse "Active invoice, external invoice, or invoice number already in use"
 // @Router /api/v1/admin/payments/transaction-invoices [post]
 func (h *PaymentAdminHandler) CreateTransactionInvoice(c fiber.Ctx) error {
 	var req dto.CreateTransactionInvoiceRequest
@@ -762,15 +762,16 @@ func (h *PaymentAdminHandler) GetTransactionInvoice(c fiber.Ctx) error {
 
 // UpdateTransactionInvoice updates the active invoice content.
 // @Summary Update transaction invoice
-// @Description Omitted fields are preserved; null clears a field. An items array replaces existing items in order. Submitted line totals and service subtotal are ignored; line totals and subtotal are recalculated from items, while default tax and payable recalculate when dependencies change unless explicitly supplied. Invoice number and transaction association are immutable.
+// @Description Omitted fields are preserved; null clears a field. invoice_date and invoice_number may be changed; invoice_number must be a positive unique number. Changing it preserves the invoice's internal ID and references. An items array replaces existing items in order. Submitted line totals and service subtotal are ignored; line totals and subtotal are recalculated from items, while default tax and payable recalculate when dependencies change unless explicitly supplied. Returns the saved invoice. A duplicate invoice_number returns 409.
 // @Tags Payments Admin
 // @Accept json
 // @Produce json
 // @Param transaction_uuid path string true "Transaction UUID"
 // @Param request body dto.TransactionInvoiceUpdateSwagger true "Invoice content"
 // @Success 200 {object} dto.APIResponse{data=dto.TransactionInvoiceResponse}
-// @Failure 400 {object} dto.APIResponse "Invalid input or immutable field"
+// @Failure 400 {object} dto.APIResponse "Invalid invoice number, date, or content"
 // @Failure 404 {object} dto.APIResponse "Transaction or invoice not found"
+// @Failure 409 {object} dto.APIResponse "Invoice number is already in use"
 // @Router /api/v1/admin/payments/transaction-invoices/{transaction_uuid} [put]
 func (h *PaymentAdminHandler) UpdateTransactionInvoice(c fiber.Ctx) error {
 	transactionUUID := strings.TrimSpace(c.Params("transaction_uuid"))
@@ -782,8 +783,8 @@ func (h *PaymentAdminHandler) UpdateTransactionInvoice(c fiber.Ctx) error {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid request body", "INVALID_REQUEST", nil)
 	}
 	for field := range fields {
-		if strings.EqualFold(field, "invoice_number") || strings.EqualFold(field, "transaction_id") || strings.EqualFold(field, "transaction_uuid") {
-			return h.ErrorResponse(c, fiber.StatusBadRequest, "Invoice number and transaction association cannot be changed", "TRANSACTION_INVOICE_IMMUTABLE_FIELD", nil)
+		if strings.EqualFold(field, "transaction_id") || strings.EqualFold(field, "transaction_uuid") {
+			return h.ErrorResponse(c, fiber.StatusBadRequest, "Transaction association cannot be changed", "TRANSACTION_INVOICE_IMMUTABLE_FIELD", nil)
 		}
 	}
 	var req dto.UpdateTransactionInvoiceRequest
@@ -834,6 +835,10 @@ func (h *PaymentAdminHandler) transactionInvoiceError(c fiber.Ctx, err error) er
 		return h.ErrorResponse(c, fiber.StatusConflict, "Transaction already has an invoice", "TRANSACTION_INVOICE_CONFLICT", nil)
 	case errors.Is(err, businessflow.ErrTransactionInvoiceAmountOverflow):
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invoice amount is out of range", "TRANSACTION_INVOICE_INVALID", nil)
+	case errors.Is(err, businessflow.ErrTransactionInvoiceNumberInvalid):
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invoice number must be a positive 64-bit integer", "TRANSACTION_INVOICE_INVALID", nil)
+	case errors.Is(err, businessflow.ErrTransactionInvoiceNumberConflict):
+		return h.ErrorResponse(c, fiber.StatusConflict, "Invoice number is already in use", "TRANSACTION_INVOICE_NUMBER_CONFLICT", nil)
 	default:
 		log.Println("Transaction invoice operation failed", err)
 		return h.ErrorResponse(c, fiber.StatusInternalServerError, "Transaction invoice operation failed", "TRANSACTION_INVOICE_FAILED", nil)

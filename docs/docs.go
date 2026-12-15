@@ -2600,7 +2600,7 @@ const docTemplate = `{
         },
         "/api/v1/admin/payments/transaction-invoices": {
             "post": {
-                "description": "Creates an editable invoice for a transaction UUID. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. Line totals and service subtotal are calculated by the server; submitted values are ignored. Line total is editable total minus discount; omitted tax defaults to 10 percent of subtotal. Explicit totals override calculations. An active or external invoice causes a conflict.",
+                "description": "Creates an editable invoice for a transaction UUID. Optionally supply a positive invoice_number; otherwise the server allocates a unique number starting at 1000 or above. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. Line totals and service subtotal are calculated by the server; submitted values are ignored. An active or external invoice, or a duplicate invoice_number, causes a conflict. Returns the saved invoice including its final number.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2642,7 +2642,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Invalid input",
+                        "description": "Invalid invoice number, date, or content",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -2654,7 +2654,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "Invoice conflict",
+                        "description": "Active invoice, external invoice, or invoice_number already in use",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -2709,7 +2709,7 @@ const docTemplate = `{
                 }
             },
             "put": {
-                "description": "Omitted fields are preserved; null clears a field. An items array replaces existing items in order. Submitted line totals and service subtotal are ignored; line totals and subtotal are recalculated from items, while default tax and payable recalculate when dependencies change unless explicitly supplied. Invoice number and transaction association are immutable.",
+                "description": "Omitted fields are preserved; null clears a field. invoice_date and invoice_number may be changed; invoice_number must be a positive unique number. Changing the number preserves the invoice internal ID and references. An items array replaces existing items in order. Returns the saved invoice. A duplicate invoice_number returns 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2758,13 +2758,19 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Invalid input or immutable field",
+                        "description": "Invalid invoice number, date, or content",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
                     },
                     "404": {
                         "description": "Transaction or invoice not found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Invoice number is already in use",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -15429,6 +15435,9 @@ const docTemplate = `{
                 "iban": {
                     "type": "string"
                 },
+                "invoice_number": {
+                    "type": "integer"
+                },
                 "invoice_date": {
                     "type": "string"
                 },
@@ -15650,6 +15659,9 @@ const docTemplate = `{
                 },
                 "iban": {
                     "type": "string"
+                },
+                "invoice_number": {
+                    "type": "integer"
                 },
                 "invoice_date": {
                     "type": "string"

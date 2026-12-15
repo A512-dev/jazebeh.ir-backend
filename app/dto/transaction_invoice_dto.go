@@ -33,7 +33,8 @@ func (o *Optional[T]) UnmarshalJSON(data []byte) error {
 // Optional fields preserve omitted versus explicit values for both create and
 // update requests.
 type TransactionInvoiceContentRequest struct {
-	InvoiceDate Optional[string] `json:"invoice_date,omitempty" swaggertype:"string"`
+	InvoiceNumber Optional[uint64] `json:"invoice_number,omitempty" swaggertype:"integer"`
+	InvoiceDate   Optional[string] `json:"invoice_date,omitempty" swaggertype:"string"`
 
 	SellerName               Optional[string] `json:"seller_name,omitempty" swaggertype:"string"`
 	SellerNationalID         Optional[string] `json:"seller_national_id,omitempty" swaggertype:"string"`
