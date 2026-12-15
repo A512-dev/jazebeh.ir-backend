@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"github.com/lib/pq"
@@ -142,13 +144,17 @@ func (r *CampaignTargetingExecutionReservationRepositoryImpl) ReserveForCampaign
 	c *models.Campaign,
 	h *models.CampaignTargetingExecutionReservationHeader,
 	rows []models.CampaignTargetingExecutionReservation,
-) error {
+) (err error) {
 	if err := validateExecutionReservationRows(c, h, rows); err != nil {
 		return err
 	}
 	db := r.getDB(ctx)
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("CampaignTargetingExecutionReservation.ReserveForCampaign", time.Since(start), err, "", "")
+	}()
 	var existing models.CampaignTargetingExecutionReservationHeader
-	err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("campaign_id = ?", c.ID).First(&existing).Error
+	err = db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("campaign_id = ?", c.ID).First(&existing).Error
 	if err == nil {
 		if existing.State != "active" {
 			return ErrSmartTargetingExecutionReservationStale
@@ -329,7 +335,10 @@ func (r *CampaignTargetingExecutionReservationRepositoryImpl) ActiveReservedForC
 		return nil, err
 	}
 	var h models.CampaignTargetingExecutionReservationHeader
-	if err := r.getDB(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("campaign_id = ?", campaignID).First(&h).Error; err != nil {
+	start := time.Now()
+	err := r.getDB(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("campaign_id = ?", campaignID).First(&h).Error
+	querylog.LogQuery("CampaignTargetingExecutionReservation.ActiveReservedForCampaign", time.Since(start), err, "", "")
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return r.committedCalculationSnapshot(ctx, campaignID, expected)
 		}
@@ -427,7 +436,10 @@ func (r *CampaignTargetingExecutionReservationRepositoryImpl) ValidateMaterializ
 		return err
 	}
 	var h models.CampaignTargetingExecutionReservationHeader
-	if err := r.getDB(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("campaign_id = ?", campaignID).First(&h).Error; err != nil {
+	start := time.Now()
+	err := r.getDB(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("campaign_id = ?", campaignID).First(&h).Error
+	querylog.LogQuery("CampaignTargetingExecutionReservation.ValidateMaterializedForCampaign", time.Since(start), err, "", "")
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			snapshot, snapshotErr := r.committedCalculationSnapshot(ctx, campaignID, expected)
 			if snapshotErr != nil {
@@ -480,11 +492,13 @@ func (r *CampaignTargetingExecutionReservationRepositoryImpl) ValidateMaterializ
 
 func (r *CampaignTargetingExecutionReservationRepositoryImpl) HasActiveRowsForCampaign(ctx context.Context, campaignID uint) (bool, error) {
 	var count int64
+	start := time.Now()
 	err := r.getDB(ctx).
 		Model(&models.CampaignTargetingExecutionReservation{}).
 		Where("campaign_id = ? AND state = 'active'", campaignID).
 		Count(&count).
 		Error
+	querylog.LogQuery("CampaignTargetingExecutionReservation.HasActiveRowsForCampaign", time.Since(start), err, "", "")
 	if err != nil || count > 0 {
 		return count > 0, err
 	}
@@ -508,7 +522,10 @@ func (r *CampaignTargetingExecutionReservationRepositoryImpl) Materialize(ctx co
 		return nil
 	}
 	now, db := utils.UTCNow(), r.getDB(ctx)
-	if result := db.Model(&models.CampaignTargetingExecutionReservation{}).Where("campaign_id = ? AND header_id = ? AND state = 'active'", campaignID, snapshot.Header.ID).Updates(map[string]any{"state": "materialized", "materialized_at": now}); result.Error != nil {
+	start := time.Now()
+	result := db.Model(&models.CampaignTargetingExecutionReservation{}).Where("campaign_id = ? AND header_id = ? AND state = 'active'", campaignID, snapshot.Header.ID).Updates(map[string]any{"state": "materialized", "materialized_at": now})
+	querylog.LogQuery("CampaignTargetingExecutionReservation.Materialize", time.Since(start), result.Error, "", "")
+	if result.Error != nil {
 		return result.Error
 	} else if result.RowsAffected != expected {
 		return ErrSmartTargetingExecutionReservationConcurrency
@@ -522,11 +539,17 @@ func (r *CampaignTargetingExecutionReservationRepositoryImpl) Materialize(ctx co
 }
 
 func (r *CampaignTargetingExecutionReservationRepositoryImpl) ReleaseForCampaign(ctx context.Context, campaignID uint) error {
-	return r.transitionForCampaign(ctx, campaignID, "released")
+	start := time.Now()
+	err := r.transitionForCampaign(ctx, campaignID, "released")
+	querylog.LogQuery("CampaignTargetingExecutionReservation.ReleaseForCampaign", time.Since(start), err, "", "")
+	return err
 }
 
 func (r *CampaignTargetingExecutionReservationRepositoryImpl) InvalidateForCampaign(ctx context.Context, campaignID uint) error {
-	return r.transitionForCampaign(ctx, campaignID, "stale")
+	start := time.Now()
+	err := r.transitionForCampaign(ctx, campaignID, "stale")
+	querylog.LogQuery("CampaignTargetingExecutionReservation.InvalidateForCampaign", time.Since(start), err, "", "")
+	return err
 }
 
 func (r *CampaignTargetingExecutionReservationRepositoryImpl) transitionForCampaign(

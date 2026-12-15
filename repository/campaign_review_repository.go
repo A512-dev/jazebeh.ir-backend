@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lib/pq"
@@ -81,14 +82,21 @@ func (r *campaignReviewRepository) LockForUpdate(ctx context.Context, campaignID
 	if err != nil {
 		return err
 	}
-	return tx.WithContext(ctx).Exec("SELECT id FROM campaign_reviews WHERE campaign_id = ? FOR UPDATE", campaignID).Error
+	const query = "SELECT id FROM campaign_reviews WHERE campaign_id = ? FOR UPDATE"
+	start := time.Now()
+	err = tx.WithContext(ctx).Exec(query, campaignID).Error
+	querylog.LogQuery("CampaignReview.LockForUpdate", time.Since(start), err, "", query)
+	return err
 }
 
 func (r *campaignReviewRepository) Create(ctx context.Context, review *models.CampaignReview) error {
 	if review == nil {
 		return errors.New("campaign review is nil")
 	}
-	if err := r.getDB(ctx).Create(review).Error; err != nil {
+	start := time.Now()
+	err := r.getDB(ctx).Create(review).Error
+	querylog.LogQuery("CampaignReview.Create", time.Since(start), err, "", "")
+	if err != nil {
 		if isCampaignReviewDuplicateError(err) {
 			return fmt.Errorf("%w: campaign %d", ErrCampaignReviewAlreadyExists, review.CampaignID)
 		}
@@ -98,8 +106,10 @@ func (r *campaignReviewRepository) Create(ctx context.Context, review *models.Ca
 }
 
 func (r *campaignReviewRepository) ByCampaignID(ctx context.Context, campaignID uint) (*models.CampaignReview, error) {
+	start := time.Now()
 	var review models.CampaignReview
 	err := r.getDB(ctx).Where("campaign_id = ?", campaignID).First(&review).Error
+	querylog.LogQuery("CampaignReview.ByCampaignID", time.Since(start), err, "", "")
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fmt.Errorf("%w: campaign %d", ErrCampaignReviewNotFound, campaignID)
 	}
@@ -119,6 +129,7 @@ func (r *campaignReviewRepository) Update(ctx context.Context, review *models.Ca
 	// decision. Only an idempotent write of the same terminal state may touch
 	// it, so a pipeline update that was already in flight cannot reopen an
 	// approved or superseded review.
+	start := time.Now()
 	result := r.getDB(ctx).
 		Model(&models.CampaignReview{}).
 		Where("campaign_id = ?", review.CampaignID).
@@ -131,6 +142,7 @@ func (r *campaignReviewRepository) Update(ctx context.Context, review *models.Ca
 			review.Progress,
 		).
 		Updates(campaignReviewUpdateValues(review, now))
+	querylog.LogQuery("CampaignReview.Update", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return fmt.Errorf("update campaign review for campaign %d: %w", review.CampaignID, result.Error)
 	}
@@ -163,6 +175,7 @@ func (r *campaignReviewRepository) Update(ctx context.Context, review *models.Ca
 // consume the reserved budget twice.
 func (r *campaignReviewRepository) ClaimApproval(ctx context.Context, campaignID uint, at time.Time) (bool, error) {
 	now := at.UTC()
+	start := time.Now()
 	result := r.getDB(ctx).
 		Model(&models.CampaignReview{}).
 		Where("campaign_id = ? AND progress = ? AND approval_progress IS NULL", campaignID, models.CampaignReviewProgressProcessing).
@@ -170,6 +183,7 @@ func (r *campaignReviewRepository) ClaimApproval(ctx context.Context, campaignID
 			"approval_progress": models.CampaignReviewApprovalInProgress,
 			"updated_at":        now,
 		})
+	querylog.LogQuery("CampaignReview.ClaimApproval", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return false, fmt.Errorf("claim campaign review approval for campaign %d: %w", campaignID, result.Error)
 	}
@@ -181,6 +195,7 @@ func (r *campaignReviewRepository) ClaimApproval(ctx context.Context, campaignID
 // so this update affects no rows and the caller preserves that terminal state.
 func (r *campaignReviewRepository) FailApproval(ctx context.Context, campaignID uint, at time.Time) (bool, error) {
 	now := at.UTC()
+	start := time.Now()
 	result := r.getDB(ctx).
 		Model(&models.CampaignReview{}).
 		Where(
@@ -196,6 +211,7 @@ func (r *campaignReviewRepository) FailApproval(ctx context.Context, campaignID 
 			"completed_at":      now,
 			"updated_at":        now,
 		})
+	querylog.LogQuery("CampaignReview.FailApproval", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return false, fmt.Errorf("fail campaign review approval for campaign %d: %w", campaignID, result.Error)
 	}
@@ -211,11 +227,14 @@ func (r *campaignReviewRepository) SummariesByCampaignIDs(
 		return summaries, nil
 	}
 	var rows []models.CampaignReviewSummary
-	if err := r.getDB(ctx).
+	start := time.Now()
+	err := r.getDB(ctx).
 		Model(&models.CampaignReview{}).
 		Select("campaign_id, progress, approval_progress, final_result, total_points, score_complete, algorithmic_decision, ai_decision, updated_at").
 		Where("campaign_id IN ?", campaignIDs).
-		Find(&rows).Error; err != nil {
+		Find(&rows).Error
+	querylog.LogQuery("CampaignReview.SummariesByCampaignIDs", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, fmt.Errorf("list campaign review summaries: %w", err)
 	}
 	for _, row := range rows {
@@ -353,7 +372,10 @@ func (r *campaignReviewPreviewAttemptRepository) Claim(ctx context.Context, atte
 	if _, err := hex.DecodeString(attempt.InputFingerprint); err != nil {
 		return errors.New("campaign review preview attempt fingerprint must be a SHA-256 hex digest")
 	}
-	if err := r.getDB(ctx).Create(attempt).Error; err != nil {
+	start := time.Now()
+	err := r.getDB(ctx).Create(attempt).Error
+	querylog.LogQuery("CampaignReviewPreviewAttempt.Claim", time.Since(start), err, "", "")
+	if err != nil {
 		if isCampaignReviewDuplicateError(err) {
 			return fmt.Errorf("%w: customer %d", ErrCampaignReviewPreviewAttemptExists, attempt.CustomerID)
 		}
@@ -363,8 +385,10 @@ func (r *campaignReviewPreviewAttemptRepository) Claim(ctx context.Context, atte
 }
 
 func (r *campaignReviewPreviewAttemptRepository) ByIdempotencyKey(ctx context.Context, customerID uint, key string) (*models.CampaignReviewPreviewAttempt, error) {
+	start := time.Now()
 	var attempt models.CampaignReviewPreviewAttempt
 	err := r.getDB(ctx).Where("customer_id = ? AND idempotency_key = ?", customerID, key).First(&attempt).Error
+	querylog.LogQuery("CampaignReviewPreviewAttempt.ByIdempotencyKey", time.Since(start), err, "", "")
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fmt.Errorf("%w: customer %d", ErrCampaignReviewPreviewAttemptNotFound, customerID)
 	}
@@ -380,6 +404,7 @@ func (r *campaignReviewPreviewAttemptRepository) Update(ctx context.Context, att
 	}
 	now := time.Now().UTC()
 	attempt.UpdatedAt = now
+	start := time.Now()
 	result := r.getDB(ctx).Model(&models.CampaignReviewPreviewAttempt{}).
 		Where("id = ?", attempt.ID).
 		Updates(map[string]any{
@@ -396,6 +421,7 @@ func (r *campaignReviewPreviewAttemptRepository) Update(ctx context.Context, att
 			"delivery_state":       attempt.DeliveryState,
 			"updated_at":           now,
 		})
+	querylog.LogQuery("CampaignReviewPreviewAttempt.Update", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return fmt.Errorf("update campaign review preview attempt %d: %w", attempt.ID, result.Error)
 	}
@@ -418,7 +444,8 @@ func (r *campaignReviewPreviewAttemptRepository) CompletePreparation(
 	if attempt.PreparationState != models.CampaignReviewPreviewPreparationCompleted {
 		return fmt.Errorf("%w: attempt %d must be completed", ErrCampaignReviewPreviewAttemptTransition, attempt.ID)
 	}
-	return r.applyTransition(ctx, attempt.ID,
+	start := time.Now()
+	err := r.applyTransition(ctx, attempt.ID,
 		map[string]any{
 			"preparation_state": models.CampaignReviewPreviewPreparationPending,
 			"review_state":      models.CampaignReviewPreviewReviewPending,
@@ -429,6 +456,8 @@ func (r *campaignReviewPreviewAttemptRepository) CompletePreparation(
 			"technical_error_code": nil,
 		},
 	)
+	querylog.LogQuery("CampaignReviewPreviewAttempt.CompletePreparation", time.Since(start), err, "", "")
+	return err
 }
 
 // FailPreparation closes a claimed attempt whose link allocation or rendering
@@ -439,7 +468,8 @@ func (r *campaignReviewPreviewAttemptRepository) FailPreparation(
 	attemptID uint64,
 	technicalErrorCode string,
 ) error {
-	return r.applyTransition(ctx, attemptID,
+	start := time.Now()
+	err := r.applyTransition(ctx, attemptID,
 		map[string]any{
 			"preparation_state": models.CampaignReviewPreviewPreparationPending,
 		},
@@ -448,13 +478,16 @@ func (r *campaignReviewPreviewAttemptRepository) FailPreparation(
 			"technical_error_code": previewErrorCode(technicalErrorCode),
 		},
 	)
+	querylog.LogQuery("CampaignReviewPreviewAttempt.FailPreparation", time.Since(start), err, "", "")
+	return err
 }
 
 // ClaimReview transfers review ownership to the one caller that completed
 // preparation. A second caller cannot start a provider call for the same
 // attempt.
 func (r *campaignReviewPreviewAttemptRepository) ClaimReview(ctx context.Context, attemptID uint64) error {
-	return r.applyTransition(ctx, attemptID,
+	start := time.Now()
+	err := r.applyTransition(ctx, attemptID,
 		map[string]any{
 			"preparation_state": models.CampaignReviewPreviewPreparationCompleted,
 			"review_state":      models.CampaignReviewPreviewReviewPending,
@@ -463,6 +496,8 @@ func (r *campaignReviewPreviewAttemptRepository) ClaimReview(ctx context.Context
 			"review_state": models.CampaignReviewPreviewReviewProcessing,
 		},
 	)
+	querylog.LogQuery("CampaignReviewPreviewAttempt.ClaimReview", time.Since(start), err, "", "")
+	return err
 }
 
 // CompleteReview stores the authoritative review result while the caller still
@@ -477,7 +512,8 @@ func (r *campaignReviewPreviewAttemptRepository) CompleteReview(
 	if attempt.ReviewState != models.CampaignReviewPreviewReviewCompleted {
 		return fmt.Errorf("%w: attempt %d must be completed", ErrCampaignReviewPreviewAttemptTransition, attempt.ID)
 	}
-	return r.applyTransition(ctx, attempt.ID,
+	start := time.Now()
+	err := r.applyTransition(ctx, attempt.ID,
 		map[string]any{
 			"review_state": models.CampaignReviewPreviewReviewProcessing,
 		},
@@ -492,6 +528,8 @@ func (r *campaignReviewPreviewAttemptRepository) CompleteReview(
 			"technical_error_code": attempt.TechnicalErrorCode,
 		},
 	)
+	querylog.LogQuery("CampaignReviewPreviewAttempt.CompleteReview", time.Since(start), err, "", "")
+	return err
 }
 
 // FailReview closes a processing claim without producing a final result. A
@@ -501,7 +539,8 @@ func (r *campaignReviewPreviewAttemptRepository) FailReview(
 	attemptID uint64,
 	technicalErrorCode string,
 ) error {
-	return r.applyTransition(ctx, attemptID,
+	start := time.Now()
+	err := r.applyTransition(ctx, attemptID,
 		map[string]any{
 			"review_state": models.CampaignReviewPreviewReviewProcessing,
 		},
@@ -510,6 +549,8 @@ func (r *campaignReviewPreviewAttemptRepository) FailReview(
 			"technical_error_code": previewErrorCode(technicalErrorCode),
 		},
 	)
+	querylog.LogQuery("CampaignReviewPreviewAttempt.FailReview", time.Since(start), err, "", "")
+	return err
 }
 
 // InvalidateReview closes a completed approval when its campaign inputs changed
@@ -520,7 +561,8 @@ func (r *campaignReviewPreviewAttemptRepository) InvalidateReview(
 	attemptID uint64,
 	technicalErrorCode string,
 ) error {
-	return r.applyTransition(ctx, attemptID,
+	start := time.Now()
+	err := r.applyTransition(ctx, attemptID,
 		map[string]any{
 			"preparation_state": models.CampaignReviewPreviewPreparationCompleted,
 			"review_state":      models.CampaignReviewPreviewReviewCompleted,
@@ -531,13 +573,16 @@ func (r *campaignReviewPreviewAttemptRepository) InvalidateReview(
 			"technical_error_code": previewErrorCode(technicalErrorCode),
 		},
 	)
+	querylog.LogQuery("CampaignReviewPreviewAttempt.InvalidateReview", time.Since(start), err, "", "")
+	return err
 }
 
 // ClaimDelivery is the single-use delivery gate. It requires a completed,
 // approved review and an unclaimed delivery, so a duplicate request or a
 // suspicious review can never reach a provider.
 func (r *campaignReviewPreviewAttemptRepository) ClaimDelivery(ctx context.Context, attemptID uint64) error {
-	return r.applyTransition(ctx, attemptID,
+	start := time.Now()
+	err := r.applyTransition(ctx, attemptID,
 		map[string]any{
 			"preparation_state": models.CampaignReviewPreviewPreparationCompleted,
 			"review_state":      models.CampaignReviewPreviewReviewCompleted,
@@ -549,6 +594,8 @@ func (r *campaignReviewPreviewAttemptRepository) ClaimDelivery(ctx context.Conte
 			"delivery_state": models.CampaignReviewPreviewDeliveryClaimed,
 		},
 	)
+	querylog.LogQuery("CampaignReviewPreviewAttempt.ClaimDelivery", time.Since(start), err, "", "")
+	return err
 }
 
 // RecordDelivery stores the post-provider outcome. Only the caller holding the
@@ -566,7 +613,8 @@ func (r *campaignReviewPreviewAttemptRepository) RecordDelivery(
 	default:
 		return fmt.Errorf("%w: invalid delivery result %q", ErrCampaignReviewPreviewAttemptTransition, state)
 	}
-	return r.applyTransition(ctx, attemptID,
+	start := time.Now()
+	err := r.applyTransition(ctx, attemptID,
 		map[string]any{
 			"delivery_state": models.CampaignReviewPreviewDeliveryClaimed,
 		},
@@ -575,6 +623,8 @@ func (r *campaignReviewPreviewAttemptRepository) RecordDelivery(
 			"technical_error_code": previewErrorCode(technicalErrorCode),
 		},
 	)
+	querylog.LogQuery("CampaignReviewPreviewAttempt.RecordDelivery", time.Since(start), err, "", "")
+	return err
 }
 
 func (r *campaignReviewPreviewAttemptRepository) applyTransition(
@@ -640,7 +690,10 @@ func (r *campaignReviewNotificationRepository) Claim(ctx context.Context, notifi
 	if notification.CampaignID == 0 || strings.TrimSpace(notification.NotificationType) == "" || notification.Recipient == "" {
 		return errors.New("campaign review notification is missing its campaign, type or normalized recipient")
 	}
-	if err := r.getDB(ctx).Create(notification).Error; err != nil {
+	start := time.Now()
+	err := r.getDB(ctx).Create(notification).Error
+	querylog.LogQuery("CampaignReviewNotification.Claim", time.Since(start), err, "", "")
+	if err != nil {
 		if isCampaignReviewDuplicateError(err) {
 			return fmt.Errorf("%w: campaign %d, type %s", ErrCampaignReviewNotificationExists, notification.CampaignID, notification.NotificationType)
 		}
@@ -650,10 +703,12 @@ func (r *campaignReviewNotificationRepository) Claim(ctx context.Context, notifi
 }
 
 func (r *campaignReviewNotificationRepository) ByRecipient(ctx context.Context, campaignID uint, notificationType, normalizedRecipient string) (*models.CampaignReviewNotification, error) {
+	start := time.Now()
 	var notification models.CampaignReviewNotification
 	err := r.getDB(ctx).
 		Where("campaign_id = ? AND notification_type = ? AND recipient = ?", campaignID, notificationType, normalizedRecipient).
 		First(&notification).Error
+	querylog.LogQuery("CampaignReviewNotification.ByRecipient", time.Since(start), err, "", "")
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fmt.Errorf("%w: campaign %d, type %s", ErrCampaignReviewNotificationNotFound, campaignID, notificationType)
 	}
@@ -669,6 +724,7 @@ func (r *campaignReviewNotificationRepository) Update(ctx context.Context, notif
 	}
 	now := time.Now().UTC()
 	notification.UpdatedAt = now
+	start := time.Now()
 	result := r.getDB(ctx).Model(&models.CampaignReviewNotification{}).
 		Where("id = ?", notification.ID).
 		Updates(map[string]any{
@@ -677,6 +733,7 @@ func (r *campaignReviewNotificationRepository) Update(ctx context.Context, notif
 			"attempted_at":   notification.AttemptedAt,
 			"updated_at":     now,
 		})
+	querylog.LogQuery("CampaignReviewNotification.Update", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return fmt.Errorf("update campaign review notification %d: %w", notification.ID, result.Error)
 	}

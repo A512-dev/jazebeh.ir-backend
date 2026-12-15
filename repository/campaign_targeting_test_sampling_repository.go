@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"gorm.io/gorm"
 )
@@ -60,15 +61,21 @@ func (r *CampaignTargetingTestSamplingRepositoryImpl) Save(
 	ctx context.Context,
 	row *models.CampaignTargetingTestSamplingCalculation,
 ) error {
-	return r.getDB(ctx).Create(row).Error
+	start := time.Now()
+	err := r.getDB(ctx).Create(row).Error
+	querylog.LogQuery("CampaignTargetingTestSampling.Save", time.Since(start), err, "", "")
+	return err
 }
 
 func (r *CampaignTargetingTestSamplingRepositoryImpl) ByID(
 	ctx context.Context,
 	id int64,
 ) (*models.CampaignTargetingTestSamplingCalculation, error) {
+	start := time.Now()
 	var row models.CampaignTargetingTestSamplingCalculation
-	if err := r.getDB(ctx).First(&row, id).Error; err != nil {
+	err := r.getDB(ctx).First(&row, id).Error
+	querylog.LogQuery("CampaignTargetingTestSampling.ByID", time.Since(start), err, "", "")
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
@@ -81,14 +88,20 @@ func (r *CampaignTargetingTestSamplingRepositoryImpl) LatestByCampaignID(
 	ctx context.Context,
 	campaignID uint,
 ) (*models.CampaignTargetingTestSamplingCalculation, error) {
-	return r.latest(ctx, "campaign_id = ?", campaignID)
+	start := time.Now()
+	row, err := r.latest(ctx, "campaign_id = ?", campaignID)
+	querylog.LogQuery("CampaignTargetingTestSampling.LatestByCampaignID", time.Since(start), err, "", "")
+	return row, err
 }
 
 func (r *CampaignTargetingTestSamplingRepositoryImpl) ActiveByCampaignID(
 	ctx context.Context,
 	campaignID uint,
 ) (*models.CampaignTargetingTestSamplingCalculation, error) {
-	return r.latest(ctx, "campaign_id = ? AND status = ?", campaignID, models.CampaignTargetingTestSamplingCalculating)
+	start := time.Now()
+	row, err := r.latest(ctx, "campaign_id = ? AND status = ?", campaignID, models.CampaignTargetingTestSamplingCalculating)
+	querylog.LogQuery("CampaignTargetingTestSampling.ActiveByCampaignID", time.Since(start), err, "", "")
+	return row, err
 }
 
 func (r *CampaignTargetingTestSamplingRepositoryImpl) LatestByInput(
@@ -96,7 +109,10 @@ func (r *CampaignTargetingTestSamplingRepositoryImpl) LatestByInput(
 	campaignID uint,
 	inputHash string,
 ) (*models.CampaignTargetingTestSamplingCalculation, error) {
-	return r.latest(ctx, "campaign_id = ? AND input_hash = ?", campaignID, inputHash)
+	start := time.Now()
+	row, err := r.latest(ctx, "campaign_id = ? AND input_hash = ?", campaignID, inputHash)
+	querylog.LogQuery("CampaignTargetingTestSampling.LatestByInput", time.Since(start), err, "", "")
+	return row, err
 }
 
 func (r *CampaignTargetingTestSamplingRepositoryImpl) LatestCalculatedByInput(
@@ -104,13 +120,16 @@ func (r *CampaignTargetingTestSamplingRepositoryImpl) LatestCalculatedByInput(
 	campaignID uint,
 	inputHash string,
 ) (*models.CampaignTargetingTestSamplingCalculation, error) {
-	return r.latest(
+	start := time.Now()
+	row, err := r.latest(
 		ctx,
 		"campaign_id = ? AND input_hash = ? AND status = ?",
 		campaignID,
 		inputHash,
 		models.CampaignTargetingTestSamplingCalculated,
 	)
+	querylog.LogQuery("CampaignTargetingTestSampling.LatestCalculatedByInput", time.Since(start), err, "", "")
+	return row, err
 }
 
 func (r *CampaignTargetingTestSamplingRepositoryImpl) latest(
@@ -130,9 +149,11 @@ func (r *CampaignTargetingTestSamplingRepositoryImpl) latest(
 }
 
 func (r *CampaignTargetingTestSamplingRepositoryImpl) Supersede(ctx context.Context, id int64, code, message string, at time.Time) error {
+	start := time.Now()
 	result := r.getDB(ctx).Model(&models.CampaignTargetingTestSamplingCalculation{}).
 		Where("id = ? AND status = ?", id, models.CampaignTargetingTestSamplingCalculating).
 		Updates(map[string]any{"status": models.CampaignTargetingTestSamplingFailed, "finished_at": at, "error_code": code, "error_message": message})
+	querylog.LogQuery("CampaignTargetingTestSampling.Supersede", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return result.Error
 	}
@@ -168,7 +189,10 @@ SET started_at = ?
 FROM claimable
 WHERE calculation.id = claimable.id
 RETURNING calculation.*`
-	return rows, r.getDB(ctx).Raw(query, models.CampaignTargetingTestSamplingCalculating, staleBefore, limit, at).Scan(&rows).Error
+	start := time.Now()
+	err := r.getDB(ctx).Raw(query, models.CampaignTargetingTestSamplingCalculating, staleBefore, limit, at).Scan(&rows).Error
+	querylog.LogQuery("CampaignTargetingTestSampling.ClaimPending", time.Since(start), err, "", query)
+	return rows, err
 }
 
 func (r *CampaignTargetingTestSamplingRepositoryImpl) Complete(
@@ -189,6 +213,7 @@ func (r *CampaignTargetingTestSamplingRepositoryImpl) Complete(
 	if err != nil || hex.EncodeToString(decodedFingerprint) != allocationFingerprint {
 		return errors.New("campaign targeting test sampling allocation fingerprint must be a 64-character SHA-256 hex digest")
 	}
+	start := time.Now()
 	result := r.completeQuery(
 		ctx,
 		id,
@@ -200,6 +225,7 @@ func (r *CampaignTargetingTestSamplingRepositoryImpl) Complete(
 		allocationFingerprint,
 		at,
 	)
+	querylog.LogQuery("CampaignTargetingTestSampling.Complete", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return result.Error
 	}
@@ -240,9 +266,11 @@ func (r *CampaignTargetingTestSamplingRepositoryImpl) Fail(
 	code, message string,
 	at time.Time,
 ) error {
+	start := time.Now()
 	result := r.getDB(ctx).Model(&models.CampaignTargetingTestSamplingCalculation{}).
 		Where("id = ? AND status = ? AND started_at = ?", id, models.CampaignTargetingTestSamplingCalculating, leaseStartedAt).
 		Updates(map[string]any{"status": models.CampaignTargetingTestSamplingFailed, "finished_at": at, "error_code": code, "error_message": message})
+	querylog.LogQuery("CampaignTargetingTestSampling.Fail", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return result.Error
 	}

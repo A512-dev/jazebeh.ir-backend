@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"gorm.io/gorm"
@@ -276,11 +277,16 @@ func (r *CampaignSelectedTagRepositoryImpl) ListAvailable(
 	usedInCampaignOnly bool,
 	sortBy, sortDirection string,
 	limit, offset int,
-) ([]*models.SmartTargetingTagRow, int64, error) {
+) (rows []*models.SmartTargetingTagRow, total int64, err error) {
 	order, err := smartTagOrder(sortBy, sortDirection)
 	if err != nil {
 		return nil, 0, err
 	}
+
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("CampaignSelectedTag.ListAvailable", time.Since(start), err, "", "")
+	}()
 
 	countQuery := applyCampaignSelectionFilter(
 		r.baseAvailableQuery(ctx, bundleID, search, capacity, minBundlePersonaFitScore, minTestPhaseAvgCTR, minOverallAvgCTR),
@@ -288,12 +294,11 @@ func (r *CampaignSelectedTagRepositoryImpl) ListAvailable(
 		bundleID,
 		usedInCampaignOnly,
 	)
-	var total int64
 	if err := countQuery.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
-	rows := make([]*models.SmartTargetingTagRow, 0)
+	rows = make([]*models.SmartTargetingTagRow, 0)
 	query := r.listAvailableRowsQuery(ctx, bundleID, campaignID, search, capacity, minBundlePersonaFitScore, minTestPhaseAvgCTR, minOverallAvgCTR, order, usedInCampaignOnly)
 	if limit > 0 {
 		query = query.Limit(limit)
@@ -390,15 +395,20 @@ func (r *CampaignSelectedTagRepositoryImpl) ListAvailableTagIDs(
 	if limit > 0 {
 		query = query.Limit(limit)
 	}
-	if err := query.Scan(&ids).Error; err != nil {
+	start := time.Now()
+	err = query.Scan(&ids).Error
+	querylog.LogQuery("CampaignSelectedTag.ListAvailableTagIDs", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	return ids, nil
 }
 
 func (r *CampaignSelectedTagRepositoryImpl) ListSelected(ctx context.Context, campaignID uint) ([]*models.CampaignSelectedTag, error) {
+	start := time.Now()
 	rows := make([]*models.CampaignSelectedTag, 0)
 	err := orderedCampaignSelectedTagsQuery(r.getDB(ctx), campaignID).Find(&rows).Error
+	querylog.LogQuery("CampaignSelectedTag.ListSelected", time.Since(start), err, "", "")
 	return rows, err
 }
 
@@ -423,18 +433,23 @@ func campaignSelectedTagSummaryQuery(db *gorm.DB, campaignID uint) *gorm.DB {
 }
 
 func (r *CampaignSelectedTagRepositoryImpl) Summary(ctx context.Context, campaignID uint) (*models.CampaignSelectedTagSummary, error) {
+	start := time.Now()
 	var summary models.CampaignSelectedTagSummary
 	err := campaignSelectedTagSummaryQuery(r.getDB(ctx), campaignID).Scan(&summary).Error
+	querylog.LogQuery("CampaignSelectedTag.Summary", time.Since(start), err, "", "")
 	return &summary, err
 }
 
 func (r *CampaignSelectedTagRepositoryImpl) Validate(ctx context.Context, campaignID, bundleID uint) error {
 	var total int64
-	if err := r.getDB(ctx).Model(&models.CampaignSelectedTag{}).Where("campaign_id = ?", campaignID).Count(&total).Error; err != nil {
+	start := time.Now()
+	err := r.getDB(ctx).Model(&models.CampaignSelectedTag{}).Where("campaign_id = ?", campaignID).Count(&total).Error
+	querylog.LogQuery("CampaignSelectedTag.Validate", time.Since(start), err, "", "")
+	if err != nil {
 		return err
 	}
 	var valid int64
-	err := r.getDB(ctx).Table("campaign_selected_tags AS selected").
+	err = r.getDB(ctx).Table("campaign_selected_tags AS selected").
 		Where(
 			"selected.campaign_id = ? AND selected.bundle_id = ? AND selected.tag_id IN (?)",
 			campaignID,
@@ -455,8 +470,12 @@ func (r *CampaignSelectedTagRepositoryImpl) Replace(
 	ctx context.Context,
 	campaignID, bundleID, selectedByCustomerID uint,
 	tagIDs []uint,
-) error {
+) (err error) {
 	db := r.getDB(ctx)
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("CampaignSelectedTag.Replace", time.Since(start), err, "", "")
+	}()
 	var campaign models.Campaign
 	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "bundle_id", "status", "spec").First(&campaign, campaignID).Error; err != nil {
 		return err
@@ -582,7 +601,10 @@ func buildCampaignSelectedTagRows(
 
 func (r *CampaignSelectedTagRepositoryImpl) Clear(ctx context.Context, campaignID uint) error {
 	db := r.getDB(ctx)
-	if err := db.Where("campaign_id = ?", campaignID).Delete(&models.CampaignSelectedTag{}).Error; err != nil {
+	start := time.Now()
+	err := db.Where("campaign_id = ?", campaignID).Delete(&models.CampaignSelectedTag{}).Error
+	querylog.LogQuery("CampaignSelectedTag.Clear", time.Since(start), err, "", "")
+	if err != nil {
 		return err
 	}
 	return invalidateCampaignSmartTargetingTestPreview(db, campaignID)

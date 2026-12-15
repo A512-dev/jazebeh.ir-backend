@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/lib/pq"
 	"gorm.io/gorm"
@@ -307,7 +309,9 @@ func (r *smartTargetingAudienceRepository) CalculateCapacity(
 		sql := smartTargetingEligiblePopulationBaseCTE + `
 SELECT (SELECT COUNT(*) FROM tagged_population) AS raw_unique_count,
        (SELECT COUNT(*) FROM candidate_population) AS eligible_unique_count`
+		start := time.Now()
 		err := r.getDB(ctx).Raw(sql, smartTargetingEligiblePopulationArgs(query)...).Scan(&capacity).Error
+		querylog.LogQuery("SmartTargetingAudience.CalculateCapacity", time.Since(start), err, "", "")
 		return &capacity, err
 	}
 	sql := smartTargetingClassifiedEligiblePopulationCTE + `
@@ -316,7 +320,9 @@ SELECT (SELECT COUNT(*) FROM tagged_population) AS raw_unique_count,
 FROM classified`
 	args := append(smartTargetingEligiblePopulationArgs(query),
 		smartTargetingSelectsAllScoreClasses(query.ScoreClasses), pq.Array(query.ScoreClasses))
+	start := time.Now()
 	err := r.getDB(ctx).Raw(sql, args...).Scan(&capacity).Error
+	querylog.LogQuery("SmartTargetingAudience.CalculateCapacity", time.Since(start), err, "", "")
 	return &capacity, err
 }
 
@@ -336,7 +342,9 @@ FROM candidate_population
 ORDER BY normalized_score DESC NULLS LAST, id ASC
 LIMIT ?`
 		args := append(smartTargetingEligiblePopulationArgs(query), limit)
+		start := time.Now()
 		err := r.getDB(ctx).Raw(sql, args...).Scan(&rows).Error
+		querylog.LogQuery("SmartTargetingAudience.SelectCandidates", time.Since(start), err, "", "")
 		return rows, err
 	}
 	sql := smartTargetingClassifiedSelectableAudienceCTE + `
@@ -347,7 +355,9 @@ ORDER BY normalized_score DESC NULLS LAST, id ASC
 LIMIT ?`
 	args := append(smartTargetingEligiblePopulationArgs(query),
 		smartTargetingSelectsAllScoreClasses(query.ScoreClasses), pq.Array(query.ScoreClasses), limit)
+	start := time.Now()
 	err := r.getDB(ctx).Raw(sql, args...).Scan(&rows).Error
+	querylog.LogQuery("SmartTargetingAudience.SelectCandidates", time.Since(start), err, "", "")
 	return rows, err
 }
 
@@ -367,7 +377,10 @@ func (r *smartTargetingAudienceRepository) CalculateScoreBounds(
 	}
 	sql, args := smartTargetingScoreBoundsQuery(query)
 	var bounds SmartTargetingScoreBounds
-	if err := r.getDB(ctx).Raw(sql, args...).Scan(&bounds).Error; err != nil {
+	start := time.Now()
+	err := r.getDB(ctx).Raw(sql, args...).Scan(&bounds).Error
+	querylog.LogQuery("SmartTargetingAudience.CalculateScoreBounds", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	return &bounds, nil
@@ -389,7 +402,10 @@ func (r *smartTargetingAudienceRepository) SelectIDsForTag(
 		return nil, err
 	}
 	var ids []int64
-	if err := r.getDB(ctx).Raw(sql, args...).Scan(&ids).Error; err != nil {
+	start := time.Now()
+	err = r.getDB(ctx).Raw(sql, args...).Scan(&ids).Error
+	querylog.LogQuery("SmartTargetingAudience.SelectIDsForTag", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -415,7 +431,10 @@ func (r *smartTargetingAudienceRepository) SelectForTag(
 		return nil, err
 	}
 	var rows []*models.AudienceProfile
-	if err := r.getDB(ctx).Raw(sql, args...).Scan(&rows).Error; err != nil {
+	start := time.Now()
+	err = r.getDB(ctx).Raw(sql, args...).Scan(&rows).Error
+	querylog.LogQuery("SmartTargetingAudience.SelectForTag", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	return rows, nil

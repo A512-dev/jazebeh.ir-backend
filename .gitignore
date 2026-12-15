@@ -299,6 +299,7 @@ py-ai/tag-extraction/jobs_by_category.json
 audience-spec-backups/
 audience-tag-activity-report.json
 data/
+queries.jsonl
 
 scripts/update-audience-spec.sh
 .gocache/

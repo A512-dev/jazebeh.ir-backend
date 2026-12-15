@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"github.com/google/uuid"
@@ -28,7 +29,9 @@ func NewWalletRepository(db *gorm.DB) WalletRepository {
 func (r *WalletRepositoryImpl) ByID(ctx context.Context, id uint) (*models.Wallet, error) {
 	db := r.getDB(ctx)
 	var wallet models.Wallet
+	start := time.Now()
 	err := db.Last(&wallet, id).Error
+	querylog.LogQuery("Wallet.ByID", time.Since(start), err, "", "")
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -42,7 +45,9 @@ func (r *WalletRepositoryImpl) ByID(ctx context.Context, id uint) (*models.Walle
 func (r *WalletRepositoryImpl) ByUUID(ctx context.Context, uuid string) (*models.Wallet, error) {
 	db := r.getDB(ctx)
 	var wallet models.Wallet
+	start := time.Now()
 	err := db.Where("uuid = ?", uuid).Last(&wallet).Error
+	querylog.LogQuery("Wallet.ByUUID", time.Since(start), err, "", "")
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -56,7 +61,9 @@ func (r *WalletRepositoryImpl) ByUUID(ctx context.Context, uuid string) (*models
 func (r *WalletRepositoryImpl) ByCustomerID(ctx context.Context, customerID uint) (*models.Wallet, error) {
 	db := r.getDB(ctx)
 	var wallet models.Wallet
+	start := time.Now()
 	err := db.Where("customer_id = ?", customerID).Last(&wallet).Error
+	querylog.LogQuery("Wallet.ByCustomerID", time.Since(start), err, "", "")
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -67,8 +74,15 @@ func (r *WalletRepositoryImpl) ByCustomerID(ctx context.Context, customerID uint
 }
 
 // SaveWithInitialSnapshot creates a wallet with an initial balance snapshot
-func (r *WalletRepositoryImpl) SaveWithInitialSnapshot(ctx context.Context, wallet *models.Wallet) error {
-	db, shouldCommit, err := r.getDBForWrite(ctx)
+func (r *WalletRepositoryImpl) SaveWithInitialSnapshot(ctx context.Context, wallet *models.Wallet) (err error) {
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("Wallet.SaveWithInitialSnapshot", time.Since(start), err, "", "")
+	}()
+
+	var db *gorm.DB
+	var shouldCommit bool
+	db, shouldCommit, err = r.getDBForWrite(ctx)
 	if err != nil {
 		return err
 	}
@@ -84,7 +98,7 @@ func (r *WalletRepositoryImpl) SaveWithInitialSnapshot(ctx context.Context, wall
 	}
 
 	// Create wallet first
-	if err := db.Create(wallet).Error; err != nil {
+	if err = db.Create(wallet).Error; err != nil {
 		return err
 	}
 
@@ -108,7 +122,7 @@ func (r *WalletRepositoryImpl) SaveWithInitialSnapshot(ctx context.Context, wall
 	}
 
 	// Create initial balance snapshot
-	if err := db.Create(initialSnapshot).Error; err != nil {
+	if err = db.Create(initialSnapshot).Error; err != nil {
 		return err
 	}
 
@@ -120,9 +134,11 @@ func (r *WalletRepositoryImpl) SaveWithInitialSnapshot(ctx context.Context, wall
 func (r *WalletRepositoryImpl) GetCurrentBalance(ctx context.Context, walletID uint) (*models.BalanceSnapshot, error) {
 	db := r.getDB(ctx)
 	var snapshot models.BalanceSnapshot
+	start := time.Now()
 	err := db.Where("wallet_id = ?", walletID).
 		Order("created_at DESC").
 		First(&snapshot).Error
+	querylog.LogQuery("Wallet.GetCurrentBalance", time.Since(start), err, "", "")
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -136,9 +152,11 @@ func (r *WalletRepositoryImpl) GetCurrentBalance(ctx context.Context, walletID u
 func (r *WalletRepositoryImpl) GetBalanceAtTime(ctx context.Context, walletID uint, timestamp time.Time) (*models.BalanceSnapshot, error) {
 	db := r.getDB(ctx)
 	var snapshot models.BalanceSnapshot
+	start := time.Now()
 	err := db.Where("wallet_id = ? AND created_at <= ?", walletID, timestamp).
 		Order("created_at DESC").
 		First(&snapshot).Error
+	querylog.LogQuery("Wallet.GetBalanceAtTime", time.Since(start), err, "", "")
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -152,11 +170,13 @@ func (r *WalletRepositoryImpl) GetBalanceAtTime(ctx context.Context, walletID ui
 func (r *WalletRepositoryImpl) GetBalanceHistory(ctx context.Context, walletID uint, limit, offset int) ([]*models.BalanceSnapshot, error) {
 	db := r.getDB(ctx)
 	var snapshots []*models.BalanceSnapshot
+	start := time.Now()
 	err := db.Where("wallet_id = ?", walletID).
 		Order("created_at ASC").
 		Limit(limit).
 		Offset(offset).
 		Find(&snapshots).Error
+	querylog.LogQuery("Wallet.GetBalanceHistory", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +206,9 @@ func (r *WalletRepositoryImpl) ByFilter(
 		query = query.Offset(offset)
 	}
 
+	start := time.Now()
 	err := query.Find(&wallets).Error
+	querylog.LogQuery("Wallet.ByFilter", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -194,12 +216,19 @@ func (r *WalletRepositoryImpl) ByFilter(
 }
 
 // SaveBatch inserts multiple wallets in a single transaction
-func (r *WalletRepositoryImpl) SaveBatch(ctx context.Context, wallets []*models.Wallet) error {
+func (r *WalletRepositoryImpl) SaveBatch(ctx context.Context, wallets []*models.Wallet) (err error) {
 	if len(wallets) == 0 {
 		return nil
 	}
 
-	db, shouldCommit, err := r.getDBForWrite(ctx)
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("Wallet.SaveBatch", time.Since(start), err, "", "")
+	}()
+
+	var db *gorm.DB
+	var shouldCommit bool
+	db, shouldCommit, err = r.getDBForWrite(ctx)
 	if err != nil {
 		return err
 	}
@@ -230,7 +259,9 @@ func (r *WalletRepositoryImpl) Count(ctx context.Context, filter models.WalletFi
 	query := db.Model(&models.Wallet{})
 	query = r.applyFilter(query, filter)
 
+	start := time.Now()
 	err := query.Count(&count).Error
+	querylog.LogQuery("Wallet.Count", time.Since(start), err, "", "")
 	if err != nil {
 		return 0, err
 	}

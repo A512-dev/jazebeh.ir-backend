@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"gorm.io/gorm"
@@ -24,7 +26,9 @@ func (r *BundleRepositoryImpl) ByID(ctx context.Context, id uint) (*models.Bundl
 	db := r.getDB(ctx)
 
 	var bundle models.Bundle
+	start := time.Now()
 	err := db.Preload("Customer").Last(&bundle, id).Error
+	querylog.LogQuery("Bundle.ByID", time.Since(start), err, "", "")
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -40,7 +44,12 @@ func (r *BundleRepositoryImpl) ByCustomerID(ctx context.Context, customerID uint
 	return r.ByFilter(ctx, filter, "id DESC", limit, offset)
 }
 
-func (r *BundleRepositoryImpl) Update(ctx context.Context, bundle *models.Bundle) error {
+func (r *BundleRepositoryImpl) Update(ctx context.Context, bundle *models.Bundle) (err error) {
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("Bundle.Update", time.Since(start), err, "", "")
+	}()
+
 	db, shouldCommit, err := r.getDBForWrite(ctx)
 	if err != nil {
 		return err
@@ -137,7 +146,9 @@ func (r *BundleRepositoryImpl) ByFilter(
 	}
 
 	var bundles []*models.Bundle
+	start := time.Now()
 	err := query.Preload("Customer").Find(&bundles).Error
+	querylog.LogQuery("Bundle.ByFilter", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +161,10 @@ func (r *BundleRepositoryImpl) Count(ctx context.Context, filter models.BundleFi
 	query := r.applyFilter(db.Model(&models.Bundle{}), filter)
 
 	var count int64
-	if err := query.Count(&count).Error; err != nil {
+	start := time.Now()
+	err := query.Count(&count).Error
+	querylog.LogQuery("Bundle.Count", time.Since(start), err, "", "")
+	if err != nil {
 		return 0, err
 	}
 

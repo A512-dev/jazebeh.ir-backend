@@ -3,7 +3,9 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"gorm.io/gorm"
 )
@@ -33,12 +35,14 @@ func (r *SegmentPriceFactorRepositoryImpl) ListLatestByLevel3ForPlatform(
 	db := r.getDB(ctx)
 
 	var rows []*models.SegmentPriceFactor
+	start := time.Now()
 	err := db.Raw(`
 		SELECT DISTINCT ON (level3) id, platform, level3, price_factor, created_at, updated_at
 		FROM segment_price_factors
 		WHERE platform = ?
 		ORDER BY level3, created_at DESC
 	`, platform).Scan(&rows).Error
+	querylog.LogQuery("SegmentPriceFactor.ListLatestByLevel3ForPlatform", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +54,9 @@ func (r *SegmentPriceFactorRepositoryImpl) ListLatestByLevel3ForPlatform(
 func (r *SegmentPriceFactorRepositoryImpl) ByID(ctx context.Context, id uint) (*models.SegmentPriceFactor, error) {
 	db := r.getDB(ctx)
 	var spf models.SegmentPriceFactor
+	start := time.Now()
 	err := db.Last(&spf, id).Error
+	querylog.LogQuery("SegmentPriceFactor.ByID", time.Since(start), err, "", "")
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -94,12 +100,14 @@ func (r *SegmentPriceFactorRepositoryImpl) LatestByLevel3sForPlatform(
 	var rows []row
 
 	db := r.getDB(ctx)
+	start := time.Now()
 	err := db.Raw(`
 		SELECT DISTINCT ON (level3) level3, price_factor
 		FROM segment_price_factors
 		WHERE platform = ? AND level3 IN ?
 		ORDER BY level3, created_at DESC
 	`, platform, level3s).Scan(&rows).Error
+	querylog.LogQuery("SegmentPriceFactor.LatestByLevel3sForPlatform", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +144,10 @@ func (r *SegmentPriceFactorRepositoryImpl) ByFilter(
 	}
 
 	var rows []*models.SegmentPriceFactor
-	if err := query.Find(&rows).Error; err != nil {
+	start := time.Now()
+	err := query.Find(&rows).Error
+	querylog.LogQuery("SegmentPriceFactor.ByFilter", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -149,7 +160,10 @@ func (r *SegmentPriceFactorRepositoryImpl) Count(ctx context.Context, filter mod
 	query = r.applyFilter(query, filter)
 
 	var count int64
-	if err := query.Count(&count).Error; err != nil {
+	start := time.Now()
+	err := query.Count(&count).Error
+	querylog.LogQuery("SegmentPriceFactor.Count", time.Since(start), err, "", "")
+	if err != nil {
 		return 0, err
 	}
 	return count, nil

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/lib/pq"
 	"gorm.io/gorm"
@@ -48,9 +49,11 @@ func (r *CampaignTargetingCapacityRepositoryImpl) ActiveByCampaignID(
 	ctx context.Context,
 	campaignID uint,
 ) (*models.CampaignTargetingCapacityCalculation, error) {
+	start := time.Now()
 	var row models.CampaignTargetingCapacityCalculation
 	err := r.getDB(ctx).Where("campaign_id = ? AND status = ?", campaignID, models.CampaignTargetingCapacityCalculating).
 		Order("created_at DESC, id DESC").First(&row).Error
+	querylog.LogQuery("CampaignTargetingCapacity.ActiveByCampaignID", time.Since(start), err, "", "")
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -62,12 +65,14 @@ func (r *CampaignTargetingCapacityRepositoryImpl) LatestCalculatedByInput(
 	campaignID uint,
 	inputHash string,
 ) (*models.CampaignTargetingCapacityCalculation, error) {
+	start := time.Now()
 	var row models.CampaignTargetingCapacityCalculation
 	err := r.getDB(ctx).
 		Where("campaign_id = ? AND input_hash = ? AND status = ?", campaignID, inputHash, models.CampaignTargetingCapacityCalculated).
 		Order("created_at DESC, id DESC").
 		First(&row).
 		Error
+	querylog.LogQuery("CampaignTargetingCapacity.LatestCalculatedByInput", time.Since(start), err, "", "")
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -79,9 +84,11 @@ func (r *CampaignTargetingCapacityRepositoryImpl) LatestByInput(
 	campaignID uint,
 	inputHash string,
 ) (*models.CampaignTargetingCapacityCalculation, error) {
+	start := time.Now()
 	var row models.CampaignTargetingCapacityCalculation
 	err := r.getDB(ctx).Where("campaign_id = ? AND input_hash = ?", campaignID, inputHash).
 		Order("created_at DESC, id DESC").First(&row).Error
+	querylog.LogQuery("CampaignTargetingCapacity.LatestByInput", time.Since(start), err, "", "")
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -89,9 +96,11 @@ func (r *CampaignTargetingCapacityRepositoryImpl) LatestByInput(
 }
 
 func (r *CampaignTargetingCapacityRepositoryImpl) Supersede(ctx context.Context, id int64, code, message string, at time.Time) error {
+	start := time.Now()
 	result := r.getDB(ctx).Model(&models.CampaignTargetingCapacityCalculation{}).
 		Where("id = ? AND status = ?", id, models.CampaignTargetingCapacityCalculating).
 		Updates(map[string]any{"status": models.CampaignTargetingCapacityFailed, "finished_at": at, "error_code": code, "error_message": message})
+	querylog.LogQuery("CampaignTargetingCapacity.Supersede", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return result.Error
 	}
@@ -117,6 +126,7 @@ func (r *CampaignTargetingCapacityRepositoryImpl) CurrentForPhase(
 	if phase != SmartTargetingSelectionPhaseTest && phase != SmartTargetingSelectionPhaseExecution {
 		return nil, fmt.Errorf("invalid smart-targeting selection phase %q", phase)
 	}
+	start := time.Now()
 	var row models.CampaignTargetingCapacityCalculation
 	err := r.getDB(ctx).
 		Where(`campaign_id = ? AND bundle_id = ? AND platform = ? AND phase = ? AND apply_bundle_audience_exclusions = TRUE
@@ -126,6 +136,7 @@ func (r *CampaignTargetingCapacityRepositoryImpl) CurrentForPhase(
 			campaignID, bundleID, platform, string(phase),
 			models.CampaignTargetingCapacityCalculated, calculationVersion, at, pq.Array(tagIDs), pq.Array(scoreClasses), pq.Array(allowedColors)).
 		Order("created_at DESC, id DESC").First(&row).Error
+	querylog.LogQuery("CampaignTargetingCapacity.CurrentForPhase", time.Since(start), err, "", "")
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -151,15 +162,21 @@ func (r *CampaignTargetingCapacityRepositoryImpl) getDB(ctx context.Context) *go
 }
 
 func (r *CampaignTargetingCapacityRepositoryImpl) Save(ctx context.Context, row *models.CampaignTargetingCapacityCalculation) error {
-	return r.getDB(ctx).Create(row).Error
+	start := time.Now()
+	err := r.getDB(ctx).Create(row).Error
+	querylog.LogQuery("CampaignTargetingCapacity.Save", time.Since(start), err, "", "")
+	return err
 }
 
 func (r *CampaignTargetingCapacityRepositoryImpl) ByID(
 	ctx context.Context,
 	id int64,
 ) (*models.CampaignTargetingCapacityCalculation, error) {
+	start := time.Now()
 	var row models.CampaignTargetingCapacityCalculation
-	if err := r.getDB(ctx).First(&row, id).Error; err != nil {
+	err := r.getDB(ctx).First(&row, id).Error
+	querylog.LogQuery("CampaignTargetingCapacity.ByID", time.Since(start), err, "", "")
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
@@ -172,8 +189,10 @@ func (r *CampaignTargetingCapacityRepositoryImpl) LatestByCampaignID(
 	ctx context.Context,
 	campaignID uint,
 ) (*models.CampaignTargetingCapacityCalculation, error) {
+	start := time.Now()
 	var row models.CampaignTargetingCapacityCalculation
 	err := r.getDB(ctx).Where("campaign_id = ?", campaignID).Order("created_at DESC, id DESC").First(&row).Error
+	querylog.LogQuery("CampaignTargetingCapacity.LatestByCampaignID", time.Since(start), err, "", "")
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -209,7 +228,10 @@ SET started_at = ?
 FROM claimable
 WHERE calculation.id = claimable.id
 RETURNING calculation.*`
-	return rows, r.getDB(ctx).Raw(query, models.CampaignTargetingCapacityCalculating, staleBefore, limit, at).Scan(&rows).Error
+	start := time.Now()
+	err := r.getDB(ctx).Raw(query, models.CampaignTargetingCapacityCalculating, staleBefore, limit, at).Scan(&rows).Error
+	querylog.LogQuery("CampaignTargetingCapacity.ClaimPending", time.Since(start), err, "", query)
+	return rows, err
 }
 
 func (r *CampaignTargetingCapacityRepositoryImpl) Complete(
@@ -220,6 +242,7 @@ func (r *CampaignTargetingCapacityRepositoryImpl) Complete(
 	fingerprint string,
 	at time.Time,
 ) error {
+	start := time.Now()
 	result := r.getDB(ctx).Model(&models.CampaignTargetingCapacityCalculation{}).
 		Where("id = ? AND status = ? AND started_at = ?", id, models.CampaignTargetingCapacityCalculating, leaseStartedAt).
 		Updates(map[string]any{
@@ -233,6 +256,7 @@ func (r *CampaignTargetingCapacityRepositoryImpl) Complete(
 			"error_code":                     nil,
 			"error_message":                  nil,
 		})
+	querylog.LogQuery("CampaignTargetingCapacity.Complete", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return result.Error
 	}
@@ -249,6 +273,7 @@ func (r *CampaignTargetingCapacityRepositoryImpl) Fail(
 	code, message string,
 	at time.Time,
 ) error {
+	start := time.Now()
 	result := r.getDB(ctx).Model(&models.CampaignTargetingCapacityCalculation{}).
 		Where("id = ? AND status = ? AND started_at = ?", id, models.CampaignTargetingCapacityCalculating, leaseStartedAt).
 		Updates(map[string]any{
@@ -257,6 +282,7 @@ func (r *CampaignTargetingCapacityRepositoryImpl) Fail(
 			"error_code":    code,
 			"error_message": message,
 		})
+	querylog.LogQuery("CampaignTargetingCapacity.Fail", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return result.Error
 	}

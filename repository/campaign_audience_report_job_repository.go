@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -39,6 +40,7 @@ func (r *campaignAudienceReportJobRepository) CreateWithinCustomerLimit(
 		return false, errors.New("campaign audience report job limit must be positive")
 	}
 	created := false
+	start := time.Now()
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "campaign-audience-report-jobs:"+strconv.FormatUint(uint64(j.CustomerID), 10)).Error; err != nil {
 			return err
@@ -58,6 +60,7 @@ func (r *campaignAudienceReportJobRepository) CreateWithinCustomerLimit(
 		created = true
 		return nil
 	})
+	querylog.LogQuery("CampaignAudienceReportJob.CreateWithinCustomerLimit", time.Since(start), err, "", "")
 	return created, err
 }
 
@@ -66,8 +69,11 @@ func (r *campaignAudienceReportJobRepository) ByIDForCustomer(
 	id string,
 	customerID uint,
 ) (*models.CampaignAudienceReportJob, error) {
+	start := time.Now()
 	var j models.CampaignAudienceReportJob
-	if err := r.db.WithContext(ctx).Where("id=? AND customer_id=?", id, customerID).First(&j).Error; err != nil {
+	err := r.db.WithContext(ctx).Where("id=? AND customer_id=?", id, customerID).First(&j).Error
+	querylog.LogQuery("CampaignAudienceReportJob.ByIDForCustomer", time.Since(start), err, "", "")
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
@@ -82,6 +88,7 @@ func (r *campaignAudienceReportJobRepository) ClaimDue(
 	lease time.Duration,
 ) (*models.CampaignAudienceReportJob, bool, error) {
 	var out models.CampaignAudienceReportJob
+	start := time.Now()
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var ids []string
 		if err := tx.Raw("SELECT id FROM campaign_audience_report_jobs WHERE status=? OR (status=? AND lease_expires_at<?) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1", models.CampaignAudienceReportJobPending, models.CampaignAudienceReportJobProcessing, now).Scan(&ids).Error; err != nil ||
@@ -94,6 +101,7 @@ func (r *campaignAudienceReportJobRepository) ClaimDue(
 		}
 		return tx.First(&out, "id=?", ids[0]).Error
 	})
+	querylog.LogQuery("CampaignAudienceReportJob.ClaimDue", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, false, err
 	}
@@ -106,37 +114,46 @@ func (r *campaignAudienceReportJobRepository) UpdateClaimed(ctx context.Context,
 	if j.LeaseToken == nil {
 		return false, nil
 	}
+	start := time.Now()
 	q := r.db.WithContext(ctx).
 		Model(&models.CampaignAudienceReportJob{}).
 		Where("id=? AND lease_token=?", j.ID, *j.LeaseToken).
 		Updates(map[string]any{"status": j.Status, "row_count": j.RowCount, "sheet_count": j.SheetCount, "byte_size": j.ByteSize, "output_path": j.OutputPath, "error_code": j.ErrorCode, "error_message": j.ErrorMessage, "completed_at": j.CompletedAt, "expires_at": j.ExpiresAt, "lease_token": nil, "lease_expires_at": nil, "updated_at": time.Now().UTC()})
+	querylog.LogQuery("CampaignAudienceReportJob.UpdateClaimed", time.Since(start), q.Error, "", "")
 	return q.RowsAffected == 1, q.Error
 }
 func (r *campaignAudienceReportJobRepository) ExpiredOutputPaths(ctx context.Context, now time.Time) ([]string, error) {
+	start := time.Now()
 	var paths []string
 	err := r.db.WithContext(ctx).
 		Model(&models.CampaignAudienceReportJob{}).
 		Where("status=? AND expires_at<=? AND output_path IS NOT NULL", models.CampaignAudienceReportJobCompleted, now).
 		Pluck("output_path", &paths).
 		Error
+	querylog.LogQuery("CampaignAudienceReportJob.ExpiredOutputPaths", time.Since(start), err, "", "")
 	return paths, err
 }
 func (r *campaignAudienceReportJobRepository) MarkExpiredOutput(ctx context.Context, path string, now time.Time) error {
-	return r.db.WithContext(ctx).
+	start := time.Now()
+	err := r.db.WithContext(ctx).
 		Model(&models.CampaignAudienceReportJob{}).
 		Where("status=? AND expires_at<=? AND output_path=?", models.CampaignAudienceReportJobCompleted, now, path).
 		Updates(map[string]any{"status": models.CampaignAudienceReportJobExpired, "output_path": nil, "updated_at": now}).
 		Error
+	querylog.LogQuery("CampaignAudienceReportJob.MarkExpiredOutput", time.Since(start), err, "", "")
+	return err
 }
 
 // ReferencedOutputPaths is used to reap files from interrupted attempts. Only
 // completed jobs may retain a downloadable report file.
 func (r *campaignAudienceReportJobRepository) ReferencedOutputPaths(ctx context.Context) ([]string, error) {
+	start := time.Now()
 	var paths []string
 	err := r.db.WithContext(ctx).
 		Model(&models.CampaignAudienceReportJob{}).
 		Where("status=? AND output_path IS NOT NULL", models.CampaignAudienceReportJobCompleted).
 		Pluck("output_path", &paths).Error
+	querylog.LogQuery("CampaignAudienceReportJob.ReferencedOutputPaths", time.Since(start), err, "", "")
 	return paths, err
 }
 
@@ -144,7 +161,10 @@ func (r *campaignAudienceReportJobRepository) ReferencedOutputPaths(ctx context.
 // retention window has elapsed. Completed jobs are retained until their output
 // has first been deleted and their status changed to expired.
 func (r *campaignAudienceReportJobRepository) PurgeTerminalBefore(ctx context.Context, before time.Time) error {
-	return r.db.WithContext(ctx).
+	start := time.Now()
+	err := r.db.WithContext(ctx).
 		Where("status IN ? AND updated_at < ?", []string{models.CampaignAudienceReportJobFailed, models.CampaignAudienceReportJobExpired}, before).
 		Delete(&models.CampaignAudienceReportJob{}).Error
+	querylog.LogQuery("CampaignAudienceReportJob.PurgeTerminalBefore", time.Since(start), err, "", "")
+	return err
 }
