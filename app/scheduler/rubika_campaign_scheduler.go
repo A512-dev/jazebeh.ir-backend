@@ -1802,11 +1802,13 @@ func buildRubikaSendMetadataDescription(resp *RubikaMessageStatus, fallback stri
 	return string(data)
 }
 
+// TODO: i should make a general notifyAdmin and these(the 4 platforms) inherit from that so i dont have to copy code each time
 func (s *RubikaCampaignScheduler) notifyAdmin(message string) {
 	if s.notifier == nil {
 		return
 	}
 	go func(msg string) {
+		// TODO: this should be sent with a SendAdminNotif function and that should use Bale
 		for _, mobile := range s.adminCfg.ActiveMobiles() {
 			_ = s.notifier.SendSMS(context.Background(), mobile, msg, nil)
 		}
