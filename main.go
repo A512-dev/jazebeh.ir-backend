@@ -1382,7 +1382,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	}
 
 	// Create logger that writes to queries.jsonl file
-	queryLogger, err = querylog.NewQueryLogger("./queries.jsonl")
+	queryLogger, err = querylog.NewQueryLogger("data/queries.jsonl")
 	if err != nil {
 		log.Fatalf("Failed to create query logger: %v", err)
 	}
