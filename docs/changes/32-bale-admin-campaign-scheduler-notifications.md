@@ -66,3 +66,9 @@ asynchronous delivery and routing.
 - Send automatic campaign-approval alerts to the Bale admin group in the background, while preserving customer and admin SMS.
 - Reuse the existing notification ledger with recipient `bale`, independently from phone-number claims. Existing claims suppress duplicate attempts; no schema change is needed.
 - Disabled Bale delivery creates no claim. After a claim, successful and failed sends use the existing outcome states, with `BALE_SEND_FAILED` on failure. Mock sends count as accepted, not proof of receipt.
+
+## 39. Document Bale admin notification delivery
+
+- Documented the event-by-event delivery matrix, including retained campaign and deposit-reviewer SMS.
+- Clarified invoice request failure handling, monitoring and balance retry behavior, the existing automatic-approval ledger, and disabled and mock delivery.
+- Updated development, staging, and template comments to describe the notifier's application-wide scope.

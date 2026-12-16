@@ -145,9 +145,9 @@ unsupported-endpoint fallback, retry classification, and context cancellation.
 
 ## Admin notifications
 
-Campaign schedulers send best-effort admin alerts to a configured Bale group
-through the Bot API `sendMessage` endpoint instead of admin SMS. This uses a
-separate bot from the Safir/Najva campaign messaging configured by `BALE_*`.
+The application sends admin alerts to a configured Bale group through the Bot
+API `sendMessage` endpoint. This uses a separate bot from the Safir/Najva
+campaign messaging configured by `BALE_*`.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -163,22 +163,41 @@ group. When enabled for live sending, `BALE_ADMIN_BOT_TOKEN` and
 `BALE_ADMIN_CHAT_ID` are required. The bot and group must already exist, and the
 bot must be able to post to the group.
 
-Campaign-scheduler failures and audience-shortfall alerts are asynchronous and
-best-effort; delivery failures do not stop campaign execution. Campaign-monitor
-and Payam/Candoo low-balance alerts wait for Bale's response before updating
-their notification state. Uncertain campaign-monitor outcomes require manual
-reconciliation. Failed balance alerts can be attempted at the next scheduled
-balance check. Each alert makes one delivery attempt. Messages longer than
-Bale's 4,096-character limit are rejected. In mock-external mode no network
-request is made and a simulated send is logged.
+### Delivery by event
 
-New tickets and customer replies notify the Bale group asynchronously after
-they are saved. Signup and login notify the group asynchronously after a new
-user's verification commits. New platform settings and missing segment prices
-also notify the group. Campaign submissions,
-rejections, and cancellations notify the group and retain their existing admin
-SMS; customer SMS is retained as well. Deposit receipts and invoice issuance
-requests notify the group and retain SMS to configured deposit reviewers. An
-invoice request still fails and releases its rate limit if the reviewer SMS
-fails; the additional Bale notification is asynchronous and best-effort.
+| Event | Delivery |
+|---|---|
+| Campaign scheduler failures and audience shortfalls | Bale group, asynchronously; failure does not stop campaign execution. |
+| Campaign-monitor warnings | Bale group, synchronously before updating evaluations. |
+| Payam/Candoo low balance | Bale group, synchronously before updating warning backoff. |
+| New tickets and customer replies | Bale group, asynchronously after saving. |
+| Campaign submitted, rejected, cancelled, or automatically approved | Admin SMS and Bale group. Existing customer SMS is retained where applicable. |
+| Missing segment prices and new platform settings | Bale group, asynchronously. |
+| Newly verified users | Bale group, asynchronously after verification commits. |
+| Deposit receipt submitted | Bale group and SMS to configured deposit reviewers, independently and asynchronously after commit. |
+| Invoice issuance requested | Bale group asynchronously and SMS synchronously to the first configured deposit reviewer. |
+
+Invoice request success still depends on reviewer SMS: if that SMS fails, the
+request fails and its 24-hour rate-limit key is released. A Bale failure does
+not change the response. A configured reviewer is still required.
+
+Campaign-monitor outcomes that may have been sent but returned an error require
+manual reconciliation; they are not automatically resent. A failed or disabled
+balance warning does not advance its backoff and can be attempted on the next
+scheduled balance check. Each Bale alert makes one delivery attempt; there is
+no automatic transport retry or SMS fallback.
+
+Automatic campaign approval keeps the existing customer/admin SMS ledger and
+uses a separate row in `campaign_review_notifications` with recipient `bale`.
+Any existing claim suppresses another automatic attempt for that channel,
+including failed or incomplete attempts. A disabled Bale notifier creates no
+Bale claim. A claim marked `accepted` means the send returned success, including
+an enabled simulated mock send; it does not confirm receipt or reading. No new
+ledger or schema migration is required.
+
+When Bale delivery is disabled, it reports unavailable instead of success.
+Other configured SMS channels listed above remain in use. In mock-external mode
+an enabled notifier simulates success without a network request unless
+`BALE_ADMIN_FORCE_LIVE` is enabled. Messages longer than Bale's 4,096-character
+limit are rejected rather than split or truncated.
 

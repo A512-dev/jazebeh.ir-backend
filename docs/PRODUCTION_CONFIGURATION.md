@@ -102,9 +102,8 @@ default `NO_PROXY` bypass list.
 
 ## Admin notifications
 
-The four campaign schedulers (SMS, Bale, Rubika, and Splus) send best-effort
-admin alerts to a configured Bale group through the Bot API instead of admin
-SMS. This uses a separate bot from the `BALE_*` campaign messaging:
+The application sends admin alerts to a configured Bale group through the Bot
+API. This uses a separate bot from the `BALE_*` campaign messaging:
 
 - `BALE_ADMIN_ENABLED` (default `false`) enables the notifier. When enabled for
   live sending, `BALE_ADMIN_BOT_TOKEN` and `BALE_ADMIN_CHAT_ID` are required.
@@ -124,10 +123,21 @@ already exist and the bot must be able to post to the group.
 New-ticket and customer-reply alerts use Bale asynchronously after saving.
 Signup and login send new-user admin alerts asynchronously after verification
 commits. Platform-settings and segment-price alerts also use Bale.
-Campaign submission, rejection, and cancellation keep admin SMS alongside
-Bale. Deposit receipt and invoice request alerts reach both the Bale group and
-configured deposit reviewers by SMS; invoice request success and rate-limit
-cleanup continue to depend on the reviewer SMS result.
+Campaign submission, rejection, cancellation, and automatic approval keep
+admin SMS alongside Bale, and customer SMS remains where applicable. Automatic
+approval reuses the existing notification ledger with a separate `bale` row;
+existing claims, including failed or incomplete ones, suppress another automatic
+attempt. An accepted row means the sender returned success, including a mock
+send, not that the message was read. Disabled Bale delivery creates no Bale
+claim.
+
+Deposit receipt and invoice request alerts reach both the configured Bale group
+and deposit reviewers by SMS. Invoice requests still require a reviewer; their
+success and rate-limit cleanup depend on the synchronous reviewer SMS result,
+while Bale is best-effort. When disabled, Bale returns unavailable. Enabled mock
+delivery simulates success without a network request unless force-live is set.
+See [Bale admin notifications](bale.md#admin-notifications) for the full event
+matrix and delivery behavior.
 
 ## Production scheduler ownership
 
