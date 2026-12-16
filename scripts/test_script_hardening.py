@@ -445,17 +445,15 @@ esac
             self.assertIn(f"yamata-app-beta {setting}", production_check)
             self.assertIn(f"yamata-campaign-scheduler-beta {setting}", production_check)
 
-    def test_production_deploy_captures_logs_after_validation(self):
+    def test_production_deploy_captures_logs_before_stopping_containers(self):
         deploy = Path(__file__).with_name("deploy-production-beta.sh").read_text(
             encoding="utf-8"
         )
-        check = deploy.index('"$SCRIPT_DIR/check-yamata-production.sh"')
+        deployment = deploy.index('"$SCRIPT_DIR/deploy-beta.sh" "$@"')
         capture = deploy.index(
             '"$SCRIPT_DIR/capture-production-beta-container-logs.sh"'
         )
-        success = deploy.index("deployed successfully")
-        self.assertLess(check, capture)
-        self.assertLess(capture, success)
+        self.assertLess(capture, deployment)
 
 
 class DeploymentMigrationSafetyTests(unittest.TestCase):

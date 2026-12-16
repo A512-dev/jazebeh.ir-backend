@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Save filtered post-deployment logs and non-secret metadata for both beta backends.
+# Save filtered container logs and non-secret metadata for both beta backends.
 
 set -Eeuo pipefail
 set +x
