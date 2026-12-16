@@ -1,5 +1,8 @@
 name: yamata-no-orochi
 networks:
+  gateway-egress:
+    external: true
+    name: jazebeh-messaging-gateway-mvp_egress
   yamata-network-beta:
     driver: bridge
     ipam:
@@ -925,6 +928,7 @@ services:
     networks:
       yamata-network-beta:
         ipv4_address: 172.30.0.30
+      gateway-egress: {}
     healthcheck:
       test:
         [
