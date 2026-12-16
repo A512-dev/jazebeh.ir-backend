@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -67,7 +68,10 @@ func LockTransactionForUpdate(ctx context.Context, transactionID uint) error {
 	if err != nil {
 		return err
 	}
-	return tx.WithContext(ctx).Exec("SELECT id FROM transactions WHERE id = ? FOR UPDATE", transactionID).Error
+	start := time.Now()
+	err = tx.WithContext(ctx).Exec("SELECT id FROM transactions WHERE id = ? FOR UPDATE", transactionID).Error
+	querylog.LogQuery("Transaction.LockTransactionForUpdate", time.Since(start), err, "", "")
+	return err
 }
 
 // LockTransactionForShare coordinates buyer invoice reads with admin update
@@ -78,14 +82,19 @@ func LockTransactionForShare(ctx context.Context, transactionID uint) error {
 	if err != nil {
 		return err
 	}
-	return tx.WithContext(ctx).Exec("SELECT id FROM transactions WHERE id = ? FOR SHARE", transactionID).Error
+	start := time.Now()
+	err = tx.WithContext(ctx).Exec("SELECT id FROM transactions WHERE id = ? FOR SHARE", transactionID).Error
+	querylog.LogQuery("Transaction.LockTransactionForShare", time.Since(start), err, "", "")
+	return err
 }
 
 // ByID finds a transaction by ID
 func (r *TransactionRepositoryImpl) ByID(ctx context.Context, id uint) (*models.Transaction, error) {
 	db := r.getDB(ctx)
 	var transaction models.Transaction
+	start := time.Now()
 	err := db.Last(&transaction, id).Error
+	querylog.LogQuery("Transaction.ByID", time.Since(start), err, "", "")
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -99,7 +108,9 @@ func (r *TransactionRepositoryImpl) ByID(ctx context.Context, id uint) (*models.
 func (r *TransactionRepositoryImpl) ByUUID(ctx context.Context, uuid string) (*models.Transaction, error) {
 	db := r.getDB(ctx)
 	var transaction models.Transaction
+	start := time.Now()
 	err := db.Where("uuid = ?", uuid).Last(&transaction).Error
+	querylog.LogQuery("Transaction.ByUUID", time.Since(start), err, "", "")
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -112,19 +123,24 @@ func (r *TransactionRepositoryImpl) ByUUID(ctx context.Context, uuid string) (*m
 // UpdateMetadata updates transaction metadata and updated_at atomically for a given transaction id.
 func (r *TransactionRepositoryImpl) UpdateMetadata(ctx context.Context, id uint, metadata []byte, updatedAt time.Time) error {
 	db := r.getDB(ctx)
-	return db.Model(&models.Transaction{}).
+	start := time.Now()
+	err := db.Model(&models.Transaction{}).
 		Where("id = ?", id).
 		Updates(map[string]any{
 			"metadata":   metadata,
 			"updated_at": updatedAt,
 		}).Error
+	querylog.LogQuery("Transaction.UpdateMetadata", time.Since(start), err, "", "")
+	return err
 }
 
 // ByCorrelationID finds transactions by correlation ID
 func (r *TransactionRepositoryImpl) ByCorrelationID(ctx context.Context, correlationID uuid.UUID) ([]*models.Transaction, error) {
 	db := r.getDB(ctx)
 	var transactions []*models.Transaction
+	start := time.Now()
 	err := db.Where("correlation_id = ?", correlationID).Order("created_at DESC").Find(&transactions).Error
+	querylog.LogQuery("Transaction.ByCorrelationID", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +160,9 @@ func (r *TransactionRepositoryImpl) ByWalletID(ctx context.Context, walletID uin
 		query = query.Offset(offset)
 	}
 
+	start := time.Now()
 	err := query.Find(&transactions).Error
+	querylog.LogQuery("Transaction.ByWalletID", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +182,9 @@ func (r *TransactionRepositoryImpl) ByCustomerID(ctx context.Context, customerID
 		query = query.Offset(offset)
 	}
 
+	start := time.Now()
 	err := query.Find(&transactions).Error
+	querylog.LogQuery("Transaction.ByCustomerID", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +208,9 @@ func (r *TransactionRepositoryImpl) ByType(
 		query = query.Offset(offset)
 	}
 
+	start := time.Now()
 	err := query.Find(&transactions).Error
+	querylog.LogQuery("Transaction.ByType", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +234,9 @@ func (r *TransactionRepositoryImpl) ByStatus(
 		query = query.Offset(offset)
 	}
 
+	start := time.Now()
 	err := query.Find(&transactions).Error
+	querylog.LogQuery("Transaction.ByStatus", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +247,9 @@ func (r *TransactionRepositoryImpl) ByStatus(
 func (r *TransactionRepositoryImpl) ByExternalReference(ctx context.Context, externalReference string) (*models.Transaction, error) {
 	db := r.getDB(ctx)
 	var transaction models.Transaction
+	start := time.Now()
 	err := db.Where("external_reference = ?", externalReference).Last(&transaction).Error
+	querylog.LogQuery("Transaction.ByExternalReference", time.Since(start), err, "", "")
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -272,7 +298,10 @@ func (r *TransactionRepositoryImpl) GetAdminListWithCustomer(
 		query = query.Offset(offset)
 	}
 
-	if err := query.Find(&transactions).Error; err != nil {
+	start := time.Now()
+	err := query.Find(&transactions).Error
+	querylog.LogQuery("Transaction.GetAdminListWithCustomer", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	return transactions, nil
@@ -285,7 +314,9 @@ func (r *TransactionRepositoryImpl) LatestCampaignFinalizations(ctx context.Cont
 		return []*models.Transaction{}, nil
 	}
 	var rows []*models.Transaction
+	start := time.Now()
 	err := latestCampaignFinalizationsQuery(r.getDB(ctx), campaignIDs).Scan(&rows).Error
+	querylog.LogQuery("Transaction.LatestCampaignFinalizations", time.Since(start), err, "", "")
 	return rows, err
 }
 
@@ -337,7 +368,9 @@ func (r *TransactionRepositoryImpl) ByFilter(
 		query = query.Offset(offset)
 	}
 
+	start := time.Now()
 	err := query.Find(&transactions).Error
+	querylog.LogQuery("Transaction.ByFilter", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -389,21 +422,30 @@ func validTransactionPriceFactor(factor *float64) *float64 {
 // idempotency effect and block a second credit.
 func (r *TransactionRepositoryImpl) HasCompletedCampaignPartialRefund(ctx context.Context, customerID, campaignID uint) (bool, error) {
 	var count int64
+	start := time.Now()
 	err := r.getDB(ctx).Unscoped().Model(&models.Transaction{}).
 		Where("customer_id = ? AND type = ? AND status = ?", customerID, models.TransactionTypeRefund, models.TransactionStatusCompleted).
 		Where("metadata->>'source' = ? AND metadata->>'operation' = ?", "campaign_partial_refund", "partial_undelivered_messages_refund").
 		Where("metadata->>'campaign_id' = ?", strconv.FormatUint(uint64(campaignID), 10)).
 		Count(&count).Error
+	querylog.LogQuery("Transaction.HasCompletedCampaignPartialRefund", time.Since(start), err, "", "")
 	return count > 0, err
 }
 
 // SaveBatch inserts multiple transactions in a single transaction
-func (r *TransactionRepositoryImpl) SaveBatch(ctx context.Context, transactions []*models.Transaction) error {
+func (r *TransactionRepositoryImpl) SaveBatch(ctx context.Context, transactions []*models.Transaction) (err error) {
 	if len(transactions) == 0 {
 		return nil
 	}
 
-	db, shouldCommit, err := r.getDBForWrite(ctx)
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("Transaction.SaveBatch", time.Since(start), err, "", "")
+	}()
+
+	var db *gorm.DB
+	var shouldCommit bool
+	db, shouldCommit, err = r.getDBForWrite(ctx)
 	if err != nil {
 		return err
 	}
@@ -434,7 +476,9 @@ func (r *TransactionRepositoryImpl) Count(ctx context.Context, filter models.Tra
 	query := db.Model(&models.Transaction{})
 	query = r.applyFilter(query, filter)
 
+	start := time.Now()
 	err := query.Count(&count).Error
+	querylog.LogQuery("Transaction.Count", time.Since(start), err, "", "")
 	if err != nil {
 		return 0, err
 	}
@@ -451,7 +495,12 @@ func (r *TransactionRepositoryImpl) GetHistoryWithMetadata(
 	txType *models.TransactionType,
 	status *models.TransactionStatus,
 	limit, offset int,
-) ([]*models.Transaction, int64, error) {
+) (transactions []*models.Transaction, total int64, err error) {
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("Transaction.GetHistoryWithMetadata", time.Since(start), err, "", "")
+	}()
+
 	db := r.getDB(ctx)
 
 	query := db.Model(&models.Transaction{}).
@@ -479,7 +528,6 @@ func (r *TransactionRepositoryImpl) GetHistoryWithMetadata(
 		query = query.Where("transactions.status = ?", *status)
 	}
 
-	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
@@ -491,7 +539,6 @@ func (r *TransactionRepositoryImpl) GetHistoryWithMetadata(
 		query = query.Offset(offset)
 	}
 
-	var transactions []*models.Transaction
 	if err := query.Order("transactions.id DESC").Find(&transactions).Error; err != nil {
 		return nil, 0, err
 	}
@@ -632,7 +679,10 @@ func (r *TransactionRepositoryImpl) AggregateAgencyTransactionsByCustomers(
 		query = query.Where("t.created_at <= ?", *endDate)
 	}
 
-	if err := query.Scan(&rows).Error; err != nil {
+	start := time.Now()
+	err := query.Scan(&rows).Error
+	querylog.LogQuery("Transaction.AggregateAgencyTransactionsByCustomers", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -669,7 +719,10 @@ func (r *TransactionRepositoryImpl) AggregateAgencyTransactionsByDiscounts(
 		Group("r.id, r.discount_rate, r.expires_at, r.created_at").
 		Order(order)
 
-	if err := query.Scan(&rows).Error; err != nil {
+	start := time.Now()
+	err := query.Scan(&rows).Error
+	querylog.LogQuery("Transaction.AggregateAgencyTransactionsByDiscounts", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -704,7 +757,10 @@ func (r *TransactionRepositoryImpl) AggregateCustomerTransactionsByDiscounts(
 		Group("r.id, r.discount_rate, r.expires_at, r.created_at").
 		Order(order)
 
-	if err := query.Scan(&rows).Error; err != nil {
+	start := time.Now()
+	err := query.Scan(&rows).Error
+	querylog.LogQuery("Transaction.AggregateCustomerTransactionsByDiscounts", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -778,7 +834,10 @@ func (r *TransactionRepositoryImpl) AggregateCustomersShares(
 		query = query.Offset(offset)
 	}
 
-	if err := query.Scan(&rows).Error; err != nil {
+	start := time.Now()
+	err := query.Scan(&rows).Error
+	querylog.LogQuery("Transaction.AggregateCustomersShares", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -790,7 +849,9 @@ func RemoveCustomerInvoiceAssociation(ctx context.Context, id uint, updatedAt ti
 	if err != nil {
 		return err
 	}
+	start := time.Now()
 	result := tx.WithContext(ctx).Model(&models.Transaction{}).Where("id = ?", id).Updates(map[string]any{"metadata": gorm.Expr("metadata - 'customer_invoice_uuid'"), "updated_at": updatedAt})
+	querylog.LogQuery("Transaction.RemoveCustomerInvoiceAssociation", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return result.Error
 	}

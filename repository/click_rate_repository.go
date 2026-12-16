@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -57,10 +58,12 @@ type ClickRateHealth struct {
 
 func (r *ClickRateRepositoryImpl) Health(ctx context.Context) (ClickRateHealth, error) {
 	var health ClickRateHealth
+	start := time.Now()
 	result := r.getDB(ctx).Raw(`SELECT
  pg_total_relation_size('campaign_click_rate_recipients'::regclass) AS recipients_bytes,
  last_click_id AS cursor, backfill_target_id AS backfill_target
  FROM click_rate_scheduler_state WHERE id = 1`).Scan(&health)
+	querylog.LogQuery("ClickRate.Health", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return health, result.Error
 	}
@@ -115,6 +118,7 @@ func (r *ClickRateRepositoryImpl) ProcessClickBatch(ctx context.Context, fromID,
 	}
 
 	var processed int64
+	start := time.Now()
 	err := WithTransaction(ctx, r.db, func(txCtx context.Context) error {
 		db := r.getDB(txCtx)
 		if err := lockClickRateBatch(db); err != nil {
@@ -140,6 +144,7 @@ func (r *ClickRateRepositoryImpl) ProcessClickBatch(ctx context.Context, fromID,
 		}
 		return nil
 	})
+	querylog.LogQuery("ClickRate.ProcessClickBatch", time.Since(start), err, "", "")
 	if err != nil {
 		return 0, err
 	}
@@ -170,7 +175,9 @@ func materializeClicks(db *gorm.DB, predicate string, args ...any) error {
 
 func (r *ClickRateRepositoryImpl) Cursor(ctx context.Context) (int64, error) {
 	var state models.ClickRateSchedulerState
+	start := time.Now()
 	err := r.getDB(ctx).First(&state, int16(1)).Error
+	querylog.LogQuery("ClickRate.Cursor", time.Since(start), err, "", "")
 	if err == nil {
 		return state.LastClickID, nil
 	}

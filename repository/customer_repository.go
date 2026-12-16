@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"gorm.io/gorm"
@@ -29,10 +30,12 @@ func (r *CustomerRepositoryImpl) ByID(ctx context.Context, id uint) (*models.Cus
 	db := r.getDB(ctx)
 
 	var customer models.Customer
+	start := time.Now()
 	err := db.Preload("AccountType").
 		Preload("ReferrerAgency").
 		Preload("Wallet").
 		Last(&customer, id).Error
+	querylog.LogQuery("Customer.ByID", time.Since(start), err, "", "")
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -143,12 +146,14 @@ func (r *CustomerRepositoryImpl) ListActiveCustomers(ctx context.Context, limit,
 	db := r.getDB(ctx)
 
 	var customers []*models.Customer
+	start := time.Now()
 	err := db.Where("is_active = ?", true).
 		Order("created_at DESC").
 		Limit(limit).
 		Offset(offset).
 		Preload("AccountType").
 		Find(&customers).Error
+	querylog.LogQuery("Customer.ListActiveCustomers", time.Since(start), err, "", "")
 
 	if err != nil {
 		return nil, err
@@ -261,7 +266,9 @@ func (r *CustomerRepositoryImpl) ByFilter(
 	}
 
 	var customers []*models.Customer
+	start := time.Now()
 	err := query.Preload("AccountType").Find(&customers).Error
+	querylog.LogQuery("Customer.ByFilter", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +285,9 @@ func (r *CustomerRepositoryImpl) Count(ctx context.Context, filter models.Custom
 	query = r.applyFilter(query, filter)
 
 	var count int64
+	start := time.Now()
 	err := query.Count(&count).Error
+	querylog.LogQuery("Customer.Count", time.Since(start), err, "", "")
 	if err != nil {
 		return 0, err
 	}
@@ -298,8 +307,15 @@ func (r *CustomerRepositoryImpl) Exists(ctx context.Context, filter models.Custo
 
 // UpdatePassword updates the password hash for an existing customer
 // This is a special case that allows updating the password while maintaining referential integrity
-func (r *CustomerRepositoryImpl) UpdatePassword(ctx context.Context, customerID uint, passwordHash string) error {
-	db, shouldCommit, err := r.getDBForWrite(ctx)
+func (r *CustomerRepositoryImpl) UpdatePassword(ctx context.Context, customerID uint, passwordHash string) (err error) {
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("Customer.UpdatePassword", time.Since(start), err, "", "")
+	}()
+
+	var db *gorm.DB
+	var shouldCommit bool
+	db, shouldCommit, err = r.getDBForWrite(ctx)
 	if err != nil {
 		return err
 	}
@@ -338,8 +354,15 @@ func (r *CustomerRepositoryImpl) UpdateVerificationStatus(
 	customerID uint,
 	isMobileVerified, isEmailVerified *bool,
 	mobileVerifiedAt, emailVerifiedAt *time.Time,
-) error {
-	db, shouldCommit, err := r.getDBForWrite(ctx)
+) (err error) {
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("Customer.UpdateVerificationStatus", time.Since(start), err, "", "")
+	}()
+
+	var db *gorm.DB
+	var shouldCommit bool
+	db, shouldCommit, err = r.getDBForWrite(ctx)
 	if err != nil {
 		return err
 	}
@@ -392,8 +415,15 @@ func (r *CustomerRepositoryImpl) UpdateVerificationStatus(
 }
 
 // UpdateActiveStatus toggles is_active for a given customer ID
-func (r *CustomerRepositoryImpl) UpdateActiveStatus(ctx context.Context, customerID uint, isActive bool) error {
-	db, shouldCommit, err := r.getDBForWrite(ctx)
+func (r *CustomerRepositoryImpl) UpdateActiveStatus(ctx context.Context, customerID uint, isActive bool) (err error) {
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("Customer.UpdateActiveStatus", time.Since(start), err, "", "")
+	}()
+
+	var db *gorm.DB
+	var shouldCommit bool
+	db, shouldCommit, err = r.getDBForWrite(ctx)
 	if err != nil {
 		return err
 	}
@@ -428,11 +458,14 @@ func (r *CustomerRepositoryImpl) FindByIDs(ctx context.Context, ids []uint) ([]*
 		return []*models.Customer{}, nil
 	}
 	var customers []*models.Customer
-	if err := db.
+	start := time.Now()
+	err := db.
 		Where("id IN ?", ids).
 		Preload("AccountType").
 		Preload("ReferrerAgency").
-		Find(&customers).Error; err != nil {
+		Find(&customers).Error
+	querylog.LogQuery("Customer.FindByIDs", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	return customers, nil

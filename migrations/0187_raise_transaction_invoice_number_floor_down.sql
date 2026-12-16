@@ -1,0 +1,3 @@
+-- Existing display numbers may already have been issued externally, so the
+-- safe rollback is intentionally a no-op. Invoice IDs and references remain
+-- unchanged.

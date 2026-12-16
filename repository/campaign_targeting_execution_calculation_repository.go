@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -45,15 +46,21 @@ func (r *CampaignTargetingExecutionCalculationRepositoryImpl) Save(
 	ctx context.Context,
 	row *models.CampaignTargetingExecutionCalculation,
 ) error {
-	return r.getDB(ctx).Create(row).Error
+	start := time.Now()
+	err := r.getDB(ctx).Create(row).Error
+	querylog.LogQuery("CampaignTargetingExecutionCalculation.Save", time.Since(start), err, "", "")
+	return err
 }
 
 func (r *CampaignTargetingExecutionCalculationRepositoryImpl) ByID(
 	ctx context.Context,
 	id int64,
 ) (*models.CampaignTargetingExecutionCalculation, error) {
+	start := time.Now()
 	var row models.CampaignTargetingExecutionCalculation
-	if err := r.getDB(ctx).First(&row, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+	err := r.getDB(ctx).First(&row, id).Error
+	querylog.LogQuery("CampaignTargetingExecutionCalculation.ByID", time.Since(start), err, "", "")
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err
@@ -65,7 +72,10 @@ func (r *CampaignTargetingExecutionCalculationRepositoryImpl) LatestByCampaignID
 	ctx context.Context,
 	campaignID uint,
 ) (*models.CampaignTargetingExecutionCalculation, error) {
-	return r.latest(ctx, "campaign_id = ?", campaignID)
+	start := time.Now()
+	row, err := r.latest(ctx, "campaign_id = ?", campaignID)
+	querylog.LogQuery("CampaignTargetingExecutionCalculation.LatestByCampaignID", time.Since(start), err, "", "")
+	return row, err
 }
 
 func (r *CampaignTargetingExecutionCalculationRepositoryImpl) LatestByInput(
@@ -74,14 +84,20 @@ func (r *CampaignTargetingExecutionCalculationRepositoryImpl) LatestByInput(
 	hash string,
 	requested int64,
 ) (*models.CampaignTargetingExecutionCalculation, error) {
-	return r.latest(ctx, "campaign_id = ? AND selection_input_hash = ? AND requested_audience_count = ?", campaignID, hash, requested)
+	start := time.Now()
+	row, err := r.latest(ctx, "campaign_id = ? AND selection_input_hash = ? AND requested_audience_count = ?", campaignID, hash, requested)
+	querylog.LogQuery("CampaignTargetingExecutionCalculation.LatestByInput", time.Since(start), err, "", "")
+	return row, err
 }
 
 func (r *CampaignTargetingExecutionCalculationRepositoryImpl) ActiveByCampaignID(
 	ctx context.Context,
 	campaignID uint,
 ) (*models.CampaignTargetingExecutionCalculation, error) {
-	return r.latest(ctx, "campaign_id = ? AND status = ?", campaignID, models.CampaignTargetingExecutionCalculationPending)
+	start := time.Now()
+	row, err := r.latest(ctx, "campaign_id = ? AND status = ?", campaignID, models.CampaignTargetingExecutionCalculationPending)
+	querylog.LogQuery("CampaignTargetingExecutionCalculation.ActiveByCampaignID", time.Since(start), err, "", "")
+	return row, err
 }
 
 func (r *CampaignTargetingExecutionCalculationRepositoryImpl) latest(
@@ -106,7 +122,8 @@ func (r *CampaignTargetingExecutionCalculationRepositoryImpl) ReadyByInput(
 	hash string,
 	requested int64,
 ) (*models.CampaignTargetingExecutionCalculation, error) {
-	return r.latest(
+	start := time.Now()
+	row, err := r.latest(
 		ctx,
 		"campaign_id = ? AND selection_input_hash = ? AND requested_audience_count = ? AND status = ?",
 		campaignID,
@@ -114,6 +131,8 @@ func (r *CampaignTargetingExecutionCalculationRepositoryImpl) ReadyByInput(
 		requested,
 		models.CampaignTargetingExecutionCalculationReady,
 	)
+	querylog.LogQuery("CampaignTargetingExecutionCalculation.ReadyByInput", time.Since(start), err, "", "")
+	return row, err
 }
 
 func (r *CampaignTargetingExecutionCalculationRepositoryImpl) Members(
@@ -123,13 +142,16 @@ func (r *CampaignTargetingExecutionCalculationRepositoryImpl) Members(
 	if _, err := transactionForLock(ctx); err != nil {
 		return nil, err
 	}
+	start := time.Now()
 	var rows []models.CampaignTargetingExecutionCalculationMember
-	return rows, r.getDB(ctx).
+	err := r.getDB(ctx).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("calculation_id = ?", id).
 		Order("selection_order ASC").
 		Find(&rows).
 		Error
+	querylog.LogQuery("CampaignTargetingExecutionCalculation.Members", time.Since(start), err, "", "")
+	return rows, err
 }
 
 func (r *CampaignTargetingExecutionCalculationRepositoryImpl) ClaimPending(
@@ -142,7 +164,10 @@ func (r *CampaignTargetingExecutionCalculationRepositoryImpl) ClaimPending(
 	}
 	var rows []*models.CampaignTargetingExecutionCalculation
 	q := `WITH claimable AS (SELECT id FROM campaign_targeting_execution_calculations WHERE status = ? AND (started_at IS NULL OR started_at < ?) ORDER BY created_at ASC, id ASC FOR UPDATE SKIP LOCKED LIMIT ?) UPDATE campaign_targeting_execution_calculations AS c SET started_at = ? FROM claimable WHERE c.id = claimable.id RETURNING c.*`
-	return rows, r.getDB(ctx).Raw(q, models.CampaignTargetingExecutionCalculationPending, staleBefore, limit, at).Scan(&rows).Error
+	start := time.Now()
+	err := r.getDB(ctx).Raw(q, models.CampaignTargetingExecutionCalculationPending, staleBefore, limit, at).Scan(&rows).Error
+	querylog.LogQuery("CampaignTargetingExecutionCalculation.ClaimPending", time.Since(start), err, "", q)
+	return rows, err
 }
 
 func (r *CampaignTargetingExecutionCalculationRepositoryImpl) Complete(
@@ -171,9 +196,11 @@ func (r *CampaignTargetingExecutionCalculationRepositoryImpl) Complete(
 		seen[members[i].AudienceID] = struct{}{}
 		members[i].CalculationID = id
 	}
+	start := time.Now()
 	result := db.Model(&models.CampaignTargetingExecutionCalculation{}).
 		Where("id = ? AND status = ? AND started_at = ? AND requested_audience_count = ?", id, models.CampaignTargetingExecutionCalculationPending, lease, int64(len(members))).
 		Updates(map[string]any{"status": models.CampaignTargetingExecutionCalculationReady, "allocation_fingerprint": fingerprint, "finished_at": at, "error_code": nil, "error_message": nil})
+	querylog.LogQuery("CampaignTargetingExecutionCalculation.Complete", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return result.Error
 	}
@@ -194,10 +221,12 @@ func (r *CampaignTargetingExecutionCalculationRepositoryImpl) Finish(
 	if status != models.CampaignTargetingExecutionCalculationFailed && status != models.CampaignTargetingExecutionCalculationStale {
 		return ErrCampaignTargetingExecutionCalculationStateConflict
 	}
+	start := time.Now()
 	result := r.getDB(ctx).
 		Model(&models.CampaignTargetingExecutionCalculation{}).
 		Where("id = ? AND status = ? AND started_at = ?", id, models.CampaignTargetingExecutionCalculationPending, lease).
 		Updates(map[string]any{"status": status, "finished_at": at, "error_code": code, "error_message": message})
+	querylog.LogQuery("CampaignTargetingExecutionCalculation.Finish", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return result.Error
 	}
@@ -207,10 +236,12 @@ func (r *CampaignTargetingExecutionCalculationRepositoryImpl) Finish(
 	return nil
 }
 func (r *CampaignTargetingExecutionCalculationRepositoryImpl) Supersede(ctx context.Context, id int64, at time.Time) error {
+	start := time.Now()
 	result := r.getDB(ctx).
 		Model(&models.CampaignTargetingExecutionCalculation{}).
 		Where("id = ? AND status = ?", id, models.CampaignTargetingExecutionCalculationPending).
 		Updates(map[string]any{"status": models.CampaignTargetingExecutionCalculationStale, "finished_at": at, "error_code": "SUPERSEDED", "error_message": "Campaign inputs changed"})
+	querylog.LogQuery("CampaignTargetingExecutionCalculation.Supersede", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return result.Error
 	}
@@ -227,12 +258,14 @@ func (r *CampaignTargetingExecutionCalculationRepositoryImpl) ReadyForUpdate(
 	if _, err := transactionForLock(ctx); err != nil {
 		return nil, err
 	}
+	start := time.Now()
 	var row models.CampaignTargetingExecutionCalculation
 	err := r.getDB(ctx).
 		Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("id = ? AND status = ?", id, models.CampaignTargetingExecutionCalculationReady).
 		First(&row).
 		Error
+	querylog.LogQuery("CampaignTargetingExecutionCalculation.ReadyForUpdate", time.Since(start), err, "", "")
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -251,10 +284,12 @@ func (r *CampaignTargetingExecutionCalculationRepositoryImpl) MarkCommitted(
 	if _, err := transactionForLock(ctx); err != nil {
 		return err
 	}
+	start := time.Now()
 	result := r.getDB(ctx).
 		Model(&models.CampaignTargetingExecutionCalculation{}).
 		Where("id = ? AND campaign_id = ? AND status = ?", id, campaignID, models.CampaignTargetingExecutionCalculationReady).
 		Updates(map[string]any{"status": models.CampaignTargetingExecutionCalculationCommitted, "committed_at": at})
+	querylog.LogQuery("CampaignTargetingExecutionCalculation.MarkCommitted", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return result.Error
 	}

@@ -116,10 +116,7 @@ func normalizeSmartTargetingQuery(
 	direction = strings.TrimSpace(strings.ToLower(direction))
 	defaultSort := sortBy == ""
 	if sortBy == "" {
-		if executionPhase {
-			sortBy = "execution_default"
-			direction = "desc"
-		} else if evaluationAvailable {
+		if evaluationAvailable {
 			sortBy = "bundle_persona_fit_score"
 			direction = "desc"
 		} else {
@@ -129,10 +126,6 @@ func normalizeSmartTargetingQuery(
 	}
 	switch sortBy {
 	case "tag_capacity", "test_phase_avg_ctr", "overall_avg_ctr", "test_phase_avg_atr", "overall_avg_atr":
-	case "execution_default":
-		if !defaultSort || !executionPhase {
-			return "", "", "", ErrSmartTargetingSortInvalid
-		}
 	case "bundle_persona_fit_score":
 		if !evaluationAvailable {
 			return "", "", "", ErrSmartTargetingScoreUnavailable
@@ -200,6 +193,19 @@ func (s *SmartTargetingFlowImpl) listAvailableTags(
 	source smartTargetingTagListSource,
 	offset int,
 ) (*dto.ListSmartTargetingTagsResponse, error) {
+	if req.MinBundlePersonaFitScore != nil {
+		if *req.MinBundlePersonaFitScore < 0 || *req.MinBundlePersonaFitScore > 100 {
+			return nil, NewBusinessError("SMART_TARGETING_MINIMUM_INVALID", ErrSmartTargetingMinimumInvalid.Error(), ErrSmartTargetingMinimumInvalid)
+		}
+		if !source.evaluationAvailable {
+			return nil, NewBusinessError("SMART_TARGETING_QUERY_INVALID", ErrSmartTargetingScoreUnavailable.Error(), ErrSmartTargetingScoreUnavailable)
+		}
+	}
+	for _, threshold := range []*float64{req.MinTestPhaseAvgCTR, req.MinOverallAvgCTR} {
+		if threshold != nil && (*threshold < 0 || *threshold > 1) {
+			return nil, NewBusinessError("SMART_TARGETING_MINIMUM_INVALID", ErrSmartTargetingMinimumInvalid.Error(), ErrSmartTargetingMinimumInvalid)
+		}
+	}
 	// it gives this error after this method is called "smart targeting sort field or direction is invalid"
 	search, sortBy, direction, err := normalizeSmartTargetingQuery(
 		req.Search,
@@ -217,6 +223,9 @@ func (s *SmartTargetingFlowImpl) listAvailableTags(
 		source.campaignID,
 		search,
 		req.Capacity,
+		req.MinBundlePersonaFitScore,
+		req.MinTestPhaseAvgCTR,
+		req.MinOverallAvgCTR,
 		source.usedInCampaignOnly,
 		sortBy,
 		direction,
@@ -362,9 +371,7 @@ func (s *SmartTargetingFlowImpl) ListBundleTags(
 		return nil, NewBusinessError("SMART_TARGETING_EVALUATION_LOOKUP_FAILED", "Failed to lookup bundle evaluation", err)
 	}
 	response, err := s.listAvailableTags(ctx, req, smartTargetingTagListSource{
-		bundleID: bundle.ID,
-		// Execution-phase ordering stays campaign-route-only, so the bundle
-		// table keeps its existing default even for Execution campaigns.
+		bundleID:            bundle.ID,
 		campaignID:          campaignID,
 		evaluationAvailable: evaluated,
 		usedInCampaignOnly:  req.UsedInCampaignOnly && campaignID != 0,

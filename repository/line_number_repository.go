@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"gorm.io/gorm"
@@ -28,7 +30,9 @@ func (r *LineNumberRepositoryImpl) ByID(ctx context.Context, id uint) (*models.L
 	db := r.getDB(ctx)
 
 	var line models.LineNumber
+	start := time.Now()
 	err := db.Last(&line, id).Error
+	querylog.LogQuery("LineNumber.ByID", time.Since(start), err, "", "")
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -127,7 +131,10 @@ func (r *LineNumberRepositoryImpl) ByFilter(
 	}
 
 	var lines []*models.LineNumber
-	if err := query.Find(&lines).Error; err != nil {
+	start := time.Now()
+	err := query.Find(&lines).Error
+	querylog.LogQuery("LineNumber.ByFilter", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	return lines, nil
@@ -140,7 +147,10 @@ func (r *LineNumberRepositoryImpl) Count(ctx context.Context, filter models.Line
 	query = r.applyFilter(query, filter)
 
 	var count int64
-	if err := query.Count(&count).Error; err != nil {
+	start := time.Now()
+	err := query.Count(&count).Error
+	querylog.LogQuery("LineNumber.Count", time.Since(start), err, "", "")
+	if err != nil {
 		return 0, err
 	}
 	return count, nil
@@ -157,6 +167,10 @@ func (r *LineNumberRepositoryImpl) Exists(ctx context.Context, filter models.Lin
 
 // Update updates mutable fields for a line number by ID
 func (r *LineNumberRepositoryImpl) Update(ctx context.Context, line *models.LineNumber) (err error) {
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("LineNumber.Update", time.Since(start), err, "", "")
+	}()
 	if line == nil {
 		return errors.New("line number payload is nil")
 	}
@@ -221,6 +235,10 @@ func (r *LineNumberRepositoryImpl) Update(ctx context.Context, line *models.Line
 
 // UpdateBatch updates multiple line numbers in a single transaction
 func (r *LineNumberRepositoryImpl) UpdateBatch(ctx context.Context, lines []*models.LineNumber) (err error) {
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("LineNumber.UpdateBatch", time.Since(start), err, "", "")
+	}()
 	if len(lines) == 0 {
 		return nil
 	}

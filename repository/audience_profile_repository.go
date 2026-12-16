@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/lib/pq"
 	"gorm.io/gorm"
@@ -20,9 +22,12 @@ func NewAudienceProfileRepository(db *gorm.DB) AudienceProfileRepository {
 }
 
 func (r *AudienceProfileRepositoryImpl) ByID(ctx context.Context, id uint) (*models.AudienceProfile, error) {
+	start := time.Now()
 	db := r.getDB(ctx)
 	var ap models.AudienceProfile
-	if err := db.Last(&ap, id).Error; err != nil {
+	err := db.Last(&ap, id).Error
+	querylog.LogQuery("AudienceProfile.ByID", time.Since(start), err, "", "")
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
@@ -35,11 +40,13 @@ func (r *AudienceProfileRepositoryImpl) ByIDs(ctx context.Context, ids []int64) 
 	if len(ids) == 0 {
 		return nil, nil
 	}
+	start := time.Now()
 	var unordered []*models.AudienceProfile
 	err := r.getDB(ctx).Model(&models.AudienceProfile{}).
 		Select("id", "uid", "phone_number").
 		Where("id = ANY(?::bigint[])", pq.Int64Array(ids)).
 		Find(&unordered).Error
+	querylog.LogQuery("AudienceProfile.ByIDs", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -74,9 +81,12 @@ func (r *AudienceProfileRepositoryImpl) ByUIDs(ctx context.Context, uids []strin
 		return nil, nil
 	}
 
+	start := time.Now()
 	db := r.getDB(ctx)
 	rows := make([]*models.AudienceProfile, 0, len(uids))
-	if err := audienceProfilesByUIDsQuery(db, uids).Find(&rows).Error; err != nil {
+	err := audienceProfilesByUIDsQuery(db, uids).Find(&rows).Error
+	querylog.LogQuery("AudienceProfile.ByUIDs", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 
@@ -110,11 +120,14 @@ func (r *AudienceProfileRepositoryImpl) SelectCampaignCandidates(
 		return nil, nil
 	}
 
+	start := time.Now()
 	db := r.getDB(ctx)
 	query := r.campaignCandidatesQuery(db, filter, excludeIDs, limit)
 
 	var rows []*models.AudienceProfile
-	if err := query.Find(&rows).Error; err != nil {
+	err := query.Find(&rows).Error
+	querylog.LogQuery("AudienceProfile.SelectCampaignCandidates", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, fmt.Errorf("failed to select campaign audience candidates: %w", err)
 	}
 	return rows, nil
@@ -218,6 +231,7 @@ func (r *AudienceProfileRepositoryImpl) ByFilter(
 	orderBy string,
 	limit, offset int,
 ) ([]*models.AudienceProfile, error) {
+	start := time.Now()
 	db := r.getDB(ctx)
 	query := r.applyFilter(db.Model(&models.AudienceProfile{}), filter)
 
@@ -236,17 +250,22 @@ func (r *AudienceProfileRepositoryImpl) ByFilter(
 	}
 
 	var rows []*models.AudienceProfile
-	if err := query.Find(&rows).Error; err != nil {
+	err := query.Find(&rows).Error
+	querylog.LogQuery("AudienceProfile.ByFilter", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, fmt.Errorf("failed to find audience profiles by filter: %w", err)
 	}
 	return rows, nil
 }
 
 func (r *AudienceProfileRepositoryImpl) Count(ctx context.Context, filter models.AudienceProfileFilter) (int64, error) {
+	start := time.Now()
 	db := r.getDB(ctx)
 	query := r.applyFilter(db.Model(&models.AudienceProfile{}), filter)
 	var count int64
-	if err := query.Count(&count).Error; err != nil {
+	err := query.Count(&count).Error
+	querylog.LogQuery("AudienceProfile.Count", time.Since(start), err, "", "")
+	if err != nil {
 		return 0, err
 	}
 	return count, nil

@@ -99,6 +99,7 @@ var (
 	ErrSmartTargetingTagsRequired                 = errors.New("at least one tag must be selected for Smart Targeting")
 	ErrSmartTargetingTagInvalid                   = errors.New("one or more selected tags are unavailable for this bundle")
 	ErrSmartTargetingTagCapacityInvalid           = errors.New("smart targeting tag capacity must be non-negative")
+	ErrSmartTargetingMinimumInvalid               = errors.New("smart targeting minimum filter is outside its supported range")
 	ErrSmartTargetingSortInvalid                  = errors.New("smart targeting sort field or direction is invalid")
 	ErrSmartTargetingScoreUnavailable             = errors.New("bundle persona fit score is unavailable")
 	ErrSmartTargetingSearchTooLong                = errors.New("smart targeting search must not exceed 200 characters")
@@ -157,6 +158,8 @@ var (
 	ErrTransactionInvoiceAlreadyExists      = errors.New("active transaction invoice already exists")
 	ErrTransactionExternalInvoiceExists     = errors.New("transaction already has an external invoice")
 	ErrTransactionInvoiceAmountOverflow     = errors.New("invoice amount overflows int64")
+	ErrTransactionInvoiceNumberInvalid      = errors.New("invoice number must be a positive signed 64-bit integer")
+	ErrTransactionInvoiceNumberConflict     = errors.New("invoice number is already in use")
 
 	// Balance snapshot errors
 	ErrBalanceSnapshotNotFound = errors.New("balance snapshot not found")

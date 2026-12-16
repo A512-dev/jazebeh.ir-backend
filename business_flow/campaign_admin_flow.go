@@ -25,6 +25,7 @@ import (
 type AdminCampaignFlow interface {
 	ListCampaigns(ctx context.Context, filter dto.AdminListCampaignsFilter) (*dto.AdminListCampaignsResponse, error)
 	GetCampaign(ctx context.Context, id uint) (*dto.AdminGetCampaignResponse, error)
+	ResolveCampaignForAdminRead(ctx context.Context, id uint) (*AdminCampaignReadContext, error)
 	GetCampaignReview(ctx context.Context, id uint) (*dto.AdminCampaignReviewDetail, error)
 	ApproveCampaign(ctx context.Context, req *dto.AdminApproveCampaignRequest) (*dto.AdminApproveCampaignResponse, error)
 	RejectCampaign(ctx context.Context, req *dto.AdminRejectCampaignRequest) (*dto.AdminRejectCampaignResponse, error)
@@ -309,6 +310,25 @@ func (s *AdminCampaignFlowImpl) ListCampaigns(
 	return resp, nil
 }
 
+// AdminCampaignReadContext contains the identity needed by admin read adapters.
+type AdminCampaignReadContext struct {
+	CustomerID   uint
+	CampaignUUID string
+	BundleID     *uint
+}
+
+// ResolveCampaignForAdminRead resolves the server-owned context for admin reports.
+func (s *AdminCampaignFlowImpl) ResolveCampaignForAdminRead(ctx context.Context, id uint) (*AdminCampaignReadContext, error) {
+	c, err := s.campaignRepo.ByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, ErrCampaignNotFound
+	}
+	return &AdminCampaignReadContext{CustomerID: c.CustomerID, CampaignUUID: c.UUID.String(), BundleID: c.BundleID}, nil
+}
+
 // GetCampaign retrieves a single campaign by ID for admin
 func (s *AdminCampaignFlowImpl) GetCampaign(ctx context.Context, id uint) (*dto.AdminGetCampaignResponse, error) {
 	c, err := s.campaignRepo.ByID(ctx, id)
@@ -372,6 +392,26 @@ func (s *AdminCampaignFlowImpl) GetCampaign(ctx context.Context, id uint) (*dto.
 		bundleTitle = &c.Bundle.Title
 	}
 
+	var settingsName *string
+	if c.Spec.PlatformSettingsID != nil && *c.Spec.PlatformSettingsID != 0 && s.platformSettingsRepo != nil {
+		settings, err := s.platformSettingsRepo.ByID(ctx, *c.Spec.PlatformSettingsID)
+		if err != nil {
+			return nil, NewBusinessError("ADMIN_GET_CAMPAIGN_FAILED", "Failed to get platform settings", err)
+		}
+		if settings != nil {
+			settingsName = settings.Name
+		}
+	}
+	var totalSent, totalDelivered *uint64
+	if value, ok := stats["aggregatedTotalRecords"].(float64); ok {
+		if n, valid := parseAggregatedTotalSentFloat(value); valid {
+			totalSent = &n
+		}
+	}
+	if n, ok := parseAggregatedTotalSent(c.Statistics); ok {
+		totalDelivered = &n
+	}
+
 	resp := &dto.AdminGetCampaignResponse{
 		ID:                    c.ID,
 		UUID:                  c.UUID.String(),
@@ -396,6 +436,9 @@ func (s *AdminCampaignFlowImpl) GetCampaign(ctx context.Context, id uint) (*dto.
 		LineNumber:            c.Spec.LineNumber,
 		MediaUUID:             c.Spec.MediaUUID,
 		PlatformSettingsID:    c.Spec.PlatformSettingsID,
+		PlatformSettingsName:  settingsName,
+		TotalSent:             totalSent,
+		TotalDelivered:        totalDelivered,
 		Platform:              c.Spec.Platform,
 		PlatformBasePrice:     &platformBasePrice,
 		Budget:                c.Spec.Budget,

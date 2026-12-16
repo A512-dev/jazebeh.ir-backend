@@ -6,6 +6,9 @@ import (
 )
 
 func applyTransactionInvoiceContent(value *models.TransactionInvoice, content *dto.TransactionInvoiceContentRequest) {
+	if content.InvoiceNumber.Set && content.InvoiceNumber.Value != nil {
+		value.InvoiceNumber = *content.InvoiceNumber.Value
+	}
 	applyOptionalString(&value.InvoiceDate, content.InvoiceDate)
 	applyOptionalString(&value.SellerName, content.SellerName)
 	applyOptionalString(&value.SellerNationalID, content.SellerNationalID)

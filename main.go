@@ -32,6 +32,7 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/config"
 	_ "github.com/amirphl/Yamata-no-Orochi/docs"
 	"github.com/amirphl/Yamata-no-Orochi/internal/clickbuffer"
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	"github.com/gofiber/fiber/v3"
 	"github.com/prometheus/client_golang/prometheus"
@@ -238,6 +239,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to initialize application: %v", err)
 	}
+	// Flush and close the asynchronous query logger on shutdown.
+	if queryLogger != nil {
+		defer func() {
+			if err := queryLogger.Close(); err != nil {
+				log.Printf("Error closing query logger: %v", err)
+			}
+		}()
+	}
 
 	// Setup routes
 	app.router.SetupRoutes()
@@ -284,7 +293,6 @@ func main() {
 		fn()
 	}
 	observability.ShutdownSentry(shutdownCtx)
-
 	log.Println("Server stopped")
 }
 
@@ -412,6 +420,9 @@ func initializeOTPSMSService(cfg *config.ProductionConfig) services.SMSService {
 
 	return svc
 }
+
+// the query logger that logs the queries and their exec time (in internal/querylog)
+var queryLogger *querylog.QueryLogger
 
 // initializeApplication initializes the main application components
 func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
@@ -1369,6 +1380,13 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		)
 		stopFuncs = append(stopFuncs, refundScheduler.Start(context.Background()))
 	}
+
+	// Create logger that writes to queries.jsonl file
+	queryLogger, err = querylog.NewQueryLogger("data/queries.jsonl")
+	if err != nil {
+		log.Fatalf("Failed to create query logger: %v", err)
+	}
+	querylog.SetLogger(queryLogger)
 
 	// Create application struct from FiberRouter
 	fiberRouter := appRouter.(*router.FiberRouter)

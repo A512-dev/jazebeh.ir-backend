@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"gorm.io/gorm"
@@ -18,7 +19,11 @@ func LockCampaignForUpdate(ctx context.Context, campaignID uint) error {
 	if err != nil {
 		return err
 	}
-	return tx.WithContext(ctx).Exec("SELECT id FROM campaigns WHERE id = ? FOR UPDATE", campaignID).Error
+	const query = "SELECT id FROM campaigns WHERE id = ? FOR UPDATE"
+	start := time.Now()
+	err = tx.WithContext(ctx).Exec(query, campaignID).Error
+	querylog.LogQuery("CampaignExecution.LockCampaignForUpdate", time.Since(start), err, "", query)
+	return err
 }
 
 func transactionForLock(ctx context.Context) (*gorm.DB, error) {
@@ -34,7 +39,11 @@ func LockBundleForUpdate(ctx context.Context, bundleID uint) error {
 	if err != nil {
 		return err
 	}
-	return tx.WithContext(ctx).Exec("SELECT id FROM bundles WHERE id = ? FOR UPDATE", bundleID).Error
+	const query = "SELECT id FROM bundles WHERE id = ? FOR UPDATE"
+	start := time.Now()
+	err = tx.WithContext(ctx).Exec(query, bundleID).Error
+	querylog.LogQuery("CampaignExecution.LockBundleForUpdate", time.Since(start), err, "", query)
+	return err
 }
 
 // LockWalletForUpdate serializes balance-snapshot mutations for a wallet. A
@@ -45,7 +54,11 @@ func LockWalletForUpdate(ctx context.Context, walletID uint) error {
 	if err != nil {
 		return err
 	}
-	return tx.WithContext(ctx).Exec("SELECT id FROM wallets WHERE id = ? FOR UPDATE", walletID).Error
+	const query = "SELECT id FROM wallets WHERE id = ? FOR UPDATE"
+	start := time.Now()
+	err = tx.WithContext(ctx).Exec(query, walletID).Error
+	querylog.LogQuery("CampaignExecution.LockWalletForUpdate", time.Since(start), err, "", query)
+	return err
 }
 
 func LockBundleForShare(ctx context.Context, bundleID uint) error {
@@ -53,7 +66,11 @@ func LockBundleForShare(ctx context.Context, bundleID uint) error {
 	if err != nil {
 		return err
 	}
-	return tx.WithContext(ctx).Exec("SELECT id FROM bundles WHERE id = ? FOR SHARE", bundleID).Error
+	const query = "SELECT id FROM bundles WHERE id = ? FOR SHARE"
+	start := time.Now()
+	err = tx.WithContext(ctx).Exec(query, bundleID).Error
+	querylog.LogQuery("CampaignExecution.LockBundleForShare", time.Since(start), err, "", query)
+	return err
 }
 
 // ReleaseUnpreparedCampaign settles a failed scheduler run immediately. A
@@ -64,7 +81,10 @@ func ReleaseUnpreparedCampaign(ctx context.Context, db *gorm.DB, campaignID uint
 	if campaignID == 0 {
 		return nil
 	}
-	return recoverUndeliveredCampaigns(ctx, db, `campaigns.id = ?`, []any{campaignID}, &CampaignExecutionRecoveryResult{})
+	start := time.Now()
+	err := recoverUndeliveredCampaigns(ctx, db, `campaigns.id = ?`, []any{campaignID}, &CampaignExecutionRecoveryResult{})
+	querylog.LogQuery("CampaignExecution.ReleaseUnpreparedCampaign", time.Since(start), err, "", "")
+	return err
 }
 
 // CampaignExecutionRecoveryResult distinguishes the two safe stale-run
@@ -82,8 +102,10 @@ type CampaignExecutionRecoveryResult struct {
 // exists in any of its attempts. Otherwise it becomes interrupted, a terminal
 // non-runnable state that preserves the exact delivery audit trail.
 func RecoverStaleCampaignRuns(ctx context.Context, db *gorm.DB, staleBefore time.Time) (CampaignExecutionRecoveryResult, error) {
+	start := time.Now()
 	result := CampaignExecutionRecoveryResult{}
 	err := recoverUndeliveredCampaigns(ctx, db, `campaigns.updated_at < ?`, []any{staleBefore}, &result)
+	querylog.LogQuery("CampaignExecution.RecoverStaleCampaignRuns", time.Since(start), err, "", "")
 	return result, err
 }
 
@@ -93,9 +115,11 @@ func TouchRunningCampaign(ctx context.Context, db *gorm.DB, campaignID uint) err
 	if db == nil || campaignID == 0 {
 		return nil
 	}
+	start := time.Now()
 	result := db.WithContext(ctx).Model(&models.Campaign{}).
 		Where("id = ? AND status = ?", campaignID, models.CampaignStatusRunning).
 		Updates(map[string]any{"updated_at": utils.UTCNow()})
+	querylog.LogQuery("CampaignExecution.TouchRunningCampaign", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return result.Error
 	}
@@ -225,9 +249,11 @@ func ListBundleCampaignAllocations(
 	if tx, ok := ctx.Value(TxContextKey).(*gorm.DB); ok && tx != nil {
 		queryDB = tx.WithContext(ctx)
 	}
+	start := time.Now()
 	var rows []BundleCampaignAllocation
 	err := bundleCampaignAllocationsQuery(queryDB, bundleID, excludedCampaignID).
 		Find(&rows).Error
+	querylog.LogQuery("CampaignExecution.ListBundleCampaignAllocations", time.Since(start), err, "", "")
 	return rows, err
 }
 
@@ -244,9 +270,11 @@ func ListBundleActiveTestReservations(
 	if tx, ok := ctx.Value(TxContextKey).(*gorm.DB); ok && tx != nil {
 		queryDB = tx.WithContext(ctx)
 	}
+	start := time.Now()
 	var rows []BundleActiveTestReservation
 	err := bundleActiveTestReservationsQuery(queryDB, bundleID, excludedCampaignID).
 		Find(&rows).Error
+	querylog.LogQuery("CampaignExecution.ListBundleActiveTestReservations", time.Since(start), err, "", "")
 	return rows, err
 }
 
@@ -265,9 +293,9 @@ func ListBundleActiveExecutionReservations(
 	// reservation.  Legacy campaigns retain copied reservation rows. Keeping
 	// both sources in this fingerprint prevents a ready calculation from being
 	// committed after another campaign has frozen an overlapping audience.
+	start := time.Now()
 	var rows []BundleActiveTestReservation
-	err := queryDB.Raw(`
-SELECT campaign_id, selection_id, audience_count
+	query := `SELECT campaign_id, selection_id, audience_count
 FROM (
     SELECT campaign_id, MIN(id) AS selection_id, COUNT(*) AS audience_count
     FROM campaign_targeting_execution_reservations
@@ -280,7 +308,9 @@ FROM (
     WHERE calculation.bundle_id = ? AND calculation.campaign_id <> ? AND calculation.status = 'committed'
     GROUP BY calculation.campaign_id, calculation.id
 ) AS active_execution
-ORDER BY campaign_id ASC, selection_id ASC`, bundleID, excludedCampaignID, bundleID, excludedCampaignID).Scan(&rows).Error
+ORDER BY campaign_id ASC, selection_id ASC`
+	err := queryDB.Raw(query, bundleID, excludedCampaignID, bundleID, excludedCampaignID).Scan(&rows).Error
+	querylog.LogQuery("CampaignExecution.ListBundleActiveExecutionReservations", time.Since(start), err, "", query)
 	return rows, err
 }
 

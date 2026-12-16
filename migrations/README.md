@@ -11,9 +11,10 @@ Orochi. The current schema head is:
 0184_create_campaign_reviews.sql
 0185_extend_campaign_review_audit.sql
 0186_add_campaign_review_auto_approval_audit.sql
+0187_raise_transaction_invoice_number_floor.sql
 ```
 
-There are 188 numbered up files and 184 numbered down files. Both aggregate
+There are 189 numbered up files and 185 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -33,7 +34,7 @@ number—is the migration identity:
 - `0104_create_sent_rubika_messages`
 - `0104_create_splus_status_results`
 
-New changes should use the next unused ordinal (`0187` after the current head),
+New changes should use the next unused ordinal (`0188` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
@@ -435,3 +436,11 @@ review rows and legacy probability scores.
 Adds the `campaign_review_auto_approved` value to `audit_action_enum` before the
 approver writes it. The down migration is intentionally a no-op because
 PostgreSQL cannot safely remove enum values in place.
+
+### `0187`: transaction invoice number floor
+
+Adds 1000 to every stored transaction-invoice number, including soft-deleted
+invoices, without changing invoice IDs. It then raises the sequence to at least
+999 and to the highest shifted number, so the next automatic number is at least
+1000 and cannot collide with stored invoices. The down migration is a no-op
+because renumbered invoices may already have been issued externally.

@@ -728,6 +728,9 @@ func (h *CampaignHandler) ListSmartTargetingTags(c fiber.Ctx) error {
 // @Param used_in_campaign query boolean false "Return only tags saved in the selected campaign's selection; requires selected_campaign_uuid"
 // @Param search query string false "Case-insensitive tag name or display-title search (maximum 200 characters)"
 // @Param capacity query integer false "Return tags with capacity strictly greater than this value" minimum(0)
+// @Param min_bundle_persona_fit_score query number false "Return tags with bundle persona fit score greater than or equal to this value" minimum(0) maximum(100)
+// @Param min_test_phase_avg_ctr query number false "Return tags with Test phase average CTR greater than or equal to this value (ratio from 0 to 1)" minimum(0) maximum(1)
+// @Param min_overall_avg_ctr query number false "Return tags with overall average CTR greater than or equal to this value (ratio from 0 to 1)" minimum(0) maximum(1)
 // @Param sort_by query string false "Sort field. bundle_persona_fit_score requires a completed bundle evaluation."
 // Enums(tag_capacity,bundle_persona_fit_score,test_phase_avg_ctr,overall_avg_ctr)
 // @Param sort_direction query string false "Sort direction" Enums(asc,desc)
@@ -766,6 +769,18 @@ func (h *CampaignHandler) ListBundleSmartTargetingTags(c fiber.Ctx) error {
 	if err != nil {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid capacity", "INVALID_CAPACITY", nil)
 	}
+	minBundlePersonaFitScore, err := parseOptionalFloat64Query(c.Query("min_bundle_persona_fit_score"))
+	if err != nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid min_bundle_persona_fit_score", "INVALID_MIN_BUNDLE_PERSONA_FIT_SCORE", nil)
+	}
+	minTestPhaseAvgCTR, err := parseOptionalFloat64Query(c.Query("min_test_phase_avg_ctr"))
+	if err != nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid min_test_phase_avg_ctr", "INVALID_MIN_TEST_PHASE_AVG_CTR", nil)
+	}
+	minOverallAvgCTR, err := parseOptionalFloat64Query(c.Query("min_overall_avg_ctr"))
+	if err != nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid min_overall_avg_ctr", "INVALID_MIN_OVERALL_AVG_CTR", nil)
+	}
 	usedInCampaignOnly, err := parseOptionalBoolQuery(c.Query("used_in_campaign"))
 	if err != nil {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid used_in_campaign", "INVALID_USED_IN_CAMPAIGN", nil)
@@ -774,7 +789,9 @@ func (h *CampaignHandler) ListBundleSmartTargetingTags(c fiber.Ctx) error {
 	defer cancel()
 	res, err := h.smartTargetingFlow.ListBundleTags(ctx, &dto.ListSmartTargetingTagsRequest{
 		CustomerID: customerID, BundleID: uint(bundleID), Search: c.Query("search"),
-		Capacity: capacity, SortBy: c.Query("sort_by"), SortDirection: c.Query("sort_direction"),
+		Capacity: capacity, MinBundlePersonaFitScore: minBundlePersonaFitScore,
+		MinTestPhaseAvgCTR: minTestPhaseAvgCTR, MinOverallAvgCTR: minOverallAvgCTR,
+		SortBy: c.Query("sort_by"), SortDirection: c.Query("sort_direction"),
 		SelectedCampaignUUID: c.Query("selected_campaign_uuid"), UsedInCampaignOnly: usedInCampaignOnly,
 		Page: page, PageSize: pageSize,
 	})
@@ -808,6 +825,17 @@ func parseOptionalNonNegativeInt64Query(value string) (*int64, error) {
 	parsed, err := strconv.ParseInt(value, 10, 64)
 	if err != nil || parsed < 0 {
 		return nil, errors.New("invalid non-negative integer")
+	}
+	return &parsed, nil
+}
+
+func parseOptionalFloat64Query(value string) (*float64, error) {
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	parsed, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+		return nil, errors.New("invalid finite number")
 	}
 	return &parsed, nil
 }
@@ -2087,6 +2115,7 @@ func (h *CampaignHandler) handleCampaignFlowError(c fiber.Ctx, err error, defaul
 		errors.Is(err, businessflow.ErrSmartTargetingScoreClassesInvalid) ||
 		errors.Is(err, businessflow.ErrSmartTargetingSortInvalid) ||
 		errors.Is(err, businessflow.ErrSmartTargetingScoreUnavailable) ||
+		errors.Is(err, businessflow.ErrSmartTargetingMinimumInvalid) ||
 		errors.Is(err, businessflow.ErrSmartTargetingSearchTooLong) ||
 		errors.Is(err, businessflow.ErrSmartTargetingCountInvalid) ||
 		errors.Is(err, businessflow.ErrCampaignAudienceTargetingMethodInvalid) {

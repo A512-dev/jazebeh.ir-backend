@@ -880,6 +880,418 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/admin/campaigns/{id}/action-metrics": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Requires campaign:read. Bundle, action metrics and tags use the corresponding customer response shapes; exports return the existing XLSX or CSV file.",
+                "tags": [
+                    "Admin Campaigns"
+                ],
+                "summary": "Read campaign report resources as an administrator",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Campaign ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Must match the selected campaign UUID (tags only)",
+                        "name": "selected_campaign_uuid",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Filter to selected campaign tags (tags only)",
+                        "name": "used_in_campaign",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page (tags only)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (tags only)",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Tag search (tags only)",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Minimum capacity (tags only)",
+                        "name": "capacity",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort field (tags only)",
+                        "name": "sort_by",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort direction (tags only)",
+                        "name": "sort_direction",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/campaigns/{id}/bundle": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Requires campaign:read. Bundle, action metrics and tags use the corresponding customer response shapes; exports return the existing XLSX or CSV file.",
+                "tags": [
+                    "Admin Campaigns"
+                ],
+                "summary": "Read campaign report resources as an administrator",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Campaign ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Must match the selected campaign UUID (tags only)",
+                        "name": "selected_campaign_uuid",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Filter to selected campaign tags (tags only)",
+                        "name": "used_in_campaign",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page (tags only)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (tags only)",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Tag search (tags only)",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Minimum capacity (tags only)",
+                        "name": "capacity",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort field (tags only)",
+                        "name": "sort_by",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort direction (tags only)",
+                        "name": "sort_direction",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/campaigns/{id}/click-report": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Requires campaign:read. Bundle, action metrics and tags use the corresponding customer response shapes; exports return the existing XLSX or CSV file.",
+                "tags": [
+                    "Admin Campaigns"
+                ],
+                "summary": "Read campaign report resources as an administrator",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Campaign ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Must match the selected campaign UUID (tags only)",
+                        "name": "selected_campaign_uuid",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Filter to selected campaign tags (tags only)",
+                        "name": "used_in_campaign",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page (tags only)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (tags only)",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Tag search (tags only)",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Minimum capacity (tags only)",
+                        "name": "capacity",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort field (tags only)",
+                        "name": "sort_by",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort direction (tags only)",
+                        "name": "sort_direction",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/campaigns/{id}/export": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Requires campaign:read. Bundle, action metrics and tags use the corresponding customer response shapes; exports return the existing XLSX or CSV file.",
+                "tags": [
+                    "Admin Campaigns"
+                ],
+                "summary": "Read campaign report resources as an administrator",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Campaign ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Must match the selected campaign UUID (tags only)",
+                        "name": "selected_campaign_uuid",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Filter to selected campaign tags (tags only)",
+                        "name": "used_in_campaign",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page (tags only)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (tags only)",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Tag search (tags only)",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Minimum capacity (tags only)",
+                        "name": "capacity",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort field (tags only)",
+                        "name": "sort_by",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort direction (tags only)",
+                        "name": "sort_direction",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/campaigns/{id}/review": {
             "get": {
                 "produces": [
@@ -937,6 +1349,109 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Campaign review data is unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/campaigns/{id}/smart-targeting/tags": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Requires campaign:read. Bundle, action metrics and tags use the corresponding customer response shapes; exports return the existing XLSX or CSV file.",
+                "tags": [
+                    "Admin Campaigns"
+                ],
+                "summary": "Read campaign report resources as an administrator",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Campaign ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Must match the selected campaign UUID (tags only)",
+                        "name": "selected_campaign_uuid",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Filter to selected campaign tags (tags only)",
+                        "name": "used_in_campaign",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page (tags only)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (tags only)",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Tag search (tags only)",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Minimum capacity (tags only)",
+                        "name": "capacity",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort field (tags only)",
+                        "name": "sort_by",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort direction (tags only)",
+                        "name": "sort_direction",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -1856,7 +2371,7 @@ const docTemplate = `{
         },
         "/api/v1/admin/payments/deposit-receipts": {
             "get": {
-                "description": "Lists deposit receipts with optional filters, previews, and note (including an empty note).",
+                "description": "Lists deposit receipts with optional filters, previews, and note (including an empty note), with page metadata.",
                 "produces": [
                     "application/json"
                 ],
@@ -1891,13 +2406,25 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "Limit (default 50)",
+                        "description": "Page number (default 1, minimum 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 50, minimum 1)",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Legacy page size (default 50); use with offset",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Offset",
+                        "description": "Legacy zero-based offset; use with limit",
                         "name": "offset",
                         "in": "query"
                     },
@@ -1928,7 +2455,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Invalid language",
+                        "description": "Invalid query parameter",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -2073,7 +2600,7 @@ const docTemplate = `{
         },
         "/api/v1/admin/payments/transaction-invoices": {
             "post": {
-                "description": "Creates an editable invoice for a transaction UUID. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. Line totals and service subtotal are calculated by the server; submitted values are ignored. Line total is editable total minus discount; omitted tax defaults to 10 percent of subtotal. Explicit totals override calculations. An active or external invoice causes a conflict.",
+                "description": "Creates an editable invoice for a transaction UUID. Optionally supply a positive invoice_number; otherwise the server allocates a unique number starting at 1000 or above. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. Line totals and service subtotal are calculated by the server; submitted values are ignored. An active or external invoice, or a duplicate invoice_number, causes a conflict. Returns the saved invoice including its final number.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2115,7 +2642,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Invalid input",
+                        "description": "Invalid invoice number, date, or content",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -2127,7 +2654,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "Invoice conflict",
+                        "description": "Active invoice, external invoice, or invoice_number already in use",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -2182,7 +2709,7 @@ const docTemplate = `{
                 }
             },
             "put": {
-                "description": "Omitted fields are preserved; null clears a field. An items array replaces existing items in order. Submitted line totals and service subtotal are ignored; line totals and subtotal are recalculated from items, while default tax and payable recalculate when dependencies change unless explicitly supplied. Invoice number and transaction association are immutable.",
+                "description": "Omitted fields are preserved; null clears a field. invoice_date and invoice_number may be changed; invoice_number must be a positive unique number. Changing the number preserves the invoice internal ID and references. An items array replaces existing items in order. Returns the saved invoice. A duplicate invoice_number returns 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2231,13 +2758,19 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Invalid input or immutable field",
+                        "description": "Invalid invoice number, date, or content",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
                     },
                     "404": {
                         "description": "Transaction or invoice not found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Invoice number is already in use",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -10629,6 +11162,9 @@ const docTemplate = `{
                 "platform_settings_id": {
                     "type": "integer"
                 },
+                "platform_settings_name": {
+                    "type": "string"
+                },
                 "review_summary": {
                     "$ref": "#/definitions/dto.AdminCampaignReviewSummary"
                 },
@@ -10667,6 +11203,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "total_clicks": {
+                    "type": "integer"
+                },
+                "total_delivered": {
+                    "type": "integer"
+                },
+                "total_sent": {
                     "type": "integer"
                 },
                 "updated_at": {
@@ -13557,6 +14099,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/dto.DepositReceiptItem"
                     }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/dto.PaginationInfo"
                 }
             }
         },
@@ -14890,6 +15435,9 @@ const docTemplate = `{
                 "iban": {
                     "type": "string"
                 },
+                "invoice_number": {
+                    "type": "integer"
+                },
                 "invoice_date": {
                     "type": "string"
                 },
@@ -15111,6 +15659,9 @@ const docTemplate = `{
                 },
                 "iban": {
                     "type": "string"
+                },
+                "invoice_number": {
+                    "type": "integer"
                 },
                 "invoice_date": {
                     "type": "string"

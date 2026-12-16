@@ -32,6 +32,10 @@ func (r *receiptNoteListRepository) List(_ context.Context, filter models.Deposi
 	return r.items, r.err
 }
 
+func (r *receiptNoteListRepository) Count(_ context.Context, _ models.DepositReceiptFilter) (int64, error) {
+	return int64(len(r.items)), nil
+}
+
 type receiptNoteCustomerRepository struct {
 	repository.CustomerRepository
 	ids []uint

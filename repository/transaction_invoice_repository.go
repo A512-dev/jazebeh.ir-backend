@@ -32,6 +32,14 @@ func (r *TransactionInvoiceRepositoryImpl) Create(
 
 	return runTransaction(ctx, r.db, func(txCtx context.Context) error {
 		db := r.getDB(txCtx)
+		if err := lockAndSyncTransactionInvoiceNumbers(db); err != nil {
+			return err
+		}
+		if invoice.InvoiceNumber == 0 {
+			if err := db.Raw("SELECT nextval('transaction_invoice_number_seq')").Scan(&invoice.InvoiceNumber).Error; err != nil {
+				return err
+			}
+		}
 		if err := db.Omit("Items").Create(invoice).Error; err != nil {
 			return err
 		}
@@ -62,7 +70,8 @@ func (r *TransactionInvoiceRepositoryImpl) ByTransactionID(
 }
 
 // UpdateWithItems updates invoice content and optionally replaces the ordered
-// line items atomically. InvoiceNumber and TransactionID are immutable.
+// line items atomically. The internal ID and TransactionID remain immutable;
+// changing InvoiceNumber updates the existing row in place.
 func (r *TransactionInvoiceRepositoryImpl) UpdateWithItems(
 	ctx context.Context,
 	invoice *models.TransactionInvoice,
@@ -75,6 +84,11 @@ func (r *TransactionInvoiceRepositoryImpl) UpdateWithItems(
 
 	return runTransaction(ctx, r.db, func(txCtx context.Context) error {
 		db := r.getDB(txCtx)
+		if invoice.InvoiceNumber != 0 {
+			if err := lockAndSyncTransactionInvoiceNumbers(db); err != nil {
+				return err
+			}
+		}
 		var existing models.TransactionInvoice
 		if err := db.Where("id = ? AND deleted_at IS NULL", invoice.ID).
 			Select("id").First(&existing).Error; err != nil {
@@ -88,6 +102,7 @@ func (r *TransactionInvoiceRepositoryImpl) UpdateWithItems(
 		result := db.Model(&models.TransactionInvoice{}).
 			Where("id = ? AND deleted_at IS NULL", invoice.ID).
 			Updates(map[string]any{
+				"invoice_number":             invoice.InvoiceNumber,
 				"invoice_date":               invoice.InvoiceDate,
 				"seller_name":                invoice.SellerName,
 				"seller_national_id":         invoice.SellerNationalID,
@@ -126,6 +141,21 @@ func (r *TransactionInvoiceRepositoryImpl) UpdateWithItems(
 		}
 		return createTransactionInvoiceItems(db, invoice.ID, items)
 	})
+}
+
+// lockAndSyncTransactionInvoiceNumbers serializes allocation and supplied
+// number changes across transactions, then moves the sequence above every
+// number already stored. The unique constraint remains the final safeguard.
+func lockAndSyncTransactionInvoiceNumbers(db *gorm.DB) error {
+	if err := db.Exec("SELECT pg_advisory_xact_lock(741852963)").Error; err != nil {
+		return err
+	}
+	return db.Exec(`SELECT setval(
+		'transaction_invoice_number_seq',
+		GREATEST(999, COALESCE((SELECT MAX(invoice_number) FROM transaction_invoices), 0),
+			(SELECT last_value FROM transaction_invoice_number_seq)),
+		true
+	)`).Error
 }
 
 // SoftDelete hides an invoice from normal reads while retaining its number and

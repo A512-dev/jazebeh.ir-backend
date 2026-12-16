@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -128,7 +129,11 @@ func (r *TagTestPerformanceRepositoryImpl) getDB(ctx context.Context) *gorm.DB {
 // without a new source event; terminal invalid Campaigns do not spin forever.
 // Campaigns with Feature 4 attribution but no report are discovered as a
 // backfill, including zero-click Campaigns.
-func (r *TagTestPerformanceRepositoryImpl) DiscoverPending(ctx context.Context, at time.Time) error {
+func (r *TagTestPerformanceRepositoryImpl) DiscoverPending(ctx context.Context, at time.Time) (err error) {
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("TagTestPerformance.DiscoverPending", time.Since(start), err, "", "")
+	}()
 	at = at.UTC()
 	return WithTransaction(ctx, r.db, func(txCtx context.Context) error {
 		db := r.getDB(txCtx)
@@ -184,6 +189,7 @@ func (r *TagTestPerformanceRepositoryImpl) ClaimPending(
 		limit = 1
 	}
 	rows := make([]*models.CampaignTagTestReport, 0)
+	start := time.Now()
 	err := r.getDB(ctx).Raw(
 		claimPendingTagTestReportsSQL,
 		models.TagTestPerformanceCalculationVersion,
@@ -193,6 +199,7 @@ func (r *TagTestPerformanceRepositoryImpl) ClaimPending(
 		at,
 		at,
 	).Scan(&rows).Error
+	querylog.LogQuery("TagTestPerformance.ClaimPending", time.Since(start), err, "", claimPendingTagTestReportsSQL)
 	return rows, err
 }
 
@@ -234,7 +241,11 @@ type attributableCampaign struct {
 // replaces its materialized values with one aggregate SQL statement. The
 // report lease and a short global summary lock make completion and refresh
 // safe across concurrent scheduler replicas.
-func (r *TagTestPerformanceRepositoryImpl) RecomputeCampaign(ctx context.Context, campaignID uint, leaseStartedAt, at time.Time) error {
+func (r *TagTestPerformanceRepositoryImpl) RecomputeCampaign(ctx context.Context, campaignID uint, leaseStartedAt, at time.Time) (err error) {
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("TagTestPerformance.RecomputeCampaign", time.Since(start), err, "", "")
+	}()
 	return WithTransaction(ctx, r.db, func(txCtx context.Context) error {
 		db := r.getDB(txCtx)
 
@@ -382,6 +393,7 @@ func (r *TagTestPerformanceRepositoryImpl) Fail(
 	if len(message) > 255 {
 		message = message[:255]
 	}
+	start := time.Now()
 	result := r.getDB(ctx).Model(&models.CampaignTagTestReport{}).
 		Where("campaign_id = ? AND status = ? AND started_at = ?", campaignID, models.TagTestReportStatusPreparing, leaseStartedAt).
 		Updates(map[string]any{
@@ -392,6 +404,7 @@ func (r *TagTestPerformanceRepositoryImpl) Fail(
 			"error_message": message,
 			"updated_at":    at,
 		})
+	querylog.LogQuery("TagTestPerformance.Fail", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return result.Error
 	}

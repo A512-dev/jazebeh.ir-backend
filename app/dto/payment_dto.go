@@ -263,7 +263,8 @@ type DepositReceiptItem struct {
 }
 
 type ListDepositReceiptsResponse struct {
-	Items []DepositReceiptItem `json:"items"`
+	Items      []DepositReceiptItem `json:"items"`
+	Pagination *PaginationInfo      `json:"pagination,omitempty"`
 }
 
 type ProformaPreviewResponse struct {

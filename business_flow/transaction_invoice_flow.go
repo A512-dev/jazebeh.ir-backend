@@ -3,6 +3,8 @@ package businessflow
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"math"
 	"strings"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
@@ -10,6 +12,8 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	invoiceresources "github.com/amirphl/Yamata-no-Orochi/templates"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/lib/pq"
 	"gorm.io/gorm"
 )
 
@@ -169,6 +173,9 @@ func (f *TransactionInvoiceFlowImpl) Create(
 			return err
 		}
 		if err := f.invoiceRepo.Create(txCtx, invoice, transactionInvoiceItemsForRepository(invoice)); err != nil {
+			if isTransactionInvoiceNumberConflict(err) {
+				return ErrTransactionInvoiceNumberConflict
+			}
 			return err
 		}
 		created = invoice
@@ -258,7 +265,13 @@ func (f *TransactionInvoiceFlowImpl) Update(
 		if err != nil {
 			return err
 		}
+		if req.InvoiceNumber.Set && (req.InvoiceNumber.Value == nil || *req.InvoiceNumber.Value == 0 || *req.InvoiceNumber.Value > math.MaxInt64) {
+			return ErrTransactionInvoiceNumberInvalid
+		}
 		if err := f.invoiceRepo.UpdateWithItems(txCtx, updated, transactionInvoiceItemsForRepository(updated), req.Items.Set); err != nil {
+			if isTransactionInvoiceNumberConflict(err) {
+				return ErrTransactionInvoiceNumberConflict
+			}
 			return err
 		}
 		persisted, err := f.invoiceRepo.ByTransactionID(txCtx, transaction.ID)
@@ -268,6 +281,7 @@ func (f *TransactionInvoiceFlowImpl) Update(
 		if persisted == nil {
 			return ErrTransactionInvoiceNotFound
 		}
+		updated = persisted
 		revision, err := invoiceresources.RevisionDigest(transactionInvoiceResponse(persisted, transaction.UUID.String()))
 		if err != nil {
 			return err
@@ -278,6 +292,15 @@ func (f *TransactionInvoiceFlowImpl) Update(
 		return nil, NewBusinessError("TRANSACTION_INVOICE_UPDATE_FAILED", "Failed to update transaction invoice", err)
 	}
 	return transactionInvoiceResponse(updated, transaction.UUID.String()), nil
+}
+
+func isTransactionInvoiceNumberConflict(err error) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "uk_transaction_invoices_invoice_number" {
+		return true
+	}
+	var pqErr *pq.Error
+	return errors.As(err, &pqErr) && string(pqErr.Code) == "23505" && pqErr.Constraint == "uk_transaction_invoices_invoice_number"
 }
 
 // SoftDelete hides the active invoice without changing the transaction or

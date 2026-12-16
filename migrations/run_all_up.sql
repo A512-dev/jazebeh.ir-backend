@@ -568,5 +568,8 @@
 \echo 'Running 0186_add_campaign_review_auto_approval_audit.sql...'
 \i migrations/0186_add_campaign_review_auto_approval_audit.sql
 
+\echo 'Running 0187_raise_transaction_invoice_number_floor.sql...'
+\i migrations/0187_raise_transaction_invoice_number_floor.sql
+
 \echo 'All migrations completed successfully!'
 \echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.' 

@@ -3,7 +3,9 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"gorm.io/gorm"
@@ -38,7 +40,10 @@ func (r *BundleAudienceSelectionRepositoryImpl) ByCampaignID(
 	ctx context.Context,
 	campaignID uint,
 ) (*models.BundleAudienceSelection, error) {
-	return loadBundleAudienceSelectionByCampaign(r.getDB(ctx), campaignID)
+	start := time.Now()
+	row, err := loadBundleAudienceSelectionByCampaign(r.getDB(ctx), campaignID)
+	querylog.LogQuery("BundleAudienceSelection.ByCampaignID", time.Since(start), err, "", "")
+	return row, err
 }
 
 func loadBundleAudienceSelectionByCampaign(db *gorm.DB, campaignID uint) (*models.BundleAudienceSelection, error) {
@@ -123,6 +128,7 @@ func (r *BundleAudienceSelectionRepositoryImpl) InsertForCampaign(
 		inserted = row
 		return nil
 	}
+	start := time.Now()
 	var err error
 	if tx, ok := ctx.Value(TxContextKey).(*gorm.DB); ok && tx != nil {
 		// The caller owns the transaction and may already hold the Bundle lock.
@@ -131,6 +137,7 @@ func (r *BundleAudienceSelectionRepositoryImpl) InsertForCampaign(
 	} else {
 		err = db.Transaction(persist)
 	}
+	querylog.LogQuery("BundleAudienceSelection.InsertForCampaign", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}

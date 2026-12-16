@@ -468,6 +468,10 @@ func (p *PaymentFlowImpl) AdminListDepositReceipts(
 	limit, offset int,
 	order string,
 ) (*dto.ListDepositReceiptsResponse, error) {
+	total, err := p.depositReceiptRepo.Count(ctx, f)
+	if err != nil {
+		return nil, NewBusinessError("ADMIN_LIST_DEPOSIT_RECEIPTS_FAILED", "Failed to count deposit receipts", err)
+	}
 	items, err := p.depositReceiptRepo.List(ctx, f, limit, offset, order)
 	if err != nil {
 		return nil, NewBusinessError("ADMIN_LIST_DEPOSIT_RECEIPTS_FAILED", "Failed to list deposit receipts", err)
@@ -500,7 +504,20 @@ func (p *PaymentFlowImpl) AdminListDepositReceipts(
 		}
 	}
 
-	resp := &dto.ListDepositReceiptsResponse{Items: make([]dto.DepositReceiptItem, 0, len(items))}
+	page := 1
+	if limit > 0 && offset > 0 {
+		page = offset/limit + 1
+	}
+	totalPages := 0
+	if limit > 0 {
+		totalPages = int((total + int64(limit) - 1) / int64(limit))
+	}
+	resp := &dto.ListDepositReceiptsResponse{
+		Items: make([]dto.DepositReceiptItem, 0, len(items)),
+		Pagination: &dto.PaginationInfo{
+			Total: total, Page: page, Limit: limit, TotalPages: totalPages,
+		},
+	}
 	for _, r := range items {
 		preview, previewType := buildReceiptPreview(r.FileData, r.ContentType)
 		resp.Items = append(resp.Items, dto.DepositReceiptItem{

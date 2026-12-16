@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"gorm.io/gorm"
@@ -27,10 +28,12 @@ func NewCampaignRepository(db *gorm.DB) CampaignRepository {
 
 // TitleExistsInBundle checks the same exact-title scope as the unique index.
 func (r *CampaignRepositoryImpl) TitleExistsInBundle(ctx context.Context, bundleID uint, title string, excludeID uint) (bool, error) {
+	start := time.Now()
 	var count int64
 	err := r.getDB(ctx).Model(&models.Campaign{}).
 		Where("bundle_id = ? AND spec->>'title' = ? AND id <> ?", bundleID, title, excludeID).
 		Count(&count).Error
+	querylog.LogQuery("Campaign.TitleExistsInBundle", time.Since(start), err, "", "")
 	return count > 0, err
 }
 
@@ -53,6 +56,7 @@ const statisticsWithoutTrackingResults = "campaigns.id, campaigns.uuid, campaign
 
 // ByID retrieves an campaign by ID
 func (r *CampaignRepositoryImpl) ByID(ctx context.Context, id uint) (*models.Campaign, error) {
+	start := time.Now()
 	db := r.getDB(ctx)
 
 	var campaign models.Campaign
@@ -62,6 +66,7 @@ func (r *CampaignRepositoryImpl) ByID(ctx context.Context, id uint) (*models.Cam
 		Preload("Customer.ReferrerAgency").
 		Preload("Bundle").
 		Last(&campaign, id).Error
+	querylog.LogQuery("Campaign.ByID", time.Since(start), err, "", "")
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -103,6 +108,7 @@ func (r *CampaignRepositoryImpl) ByCustomerIDAndIDs(ctx context.Context, custome
 		return []*models.Campaign{}, nil
 	}
 
+	start := time.Now()
 	db := r.getDB(ctx)
 	var campaigns []*models.Campaign
 	err := db.Model(&models.Campaign{}).
@@ -110,6 +116,7 @@ func (r *CampaignRepositoryImpl) ByCustomerIDAndIDs(ctx context.Context, custome
 		Where("customer_id = ?", customerID).
 		Where("id IN ?", campaignIDs).
 		Find(&campaigns).Error
+	querylog.LogQuery("Campaign.ByCustomerIDAndIDs", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -128,6 +135,7 @@ func (r *CampaignRepositoryImpl) ByCustomerIDAndBundleIDs(
 		return []*models.Campaign{}, nil
 	}
 
+	start := time.Now()
 	db := r.getDB(ctx)
 	var campaigns []*models.Campaign
 	err := db.Model(&models.Campaign{}).
@@ -135,6 +143,7 @@ func (r *CampaignRepositoryImpl) ByCustomerIDAndBundleIDs(
 		Where("customer_id = ?", customerID).
 		Where("bundle_id IN ?", bundleIDs).
 		Find(&campaigns).Error
+	querylog.LogQuery("Campaign.ByCustomerIDAndBundleIDs", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +182,9 @@ func (r *CampaignRepositoryImpl) Update(ctx context.Context, campaign models.Cam
 	now := utils.UTCNow()
 	campaign.UpdatedAt = &now
 
+	start := time.Now()
 	err = db.Save(&campaign).Error
+	querylog.LogQuery("Campaign.Update", time.Since(start), err, "", "")
 	if err != nil {
 		return err
 	}
@@ -182,31 +193,33 @@ func (r *CampaignRepositoryImpl) Update(ctx context.Context, campaign models.Cam
 }
 
 func (r *CampaignRepositoryImpl) UpdateStatistics(ctx context.Context, id uint, stats json.RawMessage) error {
+	start := time.Now()
 	db := r.getDB(ctx)
-	return db.Model(&models.Campaign{}).
+	err := db.Model(&models.Campaign{}).
 		Where("id = ?", id).
 		Updates(map[string]any{
 			"statistics": stats,
 			"updated_at": utils.UTCNow(),
 		}).Error
+	querylog.LogQuery("Campaign.UpdateStatistics", time.Since(start), err, "", "")
+	return err
 }
 
 // MergeStatistics updates only the supplied JSON keys. Financial reconciliation
 // uses this instead of saving a stale Campaign record, so late delivery-status
 // aggregation cannot be overwritten by a concurrent refund worker.
 func (r *CampaignRepositoryImpl) MergeStatistics(ctx context.Context, id uint, patch json.RawMessage) error {
-	return r.getDB(ctx).Exec(
-		`UPDATE campaigns SET statistics = COALESCE(statistics, '{}'::jsonb) || ?::jsonb, updated_at = ? WHERE id = ?`,
-		string(patch), utils.UTCNow(), id,
-	).Error
+	const query = `UPDATE campaigns SET statistics = COALESCE(statistics, '{}'::jsonb) || ?::jsonb, updated_at = ? WHERE id = ?`
+	start := time.Now()
+	err := r.getDB(ctx).Exec(query, string(patch), utils.UTCNow(), id).Error
+	querylog.LogQuery("Campaign.MergeStatistics", time.Since(start), err, "", query)
+	return err
 }
 
 // AppendTrackingResults appends items to the trackingResults array inside statistics
 // without reading or rewriting the rest of the JSON, avoiding driver errors on large payloads.
 func (r *CampaignRepositoryImpl) AppendTrackingResults(ctx context.Context, id uint, items json.RawMessage) error {
-	db := r.getDB(ctx)
-	return db.Exec(
-		`UPDATE campaigns
+	const query = `UPDATE campaigns
 		 SET statistics = jsonb_set(
 		     COALESCE(statistics, '{}'),
 		     '{trackingResults}',
@@ -214,9 +227,11 @@ func (r *CampaignRepositoryImpl) AppendTrackingResults(ctx context.Context, id u
 		     true
 		 ),
 		 updated_at = ?
-		 WHERE id = ?`,
-		string(items), utils.UTCNow(), id,
-	).Error
+		 WHERE id = ?`
+	start := time.Now()
+	err := r.getDB(ctx).Exec(query, string(items), utils.UTCNow(), id).Error
+	querylog.LogQuery("Campaign.AppendTrackingResults", time.Since(start), err, "", query)
+	return err
 }
 
 // UpdateStatus updates only the status of an campaign
@@ -237,12 +252,14 @@ func (r *CampaignRepositoryImpl) UpdateStatus(ctx context.Context, id uint, stat
 	}
 
 	now := utils.UTCNow()
+	start := time.Now()
 	err = db.Model(&models.Campaign{}).
 		Where("id = ?", id).
 		Updates(map[string]any{
 			"status":     status,
 			"updated_at": now,
 		}).Error
+	querylog.LogQuery("Campaign.UpdateStatus", time.Since(start), err, "", "")
 
 	if err != nil {
 		return err
@@ -271,6 +288,7 @@ func (r *CampaignRepositoryImpl) MarkHidden(ctx context.Context, customerID uint
 		}()
 	}
 
+	start := time.Now()
 	result := db.Model(&models.Campaign{}).
 		Where("customer_id = ?", customerID).
 		Where("id IN ?", campaignIDs).
@@ -279,6 +297,7 @@ func (r *CampaignRepositoryImpl) MarkHidden(ctx context.Context, customerID uint
 			"updated_at": utils.UTCNow(),
 		})
 	err = result.Error
+	querylog.LogQuery("Campaign.MarkHidden", time.Since(start), err, "", "")
 	if err != nil {
 		return 0, err
 	}
@@ -306,6 +325,7 @@ func (r *CampaignRepositoryImpl) MarkVisible(ctx context.Context, customerID uin
 		}()
 	}
 
+	start := time.Now()
 	result := db.Model(&models.Campaign{}).
 		Where("customer_id = ?", customerID).
 		Where("id IN ?", campaignIDs).
@@ -314,6 +334,7 @@ func (r *CampaignRepositoryImpl) MarkVisible(ctx context.Context, customerID uin
 			"updated_at": utils.UTCNow(),
 		})
 	err = result.Error
+	querylog.LogQuery("Campaign.MarkVisible", time.Since(start), err, "", "")
 	if err != nil {
 		return 0, err
 	}
@@ -407,12 +428,15 @@ func (r *CampaignRepositoryImpl) ClickCountsByCustomerIDs(ctx context.Context, c
 		Clicks     int64
 	}
 	var rows []row
-	if err := r.getDB(ctx).
+	start := time.Now()
+	err := r.getDB(ctx).
 		Table("campaigns").
 		Select("customer_id, COALESCE(SUM(click_count), 0) AS clicks").
 		Where("customer_id IN ?", customerIDs).
 		Group("customer_id").
-		Scan(&rows).Error; err != nil {
+		Scan(&rows).Error
+	querylog.LogQuery("Campaign.ClickCountsByCustomerIDs", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	for _, r := range rows {
@@ -436,6 +460,7 @@ func (r *CampaignRepositoryImpl) AggregateTotalSentByCustomerIDs(ctx context.Con
 
 	db := r.getDB(ctx)
 	var rows []row
+	start := time.Now()
 	err := db.Table("campaigns").
 		Select(`customer_id, COALESCE(SUM(
 			COALESCE(
@@ -447,6 +472,7 @@ func (r *CampaignRepositoryImpl) AggregateTotalSentByCustomerIDs(ctx context.Con
 		Where("customer_id IN ?", customerIDs).
 		Group("customer_id").
 		Scan(&rows).Error
+	querylog.LogQuery("Campaign.AggregateTotalSentByCustomerIDs", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -465,13 +491,19 @@ func (r *CampaignRepositoryImpl) ByFilter(
 	orderBy string,
 	limit, offset int,
 ) ([]*models.Campaign, error) {
-	return r.byFilter(ctx, filter, orderBy, limit, offset, true)
+	start := time.Now()
+	rows, err := r.byFilter(ctx, filter, orderBy, limit, offset, true)
+	querylog.LogQuery("Campaign.ByFilter", time.Since(start), err, "", "")
+	return rows, err
 }
 
 // ByFilterForDisplay loads only the relationships used by customer list responses.
 // Other callers retain the full customer preloads provided by ByFilter.
 func (r *CampaignRepositoryImpl) ByFilterForDisplay(ctx context.Context, filter models.CampaignFilter, orderBy string, limit, offset int) ([]*models.Campaign, error) {
-	return r.byFilter(ctx, filter, orderBy, limit, offset, false)
+	start := time.Now()
+	rows, err := r.byFilter(ctx, filter, orderBy, limit, offset, false)
+	querylog.LogQuery("Campaign.ByFilterForDisplay", time.Since(start), err, "", "")
+	return rows, err
 }
 
 func (r *CampaignRepositoryImpl) byFilter(ctx context.Context, filter models.CampaignFilter, orderBy string, limit, offset int, includeCustomer bool) ([]*models.Campaign, error) {
@@ -574,6 +606,7 @@ func (r *CampaignRepositoryImpl) withClickRateOrdering(query *gorm.DB, descendin
 
 // Count returns the number of campaigns matching the filter
 func (r *CampaignRepositoryImpl) Count(ctx context.Context, filter models.CampaignFilter) (int64, error) {
+	start := time.Now()
 	db := r.getDB(ctx)
 
 	var count int64
@@ -581,6 +614,7 @@ func (r *CampaignRepositoryImpl) Count(ctx context.Context, filter models.Campai
 	query := r.applyFilter(db.Model(&campaign), filter)
 
 	err := query.Count(&count).Error
+	querylog.LogQuery("Campaign.Count", time.Since(start), err, "", "")
 	if err != nil {
 		return 0, err
 	}
