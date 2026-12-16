@@ -1,4 +1,8 @@
-# Bale admin notifications for campaign schedulers
+# 32. Bale admin notification changes
+
+This document records the implementation in order. Earlier sections describe the behavior at that point in the work; later sections describe subsequent changes.
+
+## Initial campaign scheduler implementation
 
 The four campaign schedulers (SMS, Bale, Rubika, and Splus) now send their
 best-effort `notifyAdmin` alerts to a configured Bale group through the Bot API
@@ -23,4 +27,10 @@ Payam/Candoo balance alerts are unchanged.
 
 Tests cover the notifier request path, response handling, timeouts, message
 validation, mock/disabled modes, and token redaction, plus scheduler-helper
-asynchronous delivery and routing. No commit has been created.
+asynchronous delivery and routing.
+
+## 33. Share the Bale admin notifier
+
+- Added a shared admin notifier interface and helpers for synchronous delivery and bounded asynchronous delivery.
+- Missing or disabled delivery reports the existing unavailable error; enabled mock delivery remains simulated.
+- Asynchronous failure logs omit potentially sensitive error details.
