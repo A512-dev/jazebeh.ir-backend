@@ -1,5 +1,6 @@
 # Multi-stage build for production
-FROM golang:1.26.2-alpine3.23 AS builder
+ARG BASE_IMAGE_PREFIX=docker.io/library
+FROM ${BASE_IMAGE_PREFIX}/golang:1.26.2-alpine3.23 AS builder
 
 # Install security updates and required packages
 RUN apk update && \
@@ -60,7 +61,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
     .
 
 # Production image
-FROM alpine:3.22
+FROM ${BASE_IMAGE_PREFIX}/alpine:3.22
 
 # Install Chromium and its runtime dependencies. The application runs as
 # appuser and disables Chromium's sandbox under the target container settings.

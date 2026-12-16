@@ -45,4 +45,6 @@ jobs:
         run: make ci-build
 
       - name: Build production Docker image
-        run: docker build -f docker/Dockerfile.production -t yamata-no-orochi:ci .
+        run: >-
+          docker build --build-arg BASE_IMAGE_PREFIX=public.ecr.aws/docker/library
+          -f docker/Dockerfile.production -t yamata-no-orochi:ci .
