@@ -68,11 +68,14 @@ func TestInvoiceIssueCooldownIsCustomerWideAndReleasedOnSMSError(t *testing.T) {
 	rc.AddHook(redisHook)
 	defer rc.Close()
 	sms := &invoiceIssueSMS{}
+	bale := &businessAdminNotifier{calls: make(chan string, 2), err: errors.New("Bale unavailable")}
+	audit := &adminAuditTestRepository{}
 	flow := &PaymentFlowImpl{
+		adminNotifier:          bale,
 		customerRepo:           &transactionInvoiceTestCustomerRepository{customer: customer},
 		transactionRepo:        &invoiceIssueTransactions{customerID: customerID},
 		transactionInvoiceRepo: &transactionInvoiceTestRepository{},
-		auditRepo:              &adminAuditTestRepository{},
+		auditRepo:              audit,
 		rc:                     rc, notifier: sms, adminCfg: config.AdminConfig{DepositReviewers: []string{"09120000000"}},
 		messageCfg: config.MessageConfig{InvoiceIssueRequestTemplate: "%s %s"},
 	}
@@ -84,6 +87,10 @@ func TestInvoiceIssueCooldownIsCustomerWideAndReleasedOnSMSError(t *testing.T) {
 	if _, err := flow.NotifyInvoiceIssueRequest(context.Background(), req(first), customerID, nil); err != nil {
 		t.Fatal(err)
 	}
+	expectAdminMessage(t, bale.calls, "Buyer")
+	if audit.saved == nil {
+		t.Fatal("successful SMS did not record an audit")
+	}
 	if _, err := flow.NotifyInvoiceIssueRequest(context.Background(), req(second), customerID, nil); !errors.Is(err, ErrInvoiceIssueRequestRateLimited) {
 		t.Fatalf("second transaction error=%v", err)
 	}
@@ -92,8 +99,13 @@ func TestInvoiceIssueCooldownIsCustomerWideAndReleasedOnSMSError(t *testing.T) {
 	}
 	redisHook.keys = map[string]string{}
 	sms.err = errors.New("SMS failed")
+	audit.saved = nil
 	if _, err := flow.NotifyInvoiceIssueRequest(context.Background(), req(second), customerID, nil); err == nil {
 		t.Fatal("expected SMS error")
+	}
+	expectAdminMessage(t, bale.calls, "Buyer")
+	if audit.saved != nil {
+		t.Fatal("failed SMS must not record a successful audit")
 	}
 	if redisHook.delCalls != 1 {
 		t.Fatalf("cooldown cleanup calls=%d, want 1", redisHook.delCalls)

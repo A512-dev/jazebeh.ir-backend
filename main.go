@@ -591,7 +591,6 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		tokenService,
 		otpSMSService,
 		notificationService,
-		cfg.Admin,
 		cfg.Message,
 		db,
 		rc,
@@ -605,7 +604,6 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		accountTypeRepo,
 		tokenService,
 		otpSMSService,
-		notificationService,
 		cfg.Message,
 		cfg.Admin,
 		db,
@@ -872,11 +870,11 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		flow.SetMockShortLinkDomain(mockShortLinkDomain)
 	}
 
-	ticketFlow := businessflow.NewTicketFlow(baleAdminNotifier, customerRepo, ticketRepo, notificationService, cfg.Admin, cfg.MockExternal)
+	ticketFlow := businessflow.NewTicketFlow(baleAdminNotifier, customerRepo, ticketRepo, cfg.MockExternal)
 	multimediaFlow := businessflow.NewMultimediaFlow(customerRepo, multimediaRepo)
 	multimediaAdminFlow := businessflow.NewMultimediaAdminFlow(customerRepo, multimediaRepo)
 	multimediaBotFlow := businessflow.NewMultimediaBotFlow(multimediaRepo)
-	platformSettingsFlow := businessflow.NewPlatformSettingsFlow(baleAdminNotifier, platformSettingsRepo, multimediaRepo, notificationService, cfg.Admin)
+	platformSettingsFlow := businessflow.NewPlatformSettingsFlow(baleAdminNotifier, platformSettingsRepo, multimediaRepo)
 	bundleFlow := businessflow.NewBundleFlow(bundleRepo, campaignRepo, customerRepo, auditRepo, bundleTagEvaluationReadRepo, db)
 	bundleActionFlow := businessflow.NewBundleActionFlow(bundleActionRepo, bundleRepo, campaignRepo, db)
 	bundleTagEvaluationFlow := businessflow.NewBundleTagEvaluationFlow(

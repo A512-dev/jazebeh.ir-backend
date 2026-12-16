@@ -39,7 +39,6 @@ type LoginFlowImpl struct {
 	accountTypeRepo repository.AccountTypeRepository
 	tokenService    services.TokenService
 	otpSMSSvc       services.SMSService
-	notificationSvc services.NotificationService
 	messageConfig   config.MessageConfig
 	adminConfig     config.AdminConfig
 	db              *gorm.DB
@@ -55,7 +54,6 @@ func NewLoginFlow(
 	accountTypeRepo repository.AccountTypeRepository,
 	tokenService services.TokenService,
 	otpSMSSvc services.SMSService,
-	notificationSvc services.NotificationService,
 	messageConfig config.MessageConfig,
 	adminConfig config.AdminConfig,
 	db *gorm.DB,
@@ -69,7 +67,6 @@ func NewLoginFlow(
 		accountTypeRepo: accountTypeRepo,
 		tokenService:    tokenService,
 		otpSMSSvc:       otpSMSSvc,
-		notificationSvc: notificationSvc,
 		messageConfig:   messageConfig,
 		adminConfig:     adminConfig,
 		db:              db,
@@ -167,6 +164,7 @@ func (lf *LoginFlowImpl) Login(ctx context.Context, req *dto.LoginRequest, metad
 	_ = lf.clearFailedLoginAttempts(ctx, req.Identifier, metadata)
 
 	if newlyVerified {
+		notifyAdminOfVerifiedCustomer(lf.adminNotifier, customer)
 		msg := fmt.Sprintf("Signup completed successfully for customer %d", customer.ID)
 		_ = lf.createAuditLog(ctx, customer, models.AuditActionSignupCompleted, msg, true, nil, metadata)
 	}
@@ -652,13 +650,6 @@ func (lf *LoginFlowImpl) completeSignupAfterLogin(ctx context.Context, customer 
 	mobileVerifiedAt := utils.UTCNowPtr()
 	if err := lf.customerRepo.UpdateVerificationStatus(ctx, customer.ID, isMobileVerified, nil, mobileVerifiedAt, nil); err != nil {
 		return err
-	}
-
-	if lf.notificationSvc != nil {
-		adminMsg := fmt.Sprintf("New user verified: %s %s", customer.RepresentativeFirstName, customer.RepresentativeLastName)
-		for _, mobile := range lf.adminConfig.ActiveMobiles() {
-			_ = lf.notificationSvc.SendSMS(ctx, mobile, adminMsg, utils.ToPtr(int64(customer.ID)))
-		}
 	}
 
 	return nil

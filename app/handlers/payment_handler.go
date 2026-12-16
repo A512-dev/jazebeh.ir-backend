@@ -962,7 +962,7 @@ func (h *PaymentHandler) DeleteDepositReceiptFile(c fiber.Ctx) error {
 	return h.SuccessResponse(c, fiber.StatusOK, "Receipt file removed", fiber.Map{"ok": true})
 }
 
-// NotifyInvoiceIssueRequest sends an SMS notification to a deposit reviewer to issue invoice.
+// NotifyInvoiceIssueRequest sends an SMS to a deposit reviewer and alerts the Bale admin group.
 // @Summary Notify admin to issue invoice
 // @Description Customer requests invoice issuance for a transaction. Rate-limited to once every 24h per customer.
 // @Tags Payments

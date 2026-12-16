@@ -52,3 +52,11 @@ asynchronous delivery and routing.
 - Campaign delivery and click-integrity monitors synchronously send one Bale group alert per batch. Unavailable delivery remains unsent, and uncertain outcomes require manual reconciliation.
 - Payam and Candoo balance monitors synchronously send Bale warnings without requiring admin phone numbers. Failed sends leave the warning schedule unchanged for a later balance check.
 - Removed the obsolete scheduler SMS notification interface and documented the updated scheduler delivery behavior.
+
+## 37. Add Bale notifications to business flows
+
+- Route ticket, platform-settings, missing segment-price, and new verified-user admin alerts to the Bale group. Signup and login send new verified-user alerts in the background after their transactions commit.
+- Send new-ticket and customer-reply alerts in the background after saving so the ticket response can return while Bale delivery is pending.
+- Add independent Bale alerts for campaign submission, rejection, and cancellation while retaining existing admin and customer SMS.
+- Send Bale alerts for deposit receipt submissions and invoice issuance requests while retaining deposit-reviewer SMS. Invoice request failure and rate-limit cleanup continue to follow the synchronous reviewer SMS result.
+- Automatic campaign approval is handled separately in the next step.

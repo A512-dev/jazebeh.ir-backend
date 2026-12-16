@@ -954,23 +954,7 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 	// finalization into an error response.
 	s.dispatchFinalizedCampaignReview(campaign, cost.TotalCost)
 
-	// Send admin notifications after the transaction commits so network
-	// latency does not extend the transaction lifetime.
-	if s.notifier != nil {
-		go func() {
-			notifyCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-
-			subject := campaign.UUID.String()
-			if campaign.Spec.Title != nil {
-				subject = *campaign.Spec.Title
-			}
-			msg := fmt.Sprintf("New campaign pending approval:\n%s", subject)
-			for _, mobile := range s.adminConfig.ActiveMobiles() {
-				_ = s.notifier.SendSMS(notifyCtx, mobile, msg, nil)
-			}
-		}()
-	}
+	s.notifyCampaignPendingApproval(&campaign)
 
 	// Log successful update
 	msg := fmt.Sprintf("Campaign updated successfully: %d", campaign.ID)
@@ -2855,15 +2839,8 @@ func (s *CampaignFlowImpl) fetchSegmentPriceFactor(ctx context.Context, level3s 
 }
 
 func (s *CampaignFlowImpl) notifyMissingSegmentPriceFactor(level3s []string) {
-	if s.notifier == nil {
-		return
-	}
 	msg := fmt.Sprintf("Segment price factor missing for level3: %s", strings.Join(level3s, ","))
-	go func() {
-		for _, mobile := range s.adminConfig.ActiveMobiles() {
-			_ = s.notifier.SendSMS(context.Background(), mobile, msg, nil)
-		}
-	}()
+	services.NotifyAdminAsync(log.Default(), s.adminNotifier, msg)
 }
 
 // withCampaignFinalizationMetadata loads the freeze transaction metadata for
@@ -5748,4 +5725,23 @@ func (s *CampaignFlowImpl) ReviewBilledFactors(ctx context.Context, campaignID u
 		return nil, nil
 	}
 	return line, segment
+}
+
+func (s *CampaignFlowImpl) notifyCampaignPendingApproval(campaign *models.Campaign) {
+	// Send both admin notifications after the transaction commits.
+	subject := campaign.UUID.String()
+	if campaign.Spec.Title != nil {
+		subject = *campaign.Spec.Title
+	}
+	adminMsg := fmt.Sprintf("New campaign pending approval:\n%s", subject)
+	services.NotifyAdminAsync(log.Default(), s.adminNotifier, adminMsg)
+	if s.notifier != nil {
+		go func() {
+			notifyCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			for _, mobile := range s.adminConfig.ActiveMobiles() {
+				_ = s.notifier.SendSMS(notifyCtx, mobile, adminMsg, nil)
+			}
+		}()
+	}
 }

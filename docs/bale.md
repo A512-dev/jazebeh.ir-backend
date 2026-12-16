@@ -172,3 +172,13 @@ balance check. Each alert makes one delivery attempt. Messages longer than
 Bale's 4,096-character limit are rejected. In mock-external mode no network
 request is made and a simulated send is logged.
 
+New tickets and customer replies notify the Bale group asynchronously after
+they are saved. Signup and login notify the group asynchronously after a new
+user's verification commits. New platform settings and missing segment prices
+also notify the group. Campaign submissions,
+rejections, and cancellations notify the group and retain their existing admin
+SMS; customer SMS is retained as well. Deposit receipts and invoice issuance
+requests notify the group and retain SMS to configured deposit reviewers. An
+invoice request still fails and releases its rate limit if the reviewer SMS
+fails; the additional Bale notification is asynchronous and best-effort.
+

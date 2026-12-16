@@ -121,6 +121,14 @@ require manual reconciliation; failed balance alerts can be attempted on the
 next scheduled check. Each alert makes one attempt. The bot and group must
 already exist and the bot must be able to post to the group.
 
+New-ticket and customer-reply alerts use Bale asynchronously after saving.
+Signup and login send new-user admin alerts asynchronously after verification
+commits. Platform-settings and segment-price alerts also use Bale.
+Campaign submission, rejection, and cancellation keep admin SMS alongside
+Bale. Deposit receipt and invoice request alerts reach both the Bale group and
+configured deposit reviewers by SMS; invoice request success and rate-limit
+cleanup continue to depend on the reviewer SMS result.
+
 ## Production scheduler ownership
 
 The checked-in production workflow requires the following `.env.beta` values:
