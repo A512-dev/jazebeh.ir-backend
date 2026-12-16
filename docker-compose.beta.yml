@@ -928,7 +928,8 @@ services:
     networks:
       yamata-network-beta:
         ipv4_address: 172.30.0.30
-      gateway-egress: {}
+      gateway-egress:
+        ipv4_address: 172.19.0.3
     healthcheck:
       test:
         [

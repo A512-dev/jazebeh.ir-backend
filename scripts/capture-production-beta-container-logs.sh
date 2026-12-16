@@ -65,8 +65,7 @@ capture_container_logs() {
 	yamata-campaign-scheduler-beta)
 		"${DOCKER[@]}" logs "$container" 2>&1 |
 			awk 'tolower($0) ~ /(error|warn|fail|context)/ &&
-			     index($0, "003cunavailable") == 0 &&
-			     index($0, "context deadline exceeded; persist failed status-job retry state: context deadline exceeded") == 0 {
+			     index($0, "003cunavailable") == 0 {
 			       print
 			       fflush()
 			     }' | tee "$log_file"
@@ -75,11 +74,9 @@ capture_container_logs() {
 		"${DOCKER[@]}" logs "$container" 2>&1 |
 			awk 'tolower($0) ~ /(error|warn|fail|context)/ &&
 			     index($0, "003cunavailable") == 0 &&
-			     index($0, "no src_layer_all_stats row matches active tag") == 0 &&
 			     index($0, "at least one tag must be selected for Smart Targeting") == 0 &&
 			     index($0, "PayamSMS response for campaign test send") == 0 &&
-			     index($0, "Candoo response for campaign test send") == 0 &&
-			     index($0, "click rate scheduler: scanned 5000 id positions through") == 0 {
+			     index($0, "Candoo response for campaign test send") == 0 {
 			       print
 			       fflush()
 			     }' | tee "$log_file"

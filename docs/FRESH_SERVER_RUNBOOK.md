@@ -100,7 +100,9 @@ Also note:
   the gateway container must have the DNS name
   `jazebeh-messaging-gateway-mvp-app-1`. The `${DOMAIN}` certificate must cover
   `api.$DOMAIN`. Change the network name and upstream together if the gateway
-  Compose project name differs.
+  Compose project name differs. The gateway network must reserve `172.19.0.3`
+  outside its dynamic allocation range for the trusted Nginx proxy; see
+  [gateway proxy network setup](changes/messaging-gateway-api-proxy.md).
 
 ## 5. Prepare Required Local Directories
 

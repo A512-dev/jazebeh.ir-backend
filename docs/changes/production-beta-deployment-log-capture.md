@@ -7,6 +7,9 @@ before taking either container down. Both containers must exist for this
 capture to succeed. The capture uses the existing container-specific `awk` filters and writes through `tee`, so matching entries remain visible on the
 terminal.
 
+The capture retains the status-job retry deadline, missing active-tag stats, and
+click-rate scan messages when they match the main filter.
+
 When no entries pass a container's filter, its log file records that explicit
 outcome rather than remaining empty. This distinguishes a quiet, healthy
 container from an absent capture while retaining the existing safety filters.

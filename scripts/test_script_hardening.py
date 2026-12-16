@@ -361,11 +361,14 @@ esac
                 metadata = deployment_dir / f"{timestamp}_deployment.txt"
                 self.assertEqual(
                     scheduler_log.read_text(encoding="utf-8"),
-                    "scheduler ERROR keep\nscheduler CoNtExT keep\n",
+                    "scheduler ERROR keep\nscheduler CoNtExT keep\n"
+                    "scheduler WARN context deadline exceeded; persist failed status-job retry state: context deadline exceeded\n",
                 )
                 self.assertEqual(
                     app_log.read_text(encoding="utf-8"),
-                    "app ERROR keep\napp WARNING keep\n",
+                    "app ERROR keep\napp WARNING keep\n"
+                    "app ERROR no src_layer_all_stats row matches active tag\n"
+                    "app WARN click rate scheduler: scanned 5000 id positions through\n",
                 )
                 self.assertEqual(app_log.stat().st_mode & 0o777, 0o600)
                 metadata_text = metadata.read_text(encoding="utf-8")
@@ -598,6 +601,31 @@ exit 1
         )
         self.assertEqual(result.returncode, 2)
         self.assertIn("mutually exclusive", result.stderr)
+
+
+class GatewayNetworkAddressTests(unittest.TestCase):
+    def test_reserved_address_and_conflicts(self):
+        import check_gateway_network_ip
+
+        network = {
+            "IPAM": {"Config": [{"Subnet": "172.19.0.0/16", "IPRange": "172.19.1.0/24", "Gateway": "172.19.0.1"}]},
+            "Containers": {"1": {"Name": "yamata-nginx-beta", "IPv4Address": "172.19.0.3/16"}},
+        }
+        check_gateway_network_ip.check(network)
+        network["Containers"]["1"]["Name"] = "other"
+        with self.assertRaises(ValueError):
+            check_gateway_network_ip.check(network)
+        network["Containers"] = {}
+        network["IPAM"]["Config"][0].pop("IPRange")
+        with self.assertRaises(ValueError):
+            check_gateway_network_ip.check(network)
+
+    def test_nginx_requests_the_trusted_ip(self):
+        compose = (Path(__file__).resolve().parents[1] / "docker-compose.beta.yml").read_text()
+        nginx = compose.split("  nginx-beta:\n", 1)[1].split(
+            "  nginx-sentry-forwarder-beta:\n", 1
+        )[0]
+        self.assertIn("gateway-egress:\n        ipv4_address: 172.19.0.3", nginx)
 
 
 if __name__ == "__main__":

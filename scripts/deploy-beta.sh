@@ -670,6 +670,12 @@ main() {
 	# Check prerequisites
 	check_prerequisites
 
+	# Verify the externally managed gateway network before stopping writers.
+	local docker_cmd
+	docker_cmd=$(get_docker_cmd)
+	$docker_cmd network inspect jazebeh-messaging-gateway-mvp_egress |
+		python3 "$SCRIPT_DIR/check_gateway_network_ip.py"
+
 	# Validate certificate files referenced by nginx config
 	validate_nginx_certificates "$domain"
 	validate_pgadmin_certificate_hostname "$domain"

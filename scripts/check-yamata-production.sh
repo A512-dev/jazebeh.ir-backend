@@ -41,6 +41,10 @@ for container in \
 	log "$container: running"
 done
 
+gateway_nginx_ip="$("${DOCKER[@]}" inspect -f '{{with index .NetworkSettings.Networks "jazebeh-messaging-gateway-mvp_egress"}}{{.IPAddress}}{{end}}' yamata-nginx-beta)"
+[[ "$gateway_nginx_ip" == "172.19.0.3" ]] || die "Nginx must use 172.19.0.3 on the gateway network"
+log "gateway proxy address: $gateway_nginx_ip"
+
 # A running process is not sufficient for the stateful and monitoring services:
 # each has a Compose healthcheck that verifies its local listener or dependency.
 for container in \
