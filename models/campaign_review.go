@@ -935,7 +935,7 @@ type CampaignReviewNotification struct {
 	ID               uint64                                  `gorm:"primaryKey;autoIncrement"`
 	CampaignID       uint                                    `gorm:"not null;uniqueIndex:uk_campaign_review_notification"`
 	NotificationType string                                  `gorm:"not null;uniqueIndex:uk_campaign_review_notification"`
-	Recipient        string                                  `gorm:"not null;uniqueIndex:uk_campaign_review_notification"` // normalized recipient
+	Recipient        string                                  `gorm:"not null;uniqueIndex:uk_campaign_review_notification"` // normalized phone number or Bale channel identity
 	DeliveryState    CampaignReviewNotificationDeliveryState `gorm:"not null;default:pending"`
 	ErrorCode        *string                                 `gorm:"column:error_code"`
 	AttemptedAt      *time.Time                              `gorm:"column:attempted_at"`

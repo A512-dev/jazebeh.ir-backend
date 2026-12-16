@@ -60,3 +60,9 @@ asynchronous delivery and routing.
 - Add independent Bale alerts for campaign submission, rejection, and cancellation while retaining existing admin and customer SMS.
 - Send Bale alerts for deposit receipt submissions and invoice issuance requests while retaining deposit-reviewer SMS. Invoice request failure and rate-limit cleanup continue to follow the synchronous reviewer SMS result.
 - Automatic campaign approval is handled separately in the next step.
+
+## 38. Add Bale automatic-approval notifications
+
+- Send automatic campaign-approval alerts to the Bale admin group in the background, while preserving customer and admin SMS.
+- Reuse the existing notification ledger with recipient `bale`, independently from phone-number claims. Existing claims suppress duplicate attempts; no schema change is needed.
+- Disabled Bale delivery creates no claim. After a claim, successful and failed sends use the existing outcome states, with `BALE_SEND_FAILED` on failure. Mock sends count as accepted, not proof of receipt.

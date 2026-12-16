@@ -155,6 +155,9 @@ func TestBaleAdminNotifierValidatesMessage(t *testing.T) {
 
 func TestBaleAdminNotifierDisabledReturnsUnavailable(t *testing.T) {
 	n := NewBaleAdminNotifier(config.BaleAdminConfig{Enabled: false})
+	if n.Available() {
+		t.Fatal("disabled notifier must report unavailable")
+	}
 	err := n.NotifyAdmin(context.Background(), "hello")
 	if !errors.Is(err, ErrBaleAdminNotifierUnavailable) {
 		t.Fatalf("NotifyAdmin() error = %v, want ErrBaleAdminNotifierUnavailable", err)
@@ -163,6 +166,9 @@ func TestBaleAdminNotifierDisabledReturnsUnavailable(t *testing.T) {
 
 func TestBaleAdminNotifierMockSendsWithoutNetwork(t *testing.T) {
 	mock := NewMockBaleAdminNotifier(config.BaleAdminConfig{Enabled: true, ChatID: "@group"})
+	if !mock.Available() {
+		t.Fatal("enabled mock notifier must report available")
+	}
 	if err := mock.NotifyAdmin(context.Background(), "hello"); err != nil {
 		t.Fatalf("mock NotifyAdmin() error = %v, want nil", err)
 	}

@@ -86,9 +86,14 @@ func NewMockBaleAdminNotifier(cfg config.BaleAdminConfig) *BaleAdminNotifier {
 	}
 }
 
+// Available reports whether Bale delivery is enabled, including mock delivery.
+func (n *BaleAdminNotifier) Available() bool {
+	return n != nil && n.enabled
+}
+
 // NotifyAdmin sends one best-effort notification and returns nil on success.
 func (n *BaleAdminNotifier) NotifyAdmin(ctx context.Context, message string) error {
-	if n == nil || !n.enabled {
+	if !n.Available() {
 		return ErrBaleAdminNotifierUnavailable
 	}
 	if err := validateBaleAdminMessage(message); err != nil {
