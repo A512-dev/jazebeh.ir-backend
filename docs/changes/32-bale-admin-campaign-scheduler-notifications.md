@@ -46,3 +46,9 @@ asynchronous delivery and routing.
 - Send one asynchronous Bale group message when a campaign has fewer eligible audiences than requested; notification failures do not stop partial execution.
 - Use the shared admin notifier directly in campaign schedulers and remove their unused SMS and admin-mobile dependencies.
 - Reuse the application-level Bale notifier for campaign schedulers.
+
+## 36. Route scheduler monitoring alerts to Bale
+
+- Campaign delivery and click-integrity monitors synchronously send one Bale group alert per batch. Unavailable delivery remains unsent, and uncertain outcomes require manual reconciliation.
+- Payam and Candoo balance monitors synchronously send Bale warnings without requiring admin phone numbers. Failed sends leave the warning schedule unchanged for a later balance check.
+- Removed the obsolete scheduler SMS notification interface and documented the updated scheduler delivery behavior.

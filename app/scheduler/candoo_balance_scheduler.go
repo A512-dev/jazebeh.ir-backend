@@ -4,7 +4,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/amirphl/Yamata-no-Orochi/config"
+	"github.com/amirphl/Yamata-no-Orochi/app/services"
 )
 
 // CandooBalanceScheduler monitors the Candoo account independently from campaign dispatch.
@@ -13,20 +13,18 @@ type CandooBalanceScheduler struct {
 }
 
 func NewCandooBalanceScheduler(
+	adminNotifier services.AdminNotifier,
 	client CandooBalanceClient,
-	notifier NotificationSender,
-	adminCfg config.AdminConfig,
 	logger *log.Logger,
 	interval time.Duration,
 	thresholdTomans int64,
 	maxAlertDelay time.Duration,
 ) *CandooBalanceScheduler {
 	return &CandooBalanceScheduler{providerBalanceScheduler: newProviderBalanceScheduler(
+		adminNotifier,
 		client,
 		"Candoo",
 		"candoo",
-		notifier,
-		adminCfg,
 		logger,
 		interval,
 		thresholdTomans,

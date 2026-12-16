@@ -114,11 +114,12 @@ SMS. This uses a separate bot from the `BALE_*` campaign messaging:
   hatch that sends real messages while the rest of the app remains mocked; never
   set it in production.
 
-Delivery is asynchronous and best-effort: one attempt per alert, a failure is
-logged without exposing the token, and a failure never stops campaign execution.
-The bot and group must already exist and the bot must be able to post to the
-group. Audience-shortfall, campaign-monitor, and Payam/Candoo balance alerts
-remain on SMS.
+Campaign scheduler failures and audience-shortfall alerts are asynchronous and
+best-effort. Campaign-monitor and Payam/Candoo balance alerts wait for the Bale
+send result before updating their state. Uncertain campaign-monitor outcomes
+require manual reconciliation; failed balance alerts can be attempted on the
+next scheduled check. Each alert makes one attempt. The bot and group must
+already exist and the bot must be able to post to the group.
 
 ## Production scheduler ownership
 

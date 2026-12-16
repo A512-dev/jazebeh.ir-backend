@@ -1095,9 +1095,8 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 				}
 			}
 			balanceScheduler := scheduler.NewPayamBalanceScheduler(
+				baleAdminNotifier,
 				balanceClient,
-				notificationService,
-				cfg.Admin,
 				log.Default(),
 				cfg.Scheduler.PayamBalanceMonitorInterval,
 				cfg.Scheduler.PayamBalanceMonitorThresholdTomans,
@@ -1118,9 +1117,8 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 				}
 			}
 			balanceScheduler := scheduler.NewCandooBalanceScheduler(
+				baleAdminNotifier,
 				balanceClient,
-				notificationService,
-				cfg.Admin,
 				log.Default(),
 				cfg.Scheduler.CandooBalanceMonitorInterval,
 				cfg.Scheduler.CandooBalanceMonitorThresholdTomans,
@@ -1329,12 +1327,12 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		}
 		if cfg.Scheduler.CampaignDeliveryRateMonitorEnabled {
 			monitorCfg.Schedule = cfg.Scheduler.CampaignDeliveryRateMonitorSchedule
-			monitor := scheduler.NewCampaignDeliveryRateScheduler(campaignMonitorRepo, notificationService, cfg.Admin, log.Default(), monitorCfg)
+			monitor := scheduler.NewCampaignDeliveryRateScheduler(baleAdminNotifier, campaignMonitorRepo, log.Default(), monitorCfg)
 			stopFuncs = append(stopFuncs, monitor.Start(context.Background()))
 		}
 		if cfg.Scheduler.CampaignClickIntegrityMonitorEnabled {
 			monitorCfg.Schedule = cfg.Scheduler.CampaignClickIntegrityMonitorSchedule
-			monitor := scheduler.NewCampaignClickIntegrityScheduler(campaignMonitorRepo, notificationService, cfg.Admin, log.Default(), monitorCfg)
+			monitor := scheduler.NewCampaignClickIntegrityScheduler(baleAdminNotifier, campaignMonitorRepo, log.Default(), monitorCfg)
 			stopFuncs = append(stopFuncs, monitor.Start(context.Background()))
 		}
 	}

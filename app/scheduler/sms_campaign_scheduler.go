@@ -74,12 +74,6 @@ type SMSCampaignScheduler struct {
 	payamStatusTokenIssuedAt        time.Time
 }
 
-// NotificationSender provides SMS delivery for the remaining monitors.
-type NotificationSender interface {
-	SendSMS(context.Context, string, string, *int64) error
-	SendSMSBulk(context.Context, []string, string, *int64) error
-}
-
 func NewCampaignScheduler(
 	audRepo repository.AudienceProfileRepository,
 	tagRepo repository.TagRepository,

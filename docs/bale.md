@@ -163,13 +163,12 @@ group. When enabled for live sending, `BALE_ADMIN_BOT_TOKEN` and
 `BALE_ADMIN_CHAT_ID` are required. The bot and group must already exist, and the
 bot must be able to post to the group.
 
-Delivery is asynchronous and best-effort: each alert gets exactly one send
-attempt, a failure is logged without exposing the bot token, and a failure never
-stops campaign execution. Messages longer than Bale's 4,096-character limit are
-rejected rather than split or truncated. In mock-external mode no network
+Campaign-scheduler failures and audience-shortfall alerts are asynchronous and
+best-effort; delivery failures do not stop campaign execution. Campaign-monitor
+and Payam/Candoo low-balance alerts wait for Bale's response before updating
+their notification state. Uncertain campaign-monitor outcomes require manual
+reconciliation. Failed balance alerts can be attempted at the next scheduled
+balance check. Each alert makes one delivery attempt. Messages longer than
+Bale's 4,096-character limit are rejected. In mock-external mode no network
 request is made and a simulated send is logged.
-
-This migration covers only the four campaign-scheduler `notifyAdmin` paths (SMS,
-Bale, Rubika, and Splus). Audience-shortfall warnings, campaign-monitor
-warnings, and Payam/Candoo balance alerts remain on their existing SMS paths.
 
