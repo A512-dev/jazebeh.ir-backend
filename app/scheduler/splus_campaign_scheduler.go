@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
+	"github.com/amirphl/Yamata-no-Orochi/app/services"
 	"github.com/amirphl/Yamata-no-Orochi/config"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
@@ -33,22 +34,22 @@ const (
 )
 
 type SplusCampaignScheduler struct {
-	audRepo       repository.AudienceProfileRepository
-	tagRepo       repository.TagRepository
-	sentRepo      repository.SentSplusMessageRepository
-	pcRepo        repository.ProcessedCampaignRepository
-	jobRepo       repository.CampaignStatusJobRepository
-	resRepo       repository.SplusStatusResultRepository
-	statsRepo     repository.SrcLayerAllStatsRepository
-	notifier      NotificationSender
-	adminNotifier AdminNotifier
+	audRepo   repository.AudienceProfileRepository
+	tagRepo   repository.TagRepository
+	sentRepo  repository.SentSplusMessageRepository
+	pcRepo    repository.ProcessedCampaignRepository
+	jobRepo   repository.CampaignStatusJobRepository
+	resRepo   repository.SplusStatusResultRepository
+	statsRepo repository.SrcLayerAllStatsRepository
+
+	adminNotifier services.AdminNotifier
 	logger        *log.Logger
 	interval      time.Duration
 
 	messageDelay time.Duration
 
-	db       *gorm.DB
-	adminCfg config.AdminConfig
+	db *gorm.DB
+
 	splusCfg config.SplusConfig
 	botCfg   config.BotConfig
 
@@ -73,15 +74,13 @@ func NewSplusCampaignScheduler(
 	jobRepo repository.CampaignStatusJobRepository,
 	resRepo repository.SplusStatusResultRepository,
 	statsRepo repository.SrcLayerAllStatsRepository,
-	notifier NotificationSender,
-	adminNotifier AdminNotifier,
+	adminNotifier services.AdminNotifier,
 	db *gorm.DB,
 	logger *log.Logger,
 	interval time.Duration,
 	messageDelay time.Duration,
 	splusCfg config.SplusConfig,
 	botCfg config.BotConfig,
-	adminCfg config.AdminConfig,
 	messageSendMockEnabled bool,
 	executionLimiter *CampaignExecutionLimiter,
 	batchSendConcurrency int,
@@ -97,20 +96,20 @@ func NewSplusCampaignScheduler(
 	}
 
 	s := &SplusCampaignScheduler{
-		audRepo:                         audRepo,
-		tagRepo:                         tagRepo,
-		sentRepo:                        sentRepo,
-		pcRepo:                          pcRepo,
-		jobRepo:                         jobRepo,
-		resRepo:                         resRepo,
-		statsRepo:                       statsRepo,
-		notifier:                        notifier,
-		adminNotifier:                   adminNotifier,
-		logger:                          logger,
-		db:                              db,
-		interval:                        interval,
-		messageDelay:                    messageDelay,
-		adminCfg:                        adminCfg,
+		audRepo:   audRepo,
+		tagRepo:   tagRepo,
+		sentRepo:  sentRepo,
+		pcRepo:    pcRepo,
+		jobRepo:   jobRepo,
+		resRepo:   resRepo,
+		statsRepo: statsRepo,
+
+		adminNotifier: adminNotifier,
+		logger:        logger,
+		db:            db,
+		interval:      interval,
+		messageDelay:  messageDelay,
+
 		splusCfg:                        splusCfg,
 		botCfg:                          botCfg,
 		botClient:                       newHTTPBotClient(botCfg),
@@ -381,7 +380,7 @@ func (s *SplusCampaignScheduler) processSplusCampaign(
 	if len(codes) != len(phones) {
 		return fmt.Errorf("audience codes mismatch for campaign id=%d: phones=%d codes=%d", c.ID, len(phones), len(codes))
 	}
-	notifyAudienceShortfall(s.logger, s.notifier, s.adminCfg, "Splus", c.ID, requestedAudienceCount, len(ids))
+	notifyAudienceShortfall(s.logger, s.adminNotifier, "Splus", c.ID, requestedAudienceCount, len(ids))
 	s.logger.Printf("Splus scheduler: campaign id=%d audience ready: phones=%d unmatched=%d", c.ID, len(phones), len(unmatchedUID))
 
 	campaignJSON, err := json.Marshal(c)
@@ -1349,5 +1348,5 @@ func extractSplusBotID(c dto.BotGetCampaignResponse) (string, error) {
 }
 
 func (s *SplusCampaignScheduler) notifyAdmin(message string) {
-	notifyAdminAsync(s.logger, s.adminNotifier, message)
+	services.NotifyAdminAsync(s.logger, s.adminNotifier, message)
 }

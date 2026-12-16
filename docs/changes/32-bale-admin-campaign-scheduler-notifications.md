@@ -40,3 +40,9 @@ asynchronous delivery and routing.
 - Constructed the shared mock-aware Bale notifier in application setup and passed it explicitly to the affected business flows, including the automatic campaign-review approver.
 - Kept existing SMS delivery behavior while preparing the later notification migration.
 - The later migration will retain deposit-reviewer SMS and campaign approval, rejection, and cancellation SMS alongside Bale alerts.
+
+## 35. Route audience shortfall alerts to Bale
+
+- Send one asynchronous Bale group message when a campaign has fewer eligible audiences than requested; notification failures do not stop partial execution.
+- Use the shared admin notifier directly in campaign schedulers and remove their unused SMS and admin-mobile dependencies.
+- Reuse the application-level Bale notifier for campaign schedulers.

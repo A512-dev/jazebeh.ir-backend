@@ -63,7 +63,7 @@ func (n *contextCapturingAdminNotifier) NotifyAdmin(ctx context.Context, message
 
 func TestNotifyAdminAsyncDeliversMessageAsynchronously(t *testing.T) {
 	called := make(chan string, 1)
-	notifyAdminAsync(log.New(io.Discard, "", 0), &fakeAdminNotifier{called: called}, "hello")
+	services.NotifyAdminAsync(log.New(io.Discard, "", 0), &fakeAdminNotifier{called: called}, "hello")
 
 	select {
 	case got := <-called:
@@ -77,7 +77,7 @@ func TestNotifyAdminAsyncDeliversMessageAsynchronously(t *testing.T) {
 
 func TestNotifyAdminAsyncLogsFailure(t *testing.T) {
 	writer := &signalingWriter{done: make(chan struct{})}
-	notifyAdminAsync(log.New(writer, "", 0), &fakeAdminNotifier{err: errors.New("boom")}, "hello")
+	services.NotifyAdminAsync(log.New(writer, "", 0), &fakeAdminNotifier{err: errors.New("boom")}, "hello")
 
 	select {
 	case <-writer.done:
@@ -90,13 +90,13 @@ func TestNotifyAdminAsyncLogsFailure(t *testing.T) {
 }
 
 func TestNotifyAdminAsyncNilNotifierDoesNotPanic(t *testing.T) {
-	notifyAdminAsync(log.New(io.Discard, "", 0), nil, "hello")
+	services.NotifyAdminAsync(log.New(io.Discard, "", 0), nil, "hello")
 }
 
 func TestNotifyAdminAsyncUnavailableNotifierIsIgnored(t *testing.T) {
 	writer := &signalingWriter{done: make(chan struct{})}
 	notifier := &fakeAdminNotifier{err: services.ErrBaleAdminNotifierUnavailable, done: make(chan struct{})}
-	notifyAdminAsync(log.New(writer, "", 0), notifier, "hello")
+	services.NotifyAdminAsync(log.New(writer, "", 0), notifier, "hello")
 	<-notifier.done
 
 	if writer.String() != "" {
@@ -106,7 +106,7 @@ func TestNotifyAdminAsyncUnavailableNotifierIsIgnored(t *testing.T) {
 
 func TestNotifyAdminAsyncUsesBoundedContext(t *testing.T) {
 	notifier := &contextCapturingAdminNotifier{done: make(chan struct{})}
-	notifyAdminAsync(log.New(io.Discard, "", 0), notifier, "hello")
+	services.NotifyAdminAsync(log.New(io.Discard, "", 0), notifier, "hello")
 	<-notifier.done
 
 	if _, ok := notifier.ctx.Deadline(); !ok {

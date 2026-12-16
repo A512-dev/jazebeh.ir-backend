@@ -1083,10 +1083,6 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		// prevents a ready-campaign burst from creating competing large DB writes.
 		campaignExecutionLimiter := scheduler.NewCampaignExecutionLimiter(cfg.Scheduler.CampaignExecutionMaxParallelRuns)
 
-		// One mock-aware Bale admin notifier is shared by all four campaign
-		// schedulers for best-effort admin alerts.
-		baleAdminNotifier := (services.ExternalFactory{Mock: cfg.MockExternal}).BaleAdminNotifier(cfg.BaleAdmin)
-
 		if cfg.Scheduler.PayamBalanceMonitorEnabled {
 			var balanceClient scheduler.PayamBalanceClient
 			if cfg.MockExternal {
@@ -1143,7 +1139,6 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			campaignStatusJobRepo,
 			smsStatusResultRepo,
 			srcLayerAllStatsRepo,
-			notificationService,
 			baleAdminNotifier,
 			db,
 			log.Default(),
@@ -1151,7 +1146,6 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			cfg.PayamSMS,
 			cfg.CandooSMS,
 			cfg.Bot,
-			cfg.Admin,
 			cfg.Scheduler.MessageSendMockEnabled,
 			campaignExecutionLimiter,
 			cfg.Scheduler.SMSCampaignBatchSendConcurrency,
@@ -1173,7 +1167,6 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			campaignStatusJobRepo,
 			baleStatusResultRepo,
 			srcLayerAllStatsRepo,
-			notificationService,
 			baleAdminNotifier,
 			db,
 			log.Default(),
@@ -1181,7 +1174,6 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			cfg.Scheduler.MessageSendDelay,
 			cfg.Bale,
 			cfg.Bot,
-			cfg.Admin,
 			cfg.Scheduler.MessageSendMockEnabled,
 			campaignExecutionLimiter,
 			cfg.Scheduler.BaleCampaignBatchSendConcurrency,
@@ -1203,7 +1195,6 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			campaignStatusJobRepo,
 			rubikaStatusResultRepo,
 			srcLayerAllStatsRepo,
-			notificationService,
 			baleAdminNotifier,
 			db,
 			log.Default(),
@@ -1211,7 +1202,6 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			cfg.Scheduler.MessageSendDelay,
 			cfg.Rubika,
 			cfg.Bot,
-			cfg.Admin,
 			cfg.Scheduler.MessageSendMockEnabled,
 			campaignExecutionLimiter,
 			cfg.Scheduler.RubikaCampaignBatchSendConcurrency,
@@ -1233,7 +1223,6 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			campaignStatusJobRepo,
 			splusStatusResultRepo,
 			srcLayerAllStatsRepo,
-			notificationService,
 			baleAdminNotifier,
 			db,
 			log.Default(),
@@ -1241,7 +1230,6 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			cfg.Scheduler.MessageSendDelay,
 			cfg.Splus,
 			cfg.Bot,
-			cfg.Admin,
 			cfg.Scheduler.MessageSendMockEnabled,
 			campaignExecutionLimiter,
 			cfg.Scheduler.SplusCampaignBatchSendConcurrency,
