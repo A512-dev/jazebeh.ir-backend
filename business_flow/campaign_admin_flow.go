@@ -37,6 +37,7 @@ type AdminCampaignFlow interface {
 
 // AdminCampaignFlowImpl implements the campaign business flow
 type AdminCampaignFlowImpl struct {
+	adminNotifier        services.AdminNotifier
 	campaignRepo         repository.CampaignRepository
 	customerRepo         repository.CustomerRepository
 	walletRepo           repository.WalletRepository
@@ -84,6 +85,7 @@ var adminTehranLoc *time.Location = time.FixedZone("Asia/Tehran", 3*3600+1800)
 
 // NewAdminCampaignFlow creates a new campaign flow instance
 func NewAdminCampaignFlow(
+	adminNotifier services.AdminNotifier,
 	campaignRepo repository.CampaignRepository,
 	customerRepo repository.CustomerRepository,
 	walletRepo repository.WalletRepository,
@@ -104,6 +106,7 @@ func NewAdminCampaignFlow(
 	cacheConfig config.CacheConfig,
 ) AdminCampaignFlow {
 	return &AdminCampaignFlowImpl{
+		adminNotifier:        adminNotifier,
 		campaignRepo:         campaignRepo,
 		customerRepo:         customerRepo,
 		walletRepo:           walletRepo,

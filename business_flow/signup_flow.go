@@ -39,6 +39,7 @@ type SignupFlow interface {
 
 // SignupFlowImpl implements the signup business flow
 type SignupFlowImpl struct {
+	adminNotifier      services.AdminNotifier
 	customerRepo       repository.CustomerRepository
 	accountTypeRepo    repository.AccountTypeRepository
 	sessionRepo        repository.CustomerSessionRepository
@@ -62,6 +63,7 @@ type pendingSignupData struct {
 
 // NewSignupFlow creates a new signup flow instance
 func NewSignupFlow(
+	adminNotifier services.AdminNotifier,
 	customerRepo repository.CustomerRepository,
 	accountTypeRepo repository.AccountTypeRepository,
 	sessionRepo repository.CustomerSessionRepository,
@@ -77,6 +79,7 @@ func NewSignupFlow(
 	rc *redis.Client,
 ) SignupFlow {
 	return &SignupFlowImpl{
+		adminNotifier:      adminNotifier,
 		customerRepo:       customerRepo,
 		accountTypeRepo:    accountTypeRepo,
 		sessionRepo:        sessionRepo,

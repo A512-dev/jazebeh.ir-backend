@@ -42,14 +42,16 @@ type TicketFlow interface {
 
 // TicketFlowImpl implements TicketFlow
 type TicketFlowImpl struct {
-	customerRepo repository.CustomerRepository
-	ticketRepo   repository.TicketRepository
-	notifier     services.NotificationService
-	adminCfg     config.AdminConfig
-	mockExternal bool
+	adminNotifier services.AdminNotifier
+	customerRepo  repository.CustomerRepository
+	ticketRepo    repository.TicketRepository
+	notifier      services.NotificationService
+	adminCfg      config.AdminConfig
+	mockExternal  bool
 }
 
 func NewTicketFlow(
+	adminNotifier services.AdminNotifier,
 	customerRepo repository.CustomerRepository,
 	ticketRepo repository.TicketRepository,
 	notifier services.NotificationService,
@@ -57,7 +59,8 @@ func NewTicketFlow(
 	mockExternal ...bool,
 ) TicketFlow {
 	mock := len(mockExternal) > 0 && mockExternal[0]
-	return &TicketFlowImpl{customerRepo: customerRepo, ticketRepo: ticketRepo, notifier: notifier, adminCfg: adminCfg, mockExternal: mock}
+	return &TicketFlowImpl{
+		adminNotifier: adminNotifier, customerRepo: customerRepo, ticketRepo: ticketRepo, notifier: notifier, adminCfg: adminCfg, mockExternal: mock}
 }
 
 const (

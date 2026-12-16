@@ -27,6 +27,7 @@ type PlatformSettingsFlow interface {
 
 // PlatformSettingsFlowImpl implements PlatformSettingsFlow.
 type PlatformSettingsFlowImpl struct {
+	adminNotifier        services.AdminNotifier
 	platformSettingsRepo repository.PlatformSettingsRepository
 	multimediaRepo       repository.MultimediaAssetRepository
 	notifier             services.NotificationService
@@ -35,12 +36,14 @@ type PlatformSettingsFlowImpl struct {
 
 // NewPlatformSettingsFlow creates a new platform settings flow.
 func NewPlatformSettingsFlow(
+	adminNotifier services.AdminNotifier,
 	platformSettingsRepo repository.PlatformSettingsRepository,
 	multimediaRepo repository.MultimediaAssetRepository,
 	notifier services.NotificationService,
 	adminCfg config.AdminConfig,
 ) PlatformSettingsFlow {
 	return &PlatformSettingsFlowImpl{
+		adminNotifier:        adminNotifier,
 		platformSettingsRepo: platformSettingsRepo,
 		multimediaRepo:       multimediaRepo,
 		notifier:             notifier,

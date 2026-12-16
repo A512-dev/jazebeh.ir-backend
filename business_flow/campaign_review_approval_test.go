@@ -125,7 +125,7 @@ func TestCampaignReviewApproverNotifiesEachNormalizedRecipientOnce(t *testing.T)
 	notifications := &campaignReviewApprovalTestNotifications{}
 	notifier := &campaignReviewApprovalTestNotifier{}
 	adminConfig := config.AdminConfig{Mobiles: []string{"09121234567", "09350000000"}}
-	approver := NewCampaignReviewApprover(executor, notifications, notifier, adminConfig).(*CampaignReviewApproverImpl)
+	approver := NewCampaignReviewApprover(nil, executor, notifications, notifier, adminConfig).(*CampaignReviewApproverImpl)
 	approver.now = func() time.Time { return time.Date(2026, 8, 1, 10, 0, 0, 0, time.UTC) }
 
 	review := &models.CampaignReview{ID: 7, CampaignID: campaign.ID}
@@ -167,7 +167,7 @@ func TestCampaignReviewApproverSuppressesAnExistingLedgerClaim(t *testing.T) {
 		},
 	}}
 	notifier := &campaignReviewApprovalTestNotifier{}
-	approver := NewCampaignReviewApprover(executor, notifications, notifier, config.AdminConfig{}).(*CampaignReviewApproverImpl)
+	approver := NewCampaignReviewApprover(nil, executor, notifications, notifier, config.AdminConfig{}).(*CampaignReviewApproverImpl)
 
 	if err := approver.ApproveReviewedCampaign(context.Background(), campaign, &models.CampaignReview{ID: 7, CampaignID: campaign.ID}); err != nil {
 		t.Fatalf("ApproveReviewedCampaign() error = %v", err)
@@ -183,7 +183,7 @@ func TestCampaignReviewApproverReturnsExecutorFailureWithoutNotifying(t *testing
 	executor := &campaignReviewApprovalTestExecutor{campaign: campaign, customer: customer, err: approvalErr}
 	notifications := &campaignReviewApprovalTestNotifications{}
 	notifier := &campaignReviewApprovalTestNotifier{}
-	approver := NewCampaignReviewApprover(executor, notifications, notifier, config.AdminConfig{})
+	approver := NewCampaignReviewApprover(nil, executor, notifications, notifier, config.AdminConfig{})
 
 	err := approver.ApproveReviewedCampaign(context.Background(), campaign, &models.CampaignReview{ID: 7, CampaignID: campaign.ID})
 	if !errors.Is(err, approvalErr) {
@@ -199,7 +199,7 @@ func TestCampaignReviewApproverRecordsFailedDelivery(t *testing.T) {
 	executor := &campaignReviewApprovalTestExecutor{campaign: campaign, customer: customer}
 	notifications := &campaignReviewApprovalTestNotifications{}
 	notifier := &campaignReviewApprovalTestNotifier{failures: map[string]error{"989121234567": errors.New("provider down")}}
-	approver := NewCampaignReviewApprover(executor, notifications, notifier, config.AdminConfig{}).(*CampaignReviewApproverImpl)
+	approver := NewCampaignReviewApprover(nil, executor, notifications, notifier, config.AdminConfig{}).(*CampaignReviewApproverImpl)
 
 	if err := approver.ApproveReviewedCampaign(context.Background(), campaign, &models.CampaignReview{ID: 7, CampaignID: campaign.ID}); err != nil {
 		t.Fatalf("ApproveReviewedCampaign() error = %v, want notification failure to be best-effort", err)

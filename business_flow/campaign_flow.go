@@ -107,6 +107,7 @@ type CampaignFlow interface {
 
 // CampaignFlowImpl implements the campaign business flow
 type CampaignFlowImpl struct {
+	adminNotifier           services.AdminNotifier
 	campaignRepo            repository.CampaignRepository
 	bundleRepo              repository.BundleRepository
 	shortLinkRepo           repository.ShortLinkRepository
@@ -171,6 +172,7 @@ var allowedShortLinkDomains = []string{"jo1n.ir", "joinsahel.ir", "jzbe.ir"}
 
 // NewCampaignFlow creates a new campaign flow instance
 func NewCampaignFlow(
+	adminNotifier services.AdminNotifier,
 	campaignRepo repository.CampaignRepository,
 	bundleRepo repository.BundleRepository,
 	shortLinkRepo repository.ShortLinkRepository,
@@ -211,6 +213,7 @@ func NewCampaignFlow(
 		shortLinkPublisher = shortLinkPublishers[0]
 	}
 	return &CampaignFlowImpl{
+		adminNotifier:           adminNotifier,
 		campaignRepo:            campaignRepo,
 		bundleRepo:              bundleRepo,
 		shortLinkRepo:           shortLinkRepo,

@@ -34,3 +34,9 @@ asynchronous delivery and routing.
 - Added a shared admin notifier interface and helpers for synchronous delivery and bounded asynchronous delivery.
 - Missing or disabled delivery reports the existing unavailable error; enabled mock delivery remains simulated.
 - Asynchronous failure logs omit potentially sensitive error details.
+
+## 34. Wire Bale notifications into business flows
+
+- Constructed the shared mock-aware Bale notifier in application setup and passed it explicitly to the affected business flows, including the automatic campaign-review approver.
+- Kept existing SMS delivery behavior while preparing the later notification migration.
+- The later migration will retain deposit-reviewer SMS and campaign approval, rejection, and cancellation SMS alongside Bale alerts.

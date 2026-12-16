@@ -44,6 +44,7 @@ type ReviewedCampaignApprovalExecutor interface {
 // CampaignReviewApproverImpl connects the guarded review approval to the
 // campaign approval transaction and deduplicates post-approval notifications.
 type CampaignReviewApproverImpl struct {
+	adminNotifier services.AdminNotifier
 	executor      ReviewedCampaignApprovalExecutor
 	notifications repository.CampaignReviewNotificationRepository
 	notifier      services.NotificationService
@@ -57,12 +58,14 @@ var _ CampaignReviewApprover = (*CampaignReviewApproverImpl)(nil)
 // required; notification dependencies are optional so approval still succeeds
 // when delivery is unavailable.
 func NewCampaignReviewApprover(
+	adminNotifier services.AdminNotifier,
 	executor ReviewedCampaignApprovalExecutor,
 	notifications repository.CampaignReviewNotificationRepository,
 	notifier services.NotificationService,
 	adminConfig config.AdminConfig,
 ) CampaignReviewApprover {
 	return &CampaignReviewApproverImpl{
+		adminNotifier: adminNotifier,
 		executor:      executor,
 		notifications: notifications,
 		notifier:      notifier,

@@ -32,6 +32,7 @@ type LoginFlow interface {
 
 // LoginFlowImpl implements the login business flow
 type LoginFlowImpl struct {
+	adminNotifier   services.AdminNotifier
 	customerRepo    repository.CustomerRepository
 	sessionRepo     repository.CustomerSessionRepository
 	auditRepo       repository.AuditLogRepository
@@ -47,6 +48,7 @@ type LoginFlowImpl struct {
 
 // NewLoginFlow creates a new login flow instance
 func NewLoginFlow(
+	adminNotifier services.AdminNotifier,
 	customerRepo repository.CustomerRepository,
 	sessionRepo repository.CustomerSessionRepository,
 	auditRepo repository.AuditLogRepository,
@@ -60,6 +62,7 @@ func NewLoginFlow(
 	rc *redis.Client,
 ) LoginFlow {
 	return &LoginFlowImpl{
+		adminNotifier:   adminNotifier,
 		customerRepo:    customerRepo,
 		sessionRepo:     sessionRepo,
 		auditRepo:       auditRepo,

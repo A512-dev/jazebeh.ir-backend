@@ -537,6 +537,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 
 	// Initialize services
 	notificationService := initializeNotificationService(cfg)
+	baleAdminNotifier := (services.ExternalFactory{Mock: cfg.MockExternal}).BaleAdminNotifier(cfg.BaleAdmin)
 
 	var externalShortLinkClient scheduler.ExternalShortLinkAPI
 	var shortLinkPublishers []businessflow.ShortLinkMappingPublisher
@@ -580,6 +581,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	otpSMSService := initializeOTPSMSService(cfg)
 
 	signupFlow := businessflow.NewSignupFlow(
+		baleAdminNotifier,
 		customerRepo,
 		accountTypeRepo,
 		sessionRepo,
@@ -596,6 +598,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	)
 
 	loginFlow := businessflow.NewLoginFlow(
+		baleAdminNotifier,
 		customerRepo,
 		sessionRepo,
 		auditRepo,
@@ -610,6 +613,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	)
 
 	campaignFlow := businessflow.NewCampaignFlow(
+		baleAdminNotifier,
 		campaignRepo,
 		bundleRepo,
 		shortLinkRepo,
@@ -715,6 +719,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 
 	// Initialize PaymentFlow
 	paymentFlow := businessflow.NewPaymentFlow(
+		baleAdminNotifier,
 		paymentRequestRepo,
 		walletRepo,
 		customerRepo,
@@ -804,6 +809,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	)
 
 	adminCampaignFlow := businessflow.NewAdminCampaignFlow(
+		baleAdminNotifier,
 		campaignRepo,
 		customerRepo,
 		walletRepo,
@@ -827,6 +833,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		flow.SetCampaignReviewRepository(campaignReviewRepo)
 		if reviewFlow, ok := campaignReviewFlow.(*businessflow.CampaignReviewFlowImpl); ok {
 			reviewFlow.SetApprover(businessflow.NewCampaignReviewApprover(
+				baleAdminNotifier,
 				flow,
 				campaignReviewNotificationRepo,
 				notificationService,
@@ -865,11 +872,11 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		flow.SetMockShortLinkDomain(mockShortLinkDomain)
 	}
 
-	ticketFlow := businessflow.NewTicketFlow(customerRepo, ticketRepo, notificationService, cfg.Admin, cfg.MockExternal)
+	ticketFlow := businessflow.NewTicketFlow(baleAdminNotifier, customerRepo, ticketRepo, notificationService, cfg.Admin, cfg.MockExternal)
 	multimediaFlow := businessflow.NewMultimediaFlow(customerRepo, multimediaRepo)
 	multimediaAdminFlow := businessflow.NewMultimediaAdminFlow(customerRepo, multimediaRepo)
 	multimediaBotFlow := businessflow.NewMultimediaBotFlow(multimediaRepo)
-	platformSettingsFlow := businessflow.NewPlatformSettingsFlow(platformSettingsRepo, multimediaRepo, notificationService, cfg.Admin)
+	platformSettingsFlow := businessflow.NewPlatformSettingsFlow(baleAdminNotifier, platformSettingsRepo, multimediaRepo, notificationService, cfg.Admin)
 	bundleFlow := businessflow.NewBundleFlow(bundleRepo, campaignRepo, customerRepo, auditRepo, bundleTagEvaluationReadRepo, db)
 	bundleActionFlow := businessflow.NewBundleActionFlow(bundleActionRepo, bundleRepo, campaignRepo, db)
 	bundleTagEvaluationFlow := businessflow.NewBundleTagEvaluationFlow(

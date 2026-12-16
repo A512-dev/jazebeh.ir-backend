@@ -65,6 +65,7 @@ type PaymentFlow interface {
 
 // PaymentFlowImpl implements the payment business flow
 type PaymentFlowImpl struct {
+	adminNotifier          services.AdminNotifier
 	paymentRequestRepo     repository.PaymentRequestRepository
 	walletRepo             repository.WalletRepository
 	customerRepo           repository.CustomerRepository
@@ -91,6 +92,7 @@ type PaymentFlowImpl struct {
 
 // NewPaymentFlow creates a new payment flow instance
 func NewPaymentFlow(
+	adminNotifier services.AdminNotifier,
 	paymentRequestRepo repository.PaymentRequestRepository,
 	walletRepo repository.WalletRepository,
 	customerRepo repository.CustomerRepository,
@@ -113,6 +115,7 @@ func NewPaymentFlow(
 	deploymentCfg config.DeploymentConfig,
 ) PaymentFlow {
 	return &PaymentFlowImpl{
+		adminNotifier:          adminNotifier,
 		paymentRequestRepo:     paymentRequestRepo,
 		walletRepo:             walletRepo,
 		customerRepo:           customerRepo,
