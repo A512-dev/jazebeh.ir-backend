@@ -73,7 +73,7 @@ values after deployment.
 | Redis/cache | `CACHE_*`, `REDIS_PASSWORD` | Compose injects `redis://redis-beta:6379` for the app. |
 | Deployment | `DOMAIN`, `API_DOMAIN`, `MONITORING_DOMAIN`, `SENTRY_*_DOMAIN`, `PGADMIN_*`, `CERTBOT_EMAIL`, `GRAFANA_ADMIN_PASSWORD`, backup variables | The deployment script renders nginx from the explicit domain argument. pgAdmin credential paths refer to protected host files; they are not credential values. |
 | Business identities | `ADMIN_*`, `SYSTEM_*`, `TAX_*` | UUIDs must match the database identities and wallets. |
-| Messaging | `SMS_*`, `PAYAM_SMS_*`, `BALE_*`, `RUBIKA_*`, `SPLUS_*`, `MESSAGE_*`, `IR_HTTPS_PROXY` | The optional IR proxy applies to OTP SMS, campaign sends, test sends, and Payam/Candoo balance checks. Bale provider behavior is documented in [`bale.md`](bale.md). |
+| Messaging | `SMS_*`, `PAYAM_SMS_*`, `BALE_*`, `BALE_ADMIN_*`, `RUBIKA_*`, `SPLUS_*`, `MESSAGE_*`, `IR_HTTPS_PROXY` | The optional IR proxy applies to OTP SMS, campaign sends, test sends, and Payam/Candoo balance checks. Bale provider behavior is documented in [`bale.md`](bale.md); campaign-scheduler admin notifications are described in [Admin notifications](#admin-notifications). |
 | Payments | `ATIPAY_*`, `CRYPTO_*`, `OXA_*` | Set `CRYPTO_ENABLED=false` to disable crypto payments; only OxaPay is accepted when enabled. |
 | Bot/schedulers | `BOT_*`, `CAMPAIGN_*`, `SMART_TARGETING_*_SCHEDULER_*`, `TAG_TEST_PERFORMANCE_SCHEDULER_*`, `CLICK_RATE_SCHEDULER_*`, `BUNDLE_ACTION_FILE_SCHEDULER_*` | Production deliberately splits API-owned and campaign-execution workers. The API exclusively owns daily delivery-rate and click-integrity monitors. |
 | Smart-tag evaluation | `SMART_TAG_EVALUATION_*`, `OPENAI_API_KEY` | The API owns these jobs in the current production topology. Use `SMART_TAG_EVALUATION_OPENAI_HTTP_PROXY` for a dedicated OpenAI proxy. |
@@ -99,6 +99,26 @@ credentials are redacted from test-send logs and omitted from parser errors.
 The beta Compose file passes standard proxy variables through with empty
 defaults and supplies internal application, PostgreSQL, and Redis hosts in the
 default `NO_PROXY` bypass list.
+
+## Admin notifications
+
+The four campaign schedulers (SMS, Bale, Rubika, and Splus) send best-effort
+admin alerts to a configured Bale group through the Bot API instead of admin
+SMS. This uses a separate bot from the `BALE_*` campaign messaging:
+
+- `BALE_ADMIN_ENABLED` (default `false`) enables the notifier. When enabled for
+  live sending, `BALE_ADMIN_BOT_TOKEN` and `BALE_ADMIN_CHAT_ID` are required.
+- `BALE_ADMIN_BASE_URL` (default `https://tapi.bale.ai`) and
+  `BALE_ADMIN_TIMEOUT` (default `10s`) bound the send.
+- `BALE_ADMIN_FORCE_LIVE` (default `false`) is a development/staging-only escape
+  hatch that sends real messages while the rest of the app remains mocked; never
+  set it in production.
+
+Delivery is asynchronous and best-effort: one attempt per alert, a failure is
+logged without exposing the token, and a failure never stops campaign execution.
+The bot and group must already exist and the bot must be able to post to the
+group. Audience-shortfall, campaign-monitor, and Payam/Candoo balance alerts
+remain on SMS.
 
 ## Production scheduler ownership
 

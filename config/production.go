@@ -35,6 +35,7 @@ type ProductionConfig struct {
 	PayamSMS           PayamSMSConfig           `json:"payam_sms"`
 	CandooSMS          CandooSMSConfig          `json:"candoo_sms"`
 	Bale               BaleConfig               `json:"bale"`
+	BaleAdmin          BaleAdminConfig          `json:"bale_admin"`
 	Rubika             RubikaConfig             `json:"rubika"`
 	Splus              SplusConfig              `json:"splus"`
 	Bot                BotConfig                `json:"bot"`
@@ -405,6 +406,32 @@ type BaleConfig struct {
 	Provider     string `json:"provider"`
 	LegacyDomain string `json:"legacy_domain"`
 	NajvaDomain  string `json:"najva_domain"`
+}
+
+// BaleAdminConfig configures best-effort admin notifications to a Bale group.
+// It is separate from BaleConfig, which configures campaign messaging through
+// Safir/Najva. BotToken is excluded from JSON so configuration dumps cannot
+// expose the bot credential. ForceLive is a development/staging-only override
+// that makes this notifier send real messages while the rest of the app runs
+// in mock mode; it must never be set in production.
+type BaleAdminConfig struct {
+	Enabled   bool          `json:"enabled"`
+	ForceLive bool          `json:"force_live"`
+	BotToken  string        `json:"-"`
+	ChatID    string        `json:"chat_id"`
+	BaseURL   string        `json:"base_url"`
+	Timeout   time.Duration `json:"timeout"`
+}
+
+func loadBaleAdminConfig() BaleAdminConfig {
+	return BaleAdminConfig{
+		Enabled:   getEnvBool("BALE_ADMIN_ENABLED", false),
+		ForceLive: getEnvBool("BALE_ADMIN_FORCE_LIVE", false),
+		BotToken:  getEnvString("BALE_ADMIN_BOT_TOKEN", ""),
+		ChatID:    getEnvString("BALE_ADMIN_CHAT_ID", ""),
+		BaseURL:   getEnvString("BALE_ADMIN_BASE_URL", "https://tapi.bale.ai"),
+		Timeout:   getEnvDuration("BALE_ADMIN_TIMEOUT", 10*time.Second),
+	}
 }
 
 // RubikaConfig holds credentials for Rubika messaging API.
@@ -964,6 +991,7 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 			LegacyDomain: getEnvString("BALE_LEGACY_DOMAIN", "https://safir.bale.ai"),
 			NajvaDomain:  getEnvString("BALE_NAJVA_DOMAIN", "https://sms.najva.com"),
 		},
+		BaleAdmin: loadBaleAdminConfig(),
 		Rubika: RubikaConfig{
 			Token:     getEnvString("RUBIKA_TOKEN", ""),
 			ServiceID: getEnvString("RUBIKA_SERVICE_ID", ""),
@@ -1675,6 +1703,7 @@ func ValidateProductionConfig(cfg *ProductionConfig) error {
 	}
 
 	errors = append(errors, validateExternalShortLinkConfig(cfg.ExternalShortLink)...)
+	errors = append(errors, validateBaleAdminConfig(cfg.BaleAdmin, cfg.MockExternal)...)
 
 	if cfg.SmartTagEvaluation.Enabled {
 		if cfg.SmartTagEvaluation.DailyLimitPerCustomer <= 0 {
@@ -1832,6 +1861,37 @@ func validateExternalShortLinkConfig(cfg ExternalShortLinkConfig) []string {
 	}
 	if cfg.MaxClickPagesPerRun <= 0 {
 		errors = append(errors, "EXTERNAL_SHORTLINK_MAX_CLICK_PAGES_PER_RUN must be positive")
+	}
+	return errors
+}
+
+func validateBaleAdminConfig(cfg BaleAdminConfig, mockExternal bool) []string {
+	if !cfg.Enabled {
+		return nil
+	}
+	var errors []string
+	if cfg.Timeout <= 0 {
+		errors = append(errors, "BALE_ADMIN_TIMEOUT must be positive")
+	}
+	baseURL := strings.TrimSpace(cfg.BaseURL)
+	if baseURL == "" {
+		errors = append(errors, "BALE_ADMIN_BASE_URL is required when BALE_ADMIN_ENABLED is true")
+	} else if parsed, err := url.Parse(baseURL); err != nil ||
+		parsed.Scheme != "https" ||
+		parsed.Hostname() == "" ||
+		parsed.User != nil ||
+		(parsed.Path != "" && parsed.Path != "/") ||
+		parsed.RawQuery != "" ||
+		parsed.Fragment != "" {
+		errors = append(errors, "BALE_ADMIN_BASE_URL must be an origin URL using HTTPS")
+	}
+	if !mockExternal || cfg.ForceLive {
+		if strings.TrimSpace(cfg.BotToken) == "" {
+			errors = append(errors, "BALE_ADMIN_BOT_TOKEN is required when BALE_ADMIN_ENABLED is true")
+		}
+		if strings.TrimSpace(cfg.ChatID) == "" {
+			errors = append(errors, "BALE_ADMIN_CHAT_ID is required when BALE_ADMIN_ENABLED is true")
+		}
 	}
 	return errors
 }

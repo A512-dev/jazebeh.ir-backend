@@ -1,0 +1,26 @@
+# Bale admin notifications for campaign schedulers
+
+The four campaign schedulers (SMS, Bale, Rubika, and Splus) now send their
+best-effort `notifyAdmin` alerts to a configured Bale group through the Bot API
+`sendMessage` endpoint instead of admin SMS. A new `services.BaleAdminNotifier`
+performs one JSON send per alert, honors the configured timeout, and rejects
+empty or over-4,096-character messages. Failures are logged without exposing
+the bot token and never stop campaign execution.
+
+New configuration is kept separate from the existing `BALE_*` Safir/Najva
+campaign messaging: `BALE_ADMIN_ENABLED` (default `false`),
+`BALE_ADMIN_BOT_TOKEN`, `BALE_ADMIN_CHAT_ID`, `BALE_ADMIN_BASE_URL` (default
+`https://tapi.bale.ai`), and `BALE_ADMIN_TIMEOUT` (default `10s`). A
+development/staging-only `BALE_ADMIN_FORCE_LIVE` flag lets the notifier send
+real messages while the rest of the app remains mocked; it must never be set in
+production.
+
+A shared `scheduler.AdminNotifier` interface and `notifyAdminAsync` helper start
+each send asynchronously with a bounded context. `NotificationSender`,
+`notificationService`, and `AdminConfig` remain in place for the SMS paths that
+still use them: audience-shortfall warnings, campaign-monitor warnings, and
+Payam/Candoo balance alerts are unchanged.
+
+Tests cover the notifier request path, response handling, timeouts, message
+validation, mock/disabled modes, and token redaction, plus scheduler-helper
+asynchronous delivery and routing. No commit has been created.

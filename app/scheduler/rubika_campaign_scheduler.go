@@ -34,17 +34,18 @@ const (
 )
 
 type RubikaCampaignScheduler struct {
-	audRepo      repository.AudienceProfileRepository
-	tagRepo      repository.TagRepository
-	sentRepo     repository.SentRubikaMessageRepository
-	pcRepo       repository.ProcessedCampaignRepository
-	jobRepo      repository.CampaignStatusJobRepository
-	resRepo      repository.RubikaStatusResultRepository
-	statsRepo    repository.SrcLayerAllStatsRepository
-	notifier     NotificationSender
-	logger       *log.Logger
-	interval     time.Duration
-	messageDelay time.Duration
+	audRepo       repository.AudienceProfileRepository
+	tagRepo       repository.TagRepository
+	sentRepo      repository.SentRubikaMessageRepository
+	pcRepo        repository.ProcessedCampaignRepository
+	jobRepo       repository.CampaignStatusJobRepository
+	resRepo       repository.RubikaStatusResultRepository
+	statsRepo     repository.SrcLayerAllStatsRepository
+	notifier      NotificationSender
+	adminNotifier AdminNotifier
+	logger        *log.Logger
+	interval      time.Duration
+	messageDelay  time.Duration
 
 	db        *gorm.DB
 	adminCfg  config.AdminConfig
@@ -286,6 +287,7 @@ func NewRubikaCampaignScheduler(
 	resRepo repository.RubikaStatusResultRepository,
 	statsRepo repository.SrcLayerAllStatsRepository,
 	notifier NotificationSender,
+	adminNotifier AdminNotifier,
 	db *gorm.DB,
 	logger *log.Logger,
 	interval time.Duration,
@@ -316,6 +318,7 @@ func NewRubikaCampaignScheduler(
 		resRepo:                         resRepo,
 		statsRepo:                       statsRepo,
 		notifier:                        notifier,
+		adminNotifier:                   adminNotifier,
 		logger:                          logger,
 		db:                              db,
 		interval:                        interval,
@@ -1802,15 +1805,6 @@ func buildRubikaSendMetadataDescription(resp *RubikaMessageStatus, fallback stri
 	return string(data)
 }
 
-// TODO: i should make a general notifyAdmin and these(the 4 platforms) inherit from that so i dont have to copy code each time
 func (s *RubikaCampaignScheduler) notifyAdmin(message string) {
-	if s.notifier == nil {
-		return
-	}
-	go func(msg string) {
-		// TODO: this should be sent with a SendAdminNotif function and that should use Bale
-		for _, mobile := range s.adminCfg.ActiveMobiles() {
-			_ = s.notifier.SendSMS(context.Background(), mobile, msg, nil)
-		}
-	}(message)
+	notifyAdminAsync(s.logger, s.adminNotifier, message)
 }

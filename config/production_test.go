@@ -2,6 +2,7 @@ package config
 
 import (
 	"bufio"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -989,4 +990,155 @@ func TestValidateProductionConfigRejectsInvalidProxies(t *testing.T) {
 			t.Fatalf("ValidateProductionConfig() error = %v, want invalid OpenAI proxy", err)
 		}
 	})
+}
+
+func TestLoadBaleAdminConfigReadsSettings(t *testing.T) {
+	t.Setenv("BALE_ADMIN_ENABLED", "true")
+	t.Setenv("BALE_ADMIN_FORCE_LIVE", "true")
+	t.Setenv("BALE_ADMIN_BOT_TOKEN", "test-bot-token")
+	t.Setenv("BALE_ADMIN_CHAT_ID", "@campaign-alerts")
+	t.Setenv("BALE_ADMIN_BASE_URL", "https://tapi.bale.ai")
+	t.Setenv("BALE_ADMIN_TIMEOUT", "7s")
+
+	cfg := loadBaleAdminConfig()
+	if !cfg.Enabled || !cfg.ForceLive || cfg.BotToken != "test-bot-token" || cfg.ChatID != "@campaign-alerts" ||
+		cfg.BaseURL != "https://tapi.bale.ai" || cfg.Timeout != 7*time.Second {
+		t.Fatalf("loadBaleAdminConfig() = %+v", cfg)
+	}
+}
+
+func TestLoadBaleAdminConfigDefaults(t *testing.T) {
+	t.Setenv("BALE_ADMIN_ENABLED", "")
+	t.Setenv("BALE_ADMIN_FORCE_LIVE", "")
+	t.Setenv("BALE_ADMIN_BOT_TOKEN", "")
+	t.Setenv("BALE_ADMIN_CHAT_ID", "")
+	t.Setenv("BALE_ADMIN_BASE_URL", "")
+	t.Setenv("BALE_ADMIN_TIMEOUT", "")
+
+	cfg := loadBaleAdminConfig()
+	if cfg.Enabled || cfg.ForceLive || cfg.BotToken != "" || cfg.ChatID != "" ||
+		cfg.BaseURL != "https://tapi.bale.ai" || cfg.Timeout != 10*time.Second {
+		t.Fatalf("loadBaleAdminConfig() defaults = %+v", cfg)
+	}
+}
+
+func TestValidateBaleAdminConfig(t *testing.T) {
+	t.Run("valid live config", func(t *testing.T) {
+		errs := validateBaleAdminConfig(BaleAdminConfig{
+			Enabled: true, BotToken: "token", ChatID: "@group",
+			BaseURL: "https://tapi.bale.ai", Timeout: time.Second,
+		}, false)
+		if len(errs) != 0 {
+			t.Fatalf("validateBaleAdminConfig() errors = %v, want none", errs)
+		}
+	})
+
+	t.Run("disabled config skips validation", func(t *testing.T) {
+		if errs := validateBaleAdminConfig(BaleAdminConfig{}, false); len(errs) != 0 {
+			t.Fatalf("validateBaleAdminConfig() errors = %v, want none", errs)
+		}
+	})
+
+	t.Run("mock config skips live credentials", func(t *testing.T) {
+		errs := validateBaleAdminConfig(BaleAdminConfig{
+			Enabled: true, BaseURL: "https://tapi.bale.ai", Timeout: time.Second,
+		}, true)
+		if len(errs) != 0 {
+			t.Fatalf("validateBaleAdminConfig() errors = %v, want none", errs)
+		}
+	})
+
+	t.Run("force live requires credentials in mock", func(t *testing.T) {
+		errs := validateBaleAdminConfig(BaleAdminConfig{
+			Enabled: true, ForceLive: true, BaseURL: "https://tapi.bale.ai", Timeout: time.Second,
+		}, true)
+		if len(errs) != 2 {
+			t.Fatalf("validateBaleAdminConfig() errors = %v, want 2", errs)
+		}
+	})
+
+	t.Run("force live with credentials passes in mock", func(t *testing.T) {
+		errs := validateBaleAdminConfig(BaleAdminConfig{
+			Enabled: true, ForceLive: true, BotToken: "t", ChatID: "@g",
+			BaseURL: "https://tapi.bale.ai", Timeout: time.Second,
+		}, true)
+		if len(errs) != 0 {
+			t.Fatalf("validateBaleAdminConfig() errors = %v, want none", errs)
+		}
+	})
+
+	t.Run("rejects nonpositive timeout and invalid base URL", func(t *testing.T) {
+		errs := validateBaleAdminConfig(BaleAdminConfig{
+			Enabled: true, BaseURL: "ftp://example.com", Timeout: 0,
+		}, true)
+		if len(errs) != 2 {
+			t.Fatalf("validateBaleAdminConfig() errors = %v, want 2", errs)
+		}
+	})
+
+	t.Run("requires live credentials", func(t *testing.T) {
+		errs := validateBaleAdminConfig(BaleAdminConfig{
+			Enabled: true, BaseURL: "https://tapi.bale.ai", Timeout: time.Second,
+		}, false)
+		if len(errs) != 2 {
+			t.Fatalf("validateBaleAdminConfig() errors = %v, want 2", errs)
+		}
+		for _, err := range errs {
+			if !strings.Contains(err, "BALE_ADMIN_BOT_TOKEN") && !strings.Contains(err, "BALE_ADMIN_CHAT_ID") {
+				t.Fatalf("validateBaleAdminConfig() error %q, want credential errors", err)
+			}
+		}
+	})
+}
+
+func TestValidateProductionConfigRequiresBaleAdminCredentialsForLive(t *testing.T) {
+	cfg := &ProductionConfig{MockExternal: false, BaleAdmin: BaleAdminConfig{
+		Enabled: true,
+		BaseURL: "https://tapi.bale.ai",
+		Timeout: time.Second,
+	}}
+	err := ValidateProductionConfig(cfg)
+	if err == nil {
+		t.Fatal("live Bale admin without credentials unexpectedly passed validation")
+	}
+	for _, want := range []string{"BALE_ADMIN_BOT_TOKEN", "BALE_ADMIN_CHAT_ID"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("validation error %q does not include %q", err, want)
+		}
+	}
+}
+
+func TestValidateProductionConfigBaleAdminErrorDoesNotLeakToken(t *testing.T) {
+	const secret = "super-secret-bot-token"
+	cfg := &ProductionConfig{MockExternal: true, BaleAdmin: BaleAdminConfig{
+		Enabled:  true,
+		BaseURL:  "https://tapi.bale.ai",
+		Timeout:  0,
+		BotToken: secret,
+	}}
+	err := ValidateProductionConfig(cfg)
+	if err == nil {
+		t.Fatal("invalid Bale admin configuration unexpectedly passed validation")
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Fatalf("validation error %q leaks the bot token", err)
+	}
+}
+
+func TestBaleAdminBotTokenIsExcludedFromConfigJSON(t *testing.T) {
+	const secret = "super-secret-bot-token"
+	cfg := &ProductionConfig{BaleAdmin: BaleAdminConfig{
+		Enabled:  true,
+		BotToken: secret,
+		ChatID:   "@group",
+		BaseURL:  "https://tapi.bale.ai",
+		Timeout:  time.Second,
+	}}
+	encoded, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("marshal config: %v", err)
+	}
+	if strings.Contains(string(encoded), secret) {
+		t.Fatalf("config JSON leaks the bot token: %s", encoded)
+	}
 }

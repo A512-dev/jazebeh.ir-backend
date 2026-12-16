@@ -142,3 +142,34 @@ go test ./app/scheduler -run 'Test.*Bale'
 When changing provider payloads, cover at least single send, same-message batch,
 P2P batch, upload validation, status chunking, response normalization,
 unsupported-endpoint fallback, retry classification, and context cancellation.
+
+## Admin notifications
+
+Campaign schedulers send best-effort admin alerts to a configured Bale group
+through the Bot API `sendMessage` endpoint instead of admin SMS. This uses a
+separate bot from the Safir/Najva campaign messaging configured by `BALE_*`.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `BALE_ADMIN_ENABLED` | `false` | Enable the admin notifier. |
+| `BALE_ADMIN_BOT_TOKEN` | empty | Bale bot token. |
+| `BALE_ADMIN_CHAT_ID` | empty | Target group chat ID. |
+| `BALE_ADMIN_BASE_URL` | `https://tapi.bale.ai` | Bot API base URL. |
+| `BALE_ADMIN_TIMEOUT` | `10s` | Maximum duration of one send. |
+| `BALE_ADMIN_FORCE_LIVE` | `false` | Development/staging-only: send real messages while the rest of the app runs in mock mode. Never set in production. |
+
+The notifier is disabled by default, so a normal deployment needs no bot or
+group. When enabled for live sending, `BALE_ADMIN_BOT_TOKEN` and
+`BALE_ADMIN_CHAT_ID` are required. The bot and group must already exist, and the
+bot must be able to post to the group.
+
+Delivery is asynchronous and best-effort: each alert gets exactly one send
+attempt, a failure is logged without exposing the bot token, and a failure never
+stops campaign execution. Messages longer than Bale's 4,096-character limit are
+rejected rather than split or truncated. In mock-external mode no network
+request is made and a simulated send is logged.
+
+This migration covers only the four campaign-scheduler `notifyAdmin` paths (SMS,
+Bale, Rubika, and Splus). Audience-shortfall warnings, campaign-monitor
+warnings, and Payam/Candoo balance alerts remain on their existing SMS paths.
+

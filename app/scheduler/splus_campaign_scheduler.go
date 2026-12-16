@@ -33,16 +33,17 @@ const (
 )
 
 type SplusCampaignScheduler struct {
-	audRepo   repository.AudienceProfileRepository
-	tagRepo   repository.TagRepository
-	sentRepo  repository.SentSplusMessageRepository
-	pcRepo    repository.ProcessedCampaignRepository
-	jobRepo   repository.CampaignStatusJobRepository
-	resRepo   repository.SplusStatusResultRepository
-	statsRepo repository.SrcLayerAllStatsRepository
-	notifier  NotificationSender
-	logger    *log.Logger
-	interval  time.Duration
+	audRepo       repository.AudienceProfileRepository
+	tagRepo       repository.TagRepository
+	sentRepo      repository.SentSplusMessageRepository
+	pcRepo        repository.ProcessedCampaignRepository
+	jobRepo       repository.CampaignStatusJobRepository
+	resRepo       repository.SplusStatusResultRepository
+	statsRepo     repository.SrcLayerAllStatsRepository
+	notifier      NotificationSender
+	adminNotifier AdminNotifier
+	logger        *log.Logger
+	interval      time.Duration
 
 	messageDelay time.Duration
 
@@ -73,6 +74,7 @@ func NewSplusCampaignScheduler(
 	resRepo repository.SplusStatusResultRepository,
 	statsRepo repository.SrcLayerAllStatsRepository,
 	notifier NotificationSender,
+	adminNotifier AdminNotifier,
 	db *gorm.DB,
 	logger *log.Logger,
 	interval time.Duration,
@@ -103,6 +105,7 @@ func NewSplusCampaignScheduler(
 		resRepo:                         resRepo,
 		statsRepo:                       statsRepo,
 		notifier:                        notifier,
+		adminNotifier:                   adminNotifier,
 		logger:                          logger,
 		db:                              db,
 		interval:                        interval,
@@ -1345,15 +1348,6 @@ func extractSplusBotID(c dto.BotGetCampaignResponse) (string, error) {
 	}
 }
 
-// TODO: i should make a general notifyAdmin and these(the 4 platforms) inherit from that so i dont have to copy code each time
 func (s *SplusCampaignScheduler) notifyAdmin(message string) {
-	if s.notifier == nil {
-		return
-	}
-	go func(msg string) {
-		// TODO: this should be sent with a SendAdminNotif function and that should use Bale
-		for _, mobile := range s.adminCfg.ActiveMobiles() {
-			_ = s.notifier.SendSMS(context.Background(), mobile, msg, nil)
-		}
-	}(message)
+	notifyAdminAsync(s.logger, s.adminNotifier, message)
 }

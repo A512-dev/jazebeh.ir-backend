@@ -1076,6 +1076,10 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		// prevents a ready-campaign burst from creating competing large DB writes.
 		campaignExecutionLimiter := scheduler.NewCampaignExecutionLimiter(cfg.Scheduler.CampaignExecutionMaxParallelRuns)
 
+		// One mock-aware Bale admin notifier is shared by all four campaign
+		// schedulers for best-effort admin alerts.
+		baleAdminNotifier := (services.ExternalFactory{Mock: cfg.MockExternal}).BaleAdminNotifier(cfg.BaleAdmin)
+
 		if cfg.Scheduler.PayamBalanceMonitorEnabled {
 			var balanceClient scheduler.PayamBalanceClient
 			if cfg.MockExternal {
@@ -1133,6 +1137,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			smsStatusResultRepo,
 			srcLayerAllStatsRepo,
 			notificationService,
+			baleAdminNotifier,
 			db,
 			log.Default(),
 			cfg.Scheduler.CampaignExecutionInterval,
@@ -1162,6 +1167,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			baleStatusResultRepo,
 			srcLayerAllStatsRepo,
 			notificationService,
+			baleAdminNotifier,
 			db,
 			log.Default(),
 			cfg.Scheduler.CampaignExecutionInterval,
@@ -1191,6 +1197,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			rubikaStatusResultRepo,
 			srcLayerAllStatsRepo,
 			notificationService,
+			baleAdminNotifier,
 			db,
 			log.Default(),
 			cfg.Scheduler.CampaignExecutionInterval,
@@ -1220,6 +1227,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			splusStatusResultRepo,
 			srcLayerAllStatsRepo,
 			notificationService,
+			baleAdminNotifier,
 			db,
 			log.Default(),
 			cfg.Scheduler.CampaignExecutionInterval,
