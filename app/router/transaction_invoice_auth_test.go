@@ -116,6 +116,9 @@ type invoiceStubSegmentPriceFactorHandlerInterface struct {
 type invoiceStubAdminCustomerManagementHandlerInterface struct {
 	handlers.AdminCustomerManagementHandlerInterface
 }
+type invoiceStubAdminLineNumberAssignmentHandlerInterface struct {
+	handlers.AdminLineNumberAssignmentHandlerInterface
+}
 type invoiceStubCampaignBotHandlerInterface struct {
 	handlers.CampaignBotHandlerInterface
 }
@@ -159,38 +162,39 @@ type invoiceStubAccessControlHandlerInterface struct {
 func TestTransactionInvoiceFullRouterAuthorization(t *testing.T) {
 	app := fiber.New()
 	r := &FiberRouter{
-		app:                            app,
-		authMiddleware:                 middleware.NewAuthMiddleware(invoiceRouterToken{}),
-		authzMiddleware:                middleware.NewAuthorizationMiddleware(invoiceRouterAdminRepo{}),
-		authHandler:                    invoiceStubAuthHandlerInterface{},
-		bundleHandler:                  invoiceStubBundleHandlerInterface{},
-		campaignHandler:                invoiceStubCampaignHandlerInterface{},
-		paymentHandler:                 invoiceStubPaymentHandlerInterface{},
-		paymentAdminHandler:            invoiceRouterPaymentHandler{},
-		agencyHandler:                  invoiceStubAgencyHandlerInterface{},
-		authAdminHandler:               invoiceStubAuthAdminHandlerInterface{},
-		authBotHandler:                 invoiceStubAuthBotHandlerInterface{},
-		campaignAdminHandler:           invoiceStubCampaignAdminHandlerInterface{},
-		lineNumberHandler:              invoiceStubLineNumberHandlerInterface{},
-		lineNumberAdminHandler:         invoiceStubLineNumberAdminHandlerInterface{},
-		segmentPriceFactorAdminHandler: invoiceStubSegmentPriceFactorAdminHandlerInterface{},
-		platformBasePriceAdminHandler:  invoiceStubPlatformBasePriceAdminHandlerInterface{},
-		platformBasePriceHandler:       invoiceStubPlatformBasePriceHandlerInterface{},
-		segmentPriceFactorHandler:      invoiceStubSegmentPriceFactorHandlerInterface{},
-		adminCustomerManagementHandler: invoiceStubAdminCustomerManagementHandlerInterface{},
-		campaignBotHandler:             invoiceStubCampaignBotHandlerInterface{},
-		ticketHandler:                  invoiceStubTicketHandlerInterface{},
-		shortLinkBotHandler:            invoiceStubShortLinkBotHandlerInterface{},
-		shortLinkHandler:               invoiceStubShortLinkHandlerInterface{},
-		shortLinkAdminHandler:          invoiceStubShortLinkAdminHandlerInterface{},
-		cryptoPaymentHandler:           invoiceStubCryptoPaymentHandlerInterface{},
-		profileHandler:                 invoiceStubProfileHandlerInterface{},
-		multimediaHandler:              invoiceStubMultimediaHandlerInterface{},
-		multimediaAdminHandler:         invoiceStubMultimediaAdminHandlerInterface{},
-		multimediaBotHandler:           invoiceStubMultimediaBotHandlerInterface{},
-		platformSettingsHandler:        invoiceStubPlatformSettingsHandlerInterface{},
-		platformSettingsAdminHandler:   invoiceStubPlatformSettingsAdminHandlerInterface{},
-		accessControlHandler:           invoiceStubAccessControlHandlerInterface{},
+		app:                              app,
+		authMiddleware:                   middleware.NewAuthMiddleware(invoiceRouterToken{}),
+		authzMiddleware:                  middleware.NewAuthorizationMiddleware(invoiceRouterAdminRepo{}),
+		authHandler:                      invoiceStubAuthHandlerInterface{},
+		bundleHandler:                    invoiceStubBundleHandlerInterface{},
+		campaignHandler:                  invoiceStubCampaignHandlerInterface{},
+		paymentHandler:                   invoiceStubPaymentHandlerInterface{},
+		paymentAdminHandler:              invoiceRouterPaymentHandler{},
+		agencyHandler:                    invoiceStubAgencyHandlerInterface{},
+		authAdminHandler:                 invoiceStubAuthAdminHandlerInterface{},
+		authBotHandler:                   invoiceStubAuthBotHandlerInterface{},
+		campaignAdminHandler:             invoiceStubCampaignAdminHandlerInterface{},
+		lineNumberHandler:                invoiceStubLineNumberHandlerInterface{},
+		lineNumberAdminHandler:           invoiceStubLineNumberAdminHandlerInterface{},
+		segmentPriceFactorAdminHandler:   invoiceStubSegmentPriceFactorAdminHandlerInterface{},
+		platformBasePriceAdminHandler:    invoiceStubPlatformBasePriceAdminHandlerInterface{},
+		platformBasePriceHandler:         invoiceStubPlatformBasePriceHandlerInterface{},
+		segmentPriceFactorHandler:        invoiceStubSegmentPriceFactorHandlerInterface{},
+		adminCustomerManagementHandler:   invoiceStubAdminCustomerManagementHandlerInterface{},
+		adminLineNumberAssignmentHandler: invoiceStubAdminLineNumberAssignmentHandlerInterface{},
+		campaignBotHandler:               invoiceStubCampaignBotHandlerInterface{},
+		ticketHandler:                    invoiceStubTicketHandlerInterface{},
+		shortLinkBotHandler:              invoiceStubShortLinkBotHandlerInterface{},
+		shortLinkHandler:                 invoiceStubShortLinkHandlerInterface{},
+		shortLinkAdminHandler:            invoiceStubShortLinkAdminHandlerInterface{},
+		cryptoPaymentHandler:             invoiceStubCryptoPaymentHandlerInterface{},
+		profileHandler:                   invoiceStubProfileHandlerInterface{},
+		multimediaHandler:                invoiceStubMultimediaHandlerInterface{},
+		multimediaAdminHandler:           invoiceStubMultimediaAdminHandlerInterface{},
+		multimediaBotHandler:             invoiceStubMultimediaBotHandlerInterface{},
+		platformSettingsHandler:          invoiceStubPlatformSettingsHandlerInterface{},
+		platformSettingsAdminHandler:     invoiceStubPlatformSettingsAdminHandlerInterface{},
+		accessControlHandler:             invoiceStubAccessControlHandlerInterface{},
 	}
 	r.SetupRoutes()
 	for _, tc := range []struct {
