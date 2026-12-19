@@ -66,6 +66,7 @@ func TestBlockedAudienceExclusionIntegration(t *testing.T) {
 			calculation_id BIGINT, audience_id BIGINT
 		)`,
 		`CREATE TABLE bundle_audience_exclusions (bundle_id BIGINT, audience_id BIGINT)`,
+		`CREATE TABLE src_layer_all_stats (layer1_category TEXT, layer2_category TEXT, layer3_category TEXT, p33 DOUBLE PRECISION, p66 DOUBLE PRECISION)`,
 	}
 	for _, query := range queries {
 		if err := db.Exec(query).Error; err != nil {
@@ -158,6 +159,73 @@ func TestBlockedAudienceExclusionIntegration(t *testing.T) {
 	}
 	if got, want := blockedAudienceTestIDs(perTagRows), []int64{1}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Smart Targeting per-tag IDs = %v, want %v", got, want)
+	}
+	if err := db.Exec(`INSERT INTO audience_profiles (id, uid, phone_number, tags, color, normalized_score)
+		VALUES (4, 'uid-4', '+989000000004', '{7}', 'white', 40),
+		       (5, 'uid-5', '+989000000005', '{7}', 'white', NULL)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	allRows, err := smartRepo.SelectCandidates(ctx, smartQuery, 10)
+	if err != nil || !reflect.DeepEqual(blockedAudienceTestIDs(allRows), []int64{4, 3, 1, 5}) {
+		t.Fatalf("all-grade candidates = %v, error %v", blockedAudienceTestIDs(allRows), err)
+	}
+
+	if err := db.Exec(`INSERT INTO src_layer_all_stats VALUES ('all', 'all', 'all', 10, 30)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		classes []string
+		want    []int64
+	}{
+		{[]string{"A"}, []int64{4}},
+		{[]string{"B"}, []int64{3}},
+		{[]string{"C"}, []int64{1}},
+		{[]string{"A", "B"}, []int64{4, 3}},
+		{[]string{"A", "C"}, []int64{4, 1}},
+		{[]string{"B", "C"}, []int64{3, 1}},
+	} {
+		restrictedQuery.ScoreClasses = tc.classes
+		bounds, err := smartRepo.CalculateScoreBounds(ctx, restrictedQuery)
+		if err != nil || bounds.P33 == nil || bounds.P66 == nil || *bounds.P33 != 10 || *bounds.P66 != 30 {
+			t.Fatalf("configured bounds = %#v, error %v", bounds, err)
+		}
+		rows, err := smartRepo.SelectCandidates(ctx, restrictedQuery, 10)
+		if err != nil || !reflect.DeepEqual(blockedAudienceTestIDs(rows), tc.want) {
+			t.Fatalf("classes %v candidates = %v, error %v, want %v", tc.classes, blockedAudienceTestIDs(rows), err, tc.want)
+		}
+		capacity, err := smartRepo.CalculateCapacity(ctx, restrictedQuery)
+		if err != nil || capacity.EligibleUniqueCount != int64(len(tc.want)) {
+			t.Fatalf("classes %v capacity = %#v, error %v", tc.classes, capacity, err)
+		}
+		rows, err = smartRepo.SelectForTag(ctx, restrictedQuery, bounds, 7, nil, 10)
+		sort.Slice(rows, func(i, j int) bool { return rows[i].ID > rows[j].ID })
+		if err != nil || !reflect.DeepEqual(blockedAudienceTestIDs(rows), tc.want) {
+			t.Fatalf("classes %v per-tag = %v, error %v, want %v", tc.classes, blockedAudienceTestIDs(rows), err, tc.want)
+		}
+	}
+	for _, update := range []string{
+		`UPDATE src_layer_all_stats SET p33 = NULL`,
+		`UPDATE src_layer_all_stats SET p33 = 40, p66 = 30`,
+	} {
+		if err := db.Exec(update).Error; err != nil {
+			t.Fatal(err)
+		}
+		bounds, err := smartRepo.CalculateScoreBounds(ctx, restrictedQuery)
+		if err != nil || bounds.P33 == nil || bounds.P66 == nil || *bounds.P33 != 10 || *bounds.P66 != 30 {
+			t.Fatalf("fallback bounds = %#v, error %v", bounds, err)
+		}
+	}
+	if err := db.Exec(`INSERT INTO src_layer_all_stats VALUES ('all', 'all', 'all', 1, 2)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := smartRepo.CalculateScoreBounds(ctx, restrictedQuery); err == nil {
+		t.Fatal("duplicate global score thresholds must fail")
+	}
+	if _, err := smartRepo.CalculateCapacity(ctx, restrictedQuery); err == nil {
+		t.Fatal("duplicate global score thresholds must fail capacity")
+	}
+	if _, err := smartRepo.SelectCandidates(ctx, restrictedQuery, 10); err == nil {
+		t.Fatal("duplicate global score thresholds must fail selection")
 	}
 
 	for _, testCase := range []struct {

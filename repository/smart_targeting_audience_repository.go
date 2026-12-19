@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -91,9 +92,9 @@ type SmartTargetingAudienceCapacity struct {
 	EligibleUniqueCount int64 `gorm:"column:eligible_unique_count"`
 }
 
-// SmartTargetingScoreBounds contains the union-wide score boundaries used by
-// every per-tag selection in one operation. Nil boundaries mean the eligible
-// union has no scored profiles, so every restricted score class is empty.
+// SmartTargetingScoreBounds contains the global or fallback score boundaries
+// used by every per-tag selection in one operation. Nil fallback boundaries
+// mean the eligible union has no scored profiles.
 type SmartTargetingScoreBounds struct {
 	P33 *float64 `gorm:"column:p33"`
 	P66 *float64 `gorm:"column:p66"`
@@ -230,11 +231,10 @@ WITH tagged_population AS (
       )
 )`
 
-// smartTargetingScoreClassificationCTE appends percentile bounds and a score
-// class to either eligible-population CTE. Thresholds are based on every
-// scored candidate in the selected-tag union: C is <= p33, B is (p33, p66],
-// A is > p66, and nil scores remain unscored.
-const smartTargetingScoreClassificationCTE = `, percentile_bounds AS (
+// The fallback calculates percentile bounds from scored candidates in the
+// selected-tag union. Configured bounds and fallback bounds use the same
+// classification: C is <= p33, B is (p33, p66], and A is > p66.
+const smartTargetingPercentileBoundsCTE = `, percentile_bounds AS (
     SELECT percentile_disc(ARRAY[0.33, 0.66]::double precision[])
                WITHIN GROUP (ORDER BY normalized_score) AS percentile_values
     FROM candidate_population
@@ -242,7 +242,13 @@ const smartTargetingScoreClassificationCTE = `, percentile_bounds AS (
 ), bounds AS (
     SELECT percentile_values[1] AS p33, percentile_values[2] AS p66
     FROM percentile_bounds
-), classified AS (
+)`
+
+const smartTargetingConfiguredBoundsCTE = `, bounds AS (
+    SELECT ?::double precision AS p33, ?::double precision AS p66
+)`
+
+const smartTargetingClassifiedCTE = `, classified AS (
     SELECT population.*,
         CASE
             WHEN population.normalized_score IS NULL THEN 'unscored'
@@ -255,8 +261,32 @@ const smartTargetingScoreClassificationCTE = `, percentile_bounds AS (
     CROSS JOIN bounds
 )`
 
+const smartTargetingScoreClassificationCTE = smartTargetingPercentileBoundsCTE + smartTargetingClassifiedCTE
 const smartTargetingClassifiedEligiblePopulationCTE = smartTargetingEligiblePopulationBaseCTE + smartTargetingScoreClassificationCTE
 const smartTargetingClassifiedSelectableAudienceCTE = smartTargetingSelectableAudienceBaseCTE + smartTargetingScoreClassificationCTE
+
+// configuredSmartTargetingBounds returns nil when the global row cannot supply
+// valid thresholds, allowing the caller to use the percentile fallback.
+func (r *smartTargetingAudienceRepository) configuredSmartTargetingBounds(ctx context.Context) (*SmartTargetingScoreBounds, error) {
+	var rows []SmartTargetingScoreBounds
+	err := r.getDB(ctx).Raw(`SELECT p33, p66 FROM src_layer_all_stats
+WHERE layer1_category = 'all' AND layer2_category = 'all' AND layer3_category = 'all'
+LIMIT 2`).Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("fetch smart-targeting score thresholds: %w", err)
+	}
+	if len(rows) > 1 {
+		return nil, fmt.Errorf("multiple all/all/all smart-targeting score threshold rows")
+	}
+	if len(rows) == 0 || rows[0].P33 == nil || rows[0].P66 == nil {
+		return nil, nil
+	}
+	lower, upper := *rows[0].P33, *rows[0].P66
+	if math.IsNaN(lower) || math.IsNaN(upper) || math.IsInf(lower, 0) || math.IsInf(upper, 0) || lower > upper {
+		return nil, nil
+	}
+	return &rows[0], nil
+}
 
 // smartTargetingSelectsAllScoreClasses reports the one canonical form that
 // means “do not filter by score.” It is intentionally strict so malformed or
@@ -314,14 +344,32 @@ SELECT (SELECT COUNT(*) FROM tagged_population) AS raw_unique_count,
 		querylog.LogQuery("SmartTargetingAudience.CalculateCapacity", time.Since(start), err, "", "")
 		return &capacity, err
 	}
-	sql := smartTargetingClassifiedEligiblePopulationCTE + `
+	// Original percentile-only path (to restore it, replace the configured
+	// block below with these lines and change the query's err = to err :=):
+	// sql := smartTargetingClassifiedEligiblePopulationCTE + `
+	// SELECT (SELECT COUNT(*) FROM tagged_population) AS raw_unique_count,
+	//        COUNT(*) FILTER (WHERE (?::boolean OR score_class = ANY(?::text[]))) AS eligible_unique_count
+	// FROM classified`
+	// args := smartTargetingEligiblePopulationArgs(query)
+
+	bounds, err := r.configuredSmartTargetingBounds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	classification := smartTargetingScoreClassificationCTE
+	args := smartTargetingEligiblePopulationArgs(query)
+	if bounds != nil {
+		classification = smartTargetingConfiguredBoundsCTE + smartTargetingClassifiedCTE
+		args = append(args, *bounds.P33, *bounds.P66)
+	}
+	sql := smartTargetingEligiblePopulationBaseCTE + classification + `
 SELECT (SELECT COUNT(*) FROM tagged_population) AS raw_unique_count,
        COUNT(*) FILTER (WHERE (?::boolean OR score_class = ANY(?::text[]))) AS eligible_unique_count
 FROM classified`
-	args := append(smartTargetingEligiblePopulationArgs(query),
+	args = append(args,
 		smartTargetingSelectsAllScoreClasses(query.ScoreClasses), pq.Array(query.ScoreClasses))
 	start := time.Now()
-	err := r.getDB(ctx).Raw(sql, args...).Scan(&capacity).Error
+	err = r.getDB(ctx).Raw(sql, args...).Scan(&capacity).Error
 	querylog.LogQuery("SmartTargetingAudience.CalculateCapacity", time.Since(start), err, "", "")
 	return &capacity, err
 }
@@ -347,24 +395,42 @@ LIMIT ?`
 		querylog.LogQuery("SmartTargetingAudience.SelectCandidates", time.Since(start), err, "", "")
 		return rows, err
 	}
-	sql := smartTargetingClassifiedSelectableAudienceCTE + `
+	// Original percentile-only path (to restore it, replace the configured
+	// block below with these lines and change the query's err = to err :=):
+	// sql := smartTargetingClassifiedSelectableAudienceCTE + `
+	// SELECT id, uid, phone_number, tags, normalized_score
+	// FROM classified
+	// WHERE (?::boolean OR score_class = ANY(?::text[]))
+	// ORDER BY normalized_score DESC NULLS LAST, id ASC
+	// LIMIT ?`
+	// args := smartTargetingEligiblePopulationArgs(query)
+
+	bounds, err := r.configuredSmartTargetingBounds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	classification := smartTargetingScoreClassificationCTE
+	args := smartTargetingEligiblePopulationArgs(query)
+	if bounds != nil {
+		classification = smartTargetingConfiguredBoundsCTE + smartTargetingClassifiedCTE
+		args = append(args, *bounds.P33, *bounds.P66)
+	}
+	sql := smartTargetingSelectableAudienceBaseCTE + classification + `
 SELECT id, uid, phone_number, tags, normalized_score
 FROM classified
 WHERE (?::boolean OR score_class = ANY(?::text[]))
 ORDER BY normalized_score DESC NULLS LAST, id ASC
 LIMIT ?`
-	args := append(smartTargetingEligiblePopulationArgs(query),
+	args = append(args,
 		smartTargetingSelectsAllScoreClasses(query.ScoreClasses), pq.Array(query.ScoreClasses), limit)
 	start := time.Now()
-	err := r.getDB(ctx).Raw(sql, args...).Scan(&rows).Error
+	err = r.getDB(ctx).Raw(sql, args...).Scan(&rows).Error
 	querylog.LogQuery("SmartTargetingAudience.SelectCandidates", time.Since(start), err, "", "")
 	return rows, err
 }
 
-// CalculateScoreBounds computes the selected-tag union's exact p33/p66 once
-// per sampling operation. Per-tag sampling then applies these same thresholds
-// to every selected tag, rather than rebuilding and sorting the union for each
-// tag. All score classes need no bounds because they include every candidate.
+// CalculateScoreBounds resolves the global thresholds or calculates fallback
+// percentiles once per sampling operation. All score classes need no bounds.
 func (r *smartTargetingAudienceRepository) CalculateScoreBounds(
 	ctx context.Context,
 	query SmartTargetingAudienceQuery,
@@ -375,10 +441,21 @@ func (r *smartTargetingAudienceRepository) CalculateScoreBounds(
 	if smartTargetingSelectsAllScoreClasses(query.ScoreClasses) {
 		return &SmartTargetingScoreBounds{}, nil
 	}
+	// Original percentile-only path: remove the configured lookup below and
+	// change the fallback query's err = to err := to calculate bounds always.
+	// sql, args := smartTargetingScoreBoundsQuery(query)
+	// var bounds SmartTargetingScoreBounds
+	// start := time.Now()
+	// err := r.getDB(ctx).Raw(sql, args...).Scan(&bounds).Error
+
+	configured, err := r.configuredSmartTargetingBounds(ctx)
+	if err != nil || configured != nil {
+		return configured, err
+	}
 	sql, args := smartTargetingScoreBoundsQuery(query)
 	var bounds SmartTargetingScoreBounds
 	start := time.Now()
-	err := r.getDB(ctx).Raw(sql, args...).Scan(&bounds).Error
+	err = r.getDB(ctx).Raw(sql, args...).Scan(&bounds).Error
 	querylog.LogQuery("SmartTargetingAudience.CalculateScoreBounds", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err
