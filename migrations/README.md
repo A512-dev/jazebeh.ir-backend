@@ -12,9 +12,10 @@ Orochi. The current schema head is:
 0185_extend_campaign_review_audit.sql
 0186_add_campaign_review_auto_approval_audit.sql
 0187_raise_transaction_invoice_number_floor.sql
+0188_create_customer_line_numbers.sql
 ```
 
-There are 189 numbered up files and 185 numbered down files. Both aggregate
+There are 190 numbered up files and 186 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -444,3 +445,13 @@ invoices, without changing invoice IDs. It then raises the sequence to at least
 999 and to the highest shifted number, so the next automatic number is at least
 1000 and cannot collide with stored invoices. The down migration is a no-op
 because renumbered invoices may already have been issued externally.
+
+### `0188`: customer line-number assignments
+
+Creates `customer_line_numbers` to scope line-number visibility and campaign
+sender validation to each customer. The unique `(customer_id, line_number_id)`
+constraint and primary key back the customer list and sender lookup. The
+migration backfills every existing customer/line pair, including inactive lines,
+up to fixed customer and line-number ID cutoffs with `ON CONFLICT DO NOTHING`.
+Rows created after those cutoffs are therefore not auto-assigned and require an
+explicit assignment. The down migration drops the table and every assignment.
