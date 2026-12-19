@@ -49,6 +49,12 @@ var RoutePermissionRegistry = []RoutePermission{
 	{"GET", "/api/v1/admin/customer-management", PermissionUserList, "List customers & shares/discounts"},
 	{"POST", "/api/v1/admin/customer-management/active-status", PermissionUserWrite, "Change customer active status"},
 
+	// Customer line-number assignments (dedicated permission; not inventory write)
+	{"GET", "/api/v1/admin/line-number-assignments", PermissionLineNumberAssignment, "List customer line-number assignments"},
+	{"POST", "/api/v1/admin/line-number-assignments", PermissionLineNumberAssignment, "Assign customer line numbers"},
+	{"DELETE", "/api/v1/admin/line-number-assignments/", PermissionLineNumberAssignment, "Clear customer line-number assignments"},
+	{"DELETE", "/api/v1/admin/line-number-assignments", PermissionLineNumberAssignment, "Deassign customer line numbers"},
+
 	// Short-links
 	{"POST", "/api/v1/admin/short-links", PermissionShortLinkManage, "Upload/download short-links"},
 	{"POST", "/api/v1/admin/short-links/upload-csv", PermissionShortLinkManage, "Upload short-links CSV"},
