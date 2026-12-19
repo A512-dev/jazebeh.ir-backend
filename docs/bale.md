@@ -11,11 +11,12 @@ service.
 | Variable | Default | Purpose |
 |---|---|---|
 | `BALE_API_ACCESS_KEY` | empty | Required for every send, upload, and status request. |
-| `BALE_PROVIDER` | `najva` | Provider selection: `najva_v2`, `safir_v3`, or `auto`. The aliases `najva`, `v2`, `safir`, `legacy`, and `v1` are accepted. Unknown values normalize to `auto`. |
+| `BALE_PROVIDER` | `safir` | Provider selection: `najva_v2`, `safir_v3`, or `auto`. The aliases `najva`, `v2`, `safir`, `legacy`, and `v1` are accepted. Unknown values normalize to `auto`. |
 | `BALE_NAJVA_DOMAIN` | `https://sms.najva.com` | Base URL for Najva endpoints. |
 | `BALE_LEGACY_DOMAIN` | `https://safir.bale.ai` | Base URL for Safir endpoints. |
 
-The checked-in `env.template` selects `najva`. Keep provider credentials in
+The checked-in `env.template` selects `safir`. Existing environment settings
+override this default and must also be changed to `safir` to switch an existing deployment. Keep provider credentials in
 `.env`/`.env.beta`; do not put them in this document or in command arguments.
 
 `auto` tries Najva first and falls back to Safir only when the Najva endpoint is

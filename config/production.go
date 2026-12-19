@@ -987,7 +987,7 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 		CandooSMS: loadCandooSMSConfig(),
 		Bale: BaleConfig{
 			APIAccessKey: getEnvString("BALE_API_ACCESS_KEY", ""),
-			Provider:     getEnvString("BALE_PROVIDER", "najva"),
+			Provider:     getEnvString("BALE_PROVIDER", "safir"),
 			LegacyDomain: getEnvString("BALE_LEGACY_DOMAIN", "https://safir.bale.ai"),
 			NajvaDomain:  getEnvString("BALE_NAJVA_DOMAIN", "https://sms.najva.com"),
 		},

@@ -20,7 +20,7 @@ var (
 	itBaleAccessToken  = flag.String("bale_access_token", "", "Bale/Najva API access token for integration test")
 	itBaleBotToken     = flag.String("bale_bot_token", "", "Bale bot token/id (numeric sender id) for integration test")
 	itBalePhones       = flag.String("bale_phone_numbers", "", "Comma separated phone numbers (1-2 numbers)")
-	itBaleProvider     = flag.String("bale_provider", "najva_v2", "Provider: najva_v2|legacy|auto")
+	itBaleProvider     = flag.String("bale_provider", "", "Provider: najva_v2|legacy|auto (defaults to BALE_PROVIDER or safir)")
 	itBaleNajvaDomain  = flag.String("bale_najva_domain", "", "Optional Najva domain override")
 	itBaleLegacyDomain = flag.String("bale_legacy_domain", "", "Optional Safir domain override")
 )
@@ -485,7 +485,7 @@ func baleITConfig(t *testing.T) (config.BaleConfig, int64, []string) {
 		Provider: firstNonEmpty(
 			strings.TrimSpace(*itBaleProvider),
 			strings.TrimSpace(os.Getenv("BALE_PROVIDER")),
-			baleProviderNajvaV2,
+			baleProviderLegacy,
 		),
 		NajvaDomain: firstNonEmpty(
 			strings.TrimSpace(*itBaleNajvaDomain),
