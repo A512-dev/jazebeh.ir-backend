@@ -69,6 +69,10 @@ func (r *listPerformanceLineRepo) ByValue(context.Context, string) (*models.Line
 	return &models.LineNumber{PriceFactor: 2}, r.err
 }
 
+func (r *listPerformanceLineRepo) ByValueForCustomer(ctx context.Context, _ uint, value string) (*models.LineNumber, error) {
+	return r.ByValue(ctx, value)
+}
+
 type listPerformanceSegmentRepo struct {
 	repository.SegmentPriceFactorRepository
 	calls int

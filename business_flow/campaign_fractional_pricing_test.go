@@ -33,6 +33,10 @@ func (r fractionalPricingLineRepo) ByValue(context.Context, string) (*models.Lin
 	return &models.LineNumber{PriceFactor: r.factor, IsActive: utils.ToPtr(true)}, nil
 }
 
+func (r fractionalPricingLineRepo) ByValueForCustomer(context.Context, uint, string) (*models.LineNumber, error) {
+	return r.ByValue(context.Background(), "")
+}
+
 func TestCampaignPricingPreservesFractionalLineFactor(t *testing.T) {
 	for _, tt := range []struct {
 		name          string
