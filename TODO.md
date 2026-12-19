@@ -91,6 +91,12 @@ https://docs.oxapay.com/webhook
 
 ## Arshia
 
+### Scheduled SMS line access
+
+- [ ] If needed, check that the campaign owner still has access to the selected
+  active line before scheduled SMS dispatch. This would prevent sends after an
+  assignment is revoked or a line is deactivated.
+
 ### Transaction invoice refactoring
 
 - [ ] Move the transaction invoice repository interface from `repository/interfaces.go`
