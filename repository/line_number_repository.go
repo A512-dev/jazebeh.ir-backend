@@ -5,12 +5,22 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"gorm.io/gorm"
+)
+
+var (
+	// ErrLineNumberUnavailable indicates the requested line number does not
+	// exist or is inactive.
+	ErrLineNumberUnavailable = errors.New("line number is unavailable")
+	// ErrLineNumberNotAssigned indicates an active line number is not assigned
+	// to the requesting customer.
+	ErrLineNumberNotAssigned = errors.New("line number is not assigned to customer")
 )
 
 // LineNumberRepositoryImpl implements LineNumberRepository interface
@@ -72,6 +82,58 @@ func (r *LineNumberRepositoryImpl) ByValue(ctx context.Context, value string) (*
 		return nil, nil
 	}
 	return items[0], nil
+}
+
+// ListActiveByCustomerID retrieves active line numbers assigned to a customer.
+func (r *LineNumberRepositoryImpl) ListActiveByCustomerID(ctx context.Context, customerID uint) ([]*models.LineNumber, error) {
+	db := r.getDB(ctx)
+
+	var lines []*models.LineNumber
+	start := time.Now()
+	err := db.Model(&models.LineNumber{}).
+		Select("line_numbers.*").
+		Joins("JOIN customer_line_numbers ON customer_line_numbers.line_number_id = line_numbers.id").
+		Where("customer_line_numbers.customer_id = ? AND line_numbers.is_active = ?", customerID, true).
+		Order("line_numbers.id DESC").
+		Find(&lines).Error
+	querylog.LogQuery("LineNumber.ListActiveByCustomerID", time.Since(start), err, "", "")
+	if err != nil {
+		return nil, err
+	}
+	return lines, nil
+}
+
+// ByValueForCustomer retrieves an active line number by value only when it is
+// assigned to the customer. Missing or inactive lines return
+// ErrLineNumberUnavailable; active but unassigned lines return
+// ErrLineNumberNotAssigned.
+func (r *LineNumberRepositoryImpl) ByValueForCustomer(ctx context.Context, customerID uint, value string) (*models.LineNumber, error) {
+	normalized := strings.TrimSpace(value)
+	if normalized == "" {
+		return nil, ErrLineNumberUnavailable
+	}
+	line, err := r.ByValue(ctx, normalized)
+	if err != nil {
+		return nil, err
+	}
+	if line == nil || !utils.IsTrue(line.IsActive) {
+		return nil, ErrLineNumberUnavailable
+	}
+
+	db := r.getDB(ctx)
+	var count int64
+	start := time.Now()
+	err = db.Table("customer_line_numbers").
+		Where("customer_id = ? AND line_number_id = ?", customerID, line.ID).
+		Count(&count).Error
+	querylog.LogQuery("LineNumber.ByValueForCustomer", time.Since(start), err, "", "")
+	if err != nil {
+		return nil, err
+	}
+	if count == 0 {
+		return nil, ErrLineNumberNotAssigned
+	}
+	return line, nil
 }
 
 // applyFilter applies filter criteria to a GORM query

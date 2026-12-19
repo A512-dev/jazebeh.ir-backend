@@ -3,6 +3,9 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0188_create_customer_line_numbers_down.sql...'
+\i migrations/0188_create_customer_line_numbers_down.sql
+
 \echo 'Running 0187_raise_transaction_invoice_number_floor_down.sql...'
 \i migrations/0187_raise_transaction_invoice_number_floor_down.sql
 
