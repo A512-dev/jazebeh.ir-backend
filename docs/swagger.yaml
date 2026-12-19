@@ -327,6 +327,15 @@ definitions:
       success:
         type: boolean
     type: object
+  dto.AdminClearLineNumberAssignmentsResponse:
+    properties:
+      customer_id:
+        type: integer
+      message:
+        type: string
+      removed:
+        type: integer
+    type: object
   dto.AdminCreateLineNumberRequest:
     properties:
       is_active:
@@ -814,6 +823,82 @@ definitions:
         type: array
       message:
         type: string
+    type: object
+  dto.AdminLineNumberAssignmentBatchResponse:
+    properties:
+      message:
+        type: string
+      results:
+        items:
+          $ref: '#/definitions/dto.AdminLineNumberAssignmentResult'
+        type: array
+    type: object
+  dto.AdminLineNumberAssignmentDTO:
+    properties:
+      created_at:
+        type: string
+      customer_id:
+        type: integer
+      id:
+        type: integer
+      is_active:
+        type: boolean
+      line_number:
+        type: string
+      line_number_id:
+        type: integer
+      name:
+        type: string
+      provider:
+        type: string
+      usage_type:
+        type: string
+    type: object
+  dto.AdminLineNumberAssignmentPair:
+    properties:
+      customer_id:
+        minimum: 1
+        type: integer
+      line_number_id:
+        minimum: 1
+        type: integer
+    required:
+    - customer_id
+    - line_number_id
+    type: object
+  dto.AdminLineNumberAssignmentRequest:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/dto.AdminLineNumberAssignmentPair'
+        minItems: 1
+        type: array
+    required:
+    - items
+    type: object
+  dto.AdminLineNumberAssignmentResult:
+    properties:
+      customer_id:
+        type: integer
+      line_number_id:
+        type: integer
+      status:
+        type: string
+    type: object
+  dto.AdminLineNumberAssignmentsResponse:
+    properties:
+      has_more:
+        type: boolean
+      items:
+        items:
+          $ref: '#/definitions/dto.AdminLineNumberAssignmentDTO'
+        type: array
+      message:
+        type: string
+      page:
+        type: integer
+      page_size:
+        type: integer
     type: object
   dto.AdminLineNumberDTO:
     properties:
@@ -3672,10 +3757,10 @@ definitions:
         type: integer
       iban:
         type: string
-      invoice_number:
-        type: integer
       invoice_date:
         type: string
+      invoice_number:
+        type: integer
       items:
         items:
           $ref: '#/definitions/dto.TransactionInvoiceItemRequest'
@@ -3824,10 +3909,10 @@ definitions:
         type: integer
       iban:
         type: string
-      invoice_number:
-        type: integer
       invoice_date:
         type: string
+      invoice_number:
+        type: integer
       items:
         items:
           $ref: '#/definitions/dto.TransactionInvoiceItemRequest'
@@ -5165,6 +5250,179 @@ paths:
       summary: Admin Customers Shares Report
       tags:
       - Admin Customer Management
+  /api/v1/admin/line-number-assignments:
+    delete:
+      consumes:
+      - application/json
+      description: Removes each customer and line-number pair independently while
+        preserving request order. Per-pair statuses are deassigned, already_deassigned,
+        customer_not_found, line_number_not_found, or internal_error.
+      parameters:
+      - description: Deassignment batch payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.AdminLineNumberAssignmentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AdminLineNumberAssignmentBatchResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: Admin Deassign Customer Line Numbers
+      tags:
+      - Admin Line Number Assignments
+    get:
+      description: Returns a paginated list of customer line-number assignments joined
+        with line-number fields.
+      parameters:
+      - description: Filter by customer ID
+        in: query
+        name: customer_id
+        type: integer
+      - description: Filter by line number ID
+        in: query
+        name: line_number_id
+        type: integer
+      - description: Filter by line number active status
+        in: query
+        name: is_active
+        type: boolean
+      - description: Page number (default 1)
+        in: query
+        name: page
+        type: integer
+      - description: Rows per page (default 50, maximum 100)
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AdminLineNumberAssignmentsResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: Admin List Customer Line Number Assignments
+      tags:
+      - Admin Line Number Assignments
+    post:
+      consumes:
+      - application/json
+      description: Assigns each customer and line-number pair independently while
+        preserving request order. Per-pair statuses are assigned, already_assigned,
+        customer_not_found, line_number_not_found, or internal_error.
+      parameters:
+      - description: Assignment batch payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.AdminLineNumberAssignmentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AdminLineNumberAssignmentBatchResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: Admin Assign Customer Line Numbers
+      tags:
+      - Admin Line Number Assignments
+  /api/v1/admin/line-number-assignments/{customer_id}:
+    delete:
+      description: Removes all line-number assignments owned by the given customer.
+        A customer with no assignments succeeds with removed set to zero.
+      parameters:
+      - description: Customer ID
+        in: path
+        name: customer_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AdminClearLineNumberAssignmentsResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: Admin Clear Customer Line Number Assignments
+      tags:
+      - Admin Line Number Assignments
   /api/v1/admin/line-numbers/:
     get:
       description: Retrieve all line numbers
@@ -5698,11 +5956,14 @@ paths:
     post:
       consumes:
       - application/json
-      description: Creates an editable invoice for a transaction UUID. Optionally supply
-        a positive invoice_number; otherwise the server allocates a unique number starting
-        at 1000 or above. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. An active
-        or external invoice, or a duplicate invoice_number, causes a conflict. Returns
-        the saved invoice including its final number.
+      description: Creates an editable invoice for a transaction UUID. Optionally
+        supply a positive invoice_number; if omitted, the server allocates a unique
+        number starting at 1000 or above. Dates use Jalali YYYY-MM-DD; amounts are
+        whole tomans. Line totals and service subtotal are calculated by the server;
+        submitted values are ignored. Line total is editable total minus discount;
+        omitted tax defaults to 10 percent of subtotal. Explicit totals override calculations.
+        An active or external invoice, or an already-used invoice_number, causes a
+        conflict. Returns the saved invoice including its final number.
       parameters:
       - description: Invoice content
         in: body
@@ -5731,7 +5992,8 @@ paths:
           schema:
             $ref: '#/definitions/dto.APIResponse'
         "409":
-          description: Active invoice, external invoice, or invoice_number already in use
+          description: Active invoice, external invoice, or invoice number already
+            in use
           schema:
             $ref: '#/definitions/dto.APIResponse'
       summary: Create transaction invoice
@@ -5792,11 +6054,14 @@ paths:
     put:
       consumes:
       - application/json
-      description: Omitted fields are preserved; null clears a field. invoice_date and
-        invoice_number may be changed; invoice_number must be a positive unique number.
-        Changing the number preserves the invoice internal ID and references. An items
-        array replaces existing items in order. Returns the saved invoice. A duplicate
-        invoice_number returns 409.
+      description: Omitted fields are preserved; null clears a field. invoice_date
+        and invoice_number may be changed; invoice_number must be a positive unique
+        number. Changing it preserves the invoice's internal ID and references. An
+        items array replaces existing items in order. Submitted line totals and service
+        subtotal are ignored; line totals and subtotal are recalculated from items,
+        while default tax and payable recalculate when dependencies change unless
+        explicitly supplied. Returns the saved invoice. A duplicate invoice_number
+        returns 409.
       parameters:
       - description: Transaction UUID
         in: path
@@ -7305,6 +7570,27 @@ paths:
         minimum: 0
         name: capacity
         type: integer
+      - description: Return tags with bundle persona fit score greater than or equal
+          to this value
+        in: query
+        maximum: 100
+        minimum: 0
+        name: min_bundle_persona_fit_score
+        type: number
+      - description: Return tags with Test phase average CTR greater than or equal
+          to this value (ratio from 0 to 1)
+        in: query
+        maximum: 1
+        minimum: 0
+        name: min_test_phase_avg_ctr
+        type: number
+      - description: Return tags with overall average CTR greater than or equal to
+          this value (ratio from 0 to 1)
+        in: query
+        maximum: 1
+        minimum: 0
+        name: min_overall_avg_ctr
+        type: number
       - description: Sort field. bundle_persona_fit_score requires a completed bundle
           evaluation.
         in: query

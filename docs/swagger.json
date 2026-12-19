@@ -1747,6 +1747,277 @@
                 }
             }
         },
+        "/api/v1/admin/line-number-assignments": {
+            "get": {
+                "description": "Returns a paginated list of customer line-number assignments joined with line-number fields.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Line Number Assignments"
+                ],
+                "summary": "Admin List Customer Line Number Assignments",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Filter by customer ID",
+                        "name": "customer_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Filter by line number ID",
+                        "name": "line_number_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Filter by line number active status",
+                        "name": "is_active",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number (default 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Rows per page (default 50, maximum 100)",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.AdminLineNumberAssignmentsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Assigns each customer and line-number pair independently while preserving request order. Per-pair statuses are assigned, already_assigned, customer_not_found, line_number_not_found, or internal_error.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Line Number Assignments"
+                ],
+                "summary": "Admin Assign Customer Line Numbers",
+                "parameters": [
+                    {
+                        "description": "Assignment batch payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.AdminLineNumberAssignmentRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.AdminLineNumberAssignmentBatchResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Removes each customer and line-number pair independently while preserving request order. Per-pair statuses are deassigned, already_deassigned, customer_not_found, line_number_not_found, or internal_error.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Line Number Assignments"
+                ],
+                "summary": "Admin Deassign Customer Line Numbers",
+                "parameters": [
+                    {
+                        "description": "Deassignment batch payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.AdminLineNumberAssignmentRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.AdminLineNumberAssignmentBatchResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/line-number-assignments/{customer_id}": {
+            "delete": {
+                "description": "Removes all line-number assignments owned by the given customer. A customer with no assignments succeeds with removed set to zero.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Line Number Assignments"
+                ],
+                "summary": "Admin Clear Customer Line Number Assignments",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Customer ID",
+                        "name": "customer_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.AdminClearLineNumberAssignmentsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/line-numbers/": {
             "get": {
                 "description": "Retrieve all line numbers",
@@ -2589,7 +2860,7 @@
         },
         "/api/v1/admin/payments/transaction-invoices": {
             "post": {
-                "description": "Creates an editable invoice for a transaction UUID. Optionally supply a positive invoice_number; otherwise the server allocates a unique number starting at 1000 or above. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. Line totals and service subtotal are calculated by the server; submitted values are ignored. An active or external invoice, or a duplicate invoice_number, causes a conflict. Returns the saved invoice including its final number.",
+                "description": "Creates an editable invoice for a transaction UUID. Optionally supply a positive invoice_number; if omitted, the server allocates a unique number starting at 1000 or above. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. Line totals and service subtotal are calculated by the server; submitted values are ignored. Line total is editable total minus discount; omitted tax defaults to 10 percent of subtotal. Explicit totals override calculations. An active or external invoice, or an already-used invoice_number, causes a conflict. Returns the saved invoice including its final number.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2643,7 +2914,7 @@
                         }
                     },
                     "409": {
-                        "description": "Active invoice, external invoice, or invoice_number already in use",
+                        "description": "Active invoice, external invoice, or invoice number already in use",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -2698,7 +2969,7 @@
                 }
             },
             "put": {
-                "description": "Omitted fields are preserved; null clears a field. invoice_date and invoice_number may be changed; invoice_number must be a positive unique number. Changing the number preserves the invoice internal ID and references. An items array replaces existing items in order. Returns the saved invoice. A duplicate invoice_number returns 409.",
+                "description": "Omitted fields are preserved; null clears a field. invoice_date and invoice_number may be changed; invoice_number must be a positive unique number. Changing it preserves the invoice's internal ID and references. An items array replaces existing items in order. Submitted line totals and service subtotal are ignored; line totals and subtotal are recalculated from items, while default tax and payable recalculate when dependencies change unless explicitly supplied. Returns the saved invoice. A duplicate invoice_number returns 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5168,6 +5439,30 @@
                         "type": "integer",
                         "description": "Return tags with capacity strictly greater than this value",
                         "name": "capacity",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 0,
+                        "type": "number",
+                        "description": "Return tags with bundle persona fit score greater than or equal to this value",
+                        "name": "min_bundle_persona_fit_score",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number",
+                        "description": "Return tags with Test phase average CTR greater than or equal to this value (ratio from 0 to 1)",
+                        "name": "min_test_phase_avg_ctr",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number",
+                        "description": "Return tags with overall average CTR greater than or equal to this value (ratio from 0 to 1)",
+                        "name": "min_overall_avg_ctr",
                         "in": "query"
                     },
                     {
@@ -10490,6 +10785,20 @@
                 }
             }
         },
+        "dto.AdminClearLineNumberAssignmentsResponse": {
+            "type": "object",
+            "properties": {
+                "customer_id": {
+                    "type": "integer"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "removed": {
+                    "type": "integer"
+                }
+            }
+        },
         "dto.AdminCreateLineNumberRequest": {
             "type": "object",
             "required": [
@@ -11219,6 +11528,121 @@
                 },
                 "message": {
                     "type": "string"
+                }
+            }
+        },
+        "dto.AdminLineNumberAssignmentBatchResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.AdminLineNumberAssignmentResult"
+                    }
+                }
+            }
+        },
+        "dto.AdminLineNumberAssignmentDTO": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "is_active": {
+                    "type": "boolean"
+                },
+                "line_number": {
+                    "type": "string"
+                },
+                "line_number_id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "usage_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.AdminLineNumberAssignmentPair": {
+            "type": "object",
+            "required": [
+                "customer_id",
+                "line_number_id"
+            ],
+            "properties": {
+                "customer_id": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "line_number_id": {
+                    "type": "integer",
+                    "minimum": 1
+                }
+            }
+        },
+        "dto.AdminLineNumberAssignmentRequest": {
+            "type": "object",
+            "required": [
+                "items"
+            ],
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/dto.AdminLineNumberAssignmentPair"
+                    }
+                }
+            }
+        },
+        "dto.AdminLineNumberAssignmentResult": {
+            "type": "object",
+            "properties": {
+                "customer_id": {
+                    "type": "integer"
+                },
+                "line_number_id": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.AdminLineNumberAssignmentsResponse": {
+            "type": "object",
+            "properties": {
+                "has_more": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.AdminLineNumberAssignmentDTO"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "page_size": {
+                    "type": "integer"
                 }
             }
         },
@@ -15424,11 +15848,11 @@
                 "iban": {
                     "type": "string"
                 },
-                "invoice_number": {
-                    "type": "integer"
-                },
                 "invoice_date": {
                     "type": "string"
+                },
+                "invoice_number": {
+                    "type": "integer"
                 },
                 "items": {
                     "type": "array",
@@ -15649,11 +16073,11 @@
                 "iban": {
                     "type": "string"
                 },
-                "invoice_number": {
-                    "type": "integer"
-                },
                 "invoice_date": {
                     "type": "string"
+                },
+                "invoice_number": {
+                    "type": "integer"
                 },
                 "items": {
                     "type": "array",
