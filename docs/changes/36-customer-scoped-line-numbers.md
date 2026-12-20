@@ -96,3 +96,11 @@ Swagger files include only the new assignment paths and schemas from the
 regenerated output; unrelated generated changes were omitted. The JSON and YAML
 artifacts were parsed to check their syntax. Tests and Graphify were not run at
 the user's request.
+
+## Scheduled delivery follow-up
+
+- Recorded a possible dispatch-time assignment and active-status check in the
+  existing TODO list. No dispatch behavior was changed.
+- Added scheduler provider-resolution tests for inactive lines, missing-line
+  fallback and lookup errors. Tests and Graphify were not run at the user's
+  request.
