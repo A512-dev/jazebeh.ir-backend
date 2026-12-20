@@ -21,9 +21,21 @@ Changes:
 - The SMS scheduler retains its existing provider lookup and PayamSMS fallback.
   It does not re-check customer assignment or active status before dispatch;
   a campaign can therefore be sent after access is revoked or a line is disabled.
-  A possible dispatch-time check is recorded in Arshia's TODO list.
+  A dispatch-time access check is future work.
 - Added `LINE_NUMBER_NOT_ASSIGNED` (403) and `LINE_NUMBER_UNAVAILABLE` (400)
   client errors, including mapping through `handleCampaignFlowError` and
   `CampaignTestPreviewError`.
 
-Validation: focused Go tests are reported with the review commit.
+## Assignment repository
+
+- Added a dedicated repository for listing assignments with customer, line and
+  active-status filters, ordered pagination, existence checks, insertion, single
+  deletion and transactional customer-wide removal.
+- Duplicate inserts use the customer/line unique constraint; other database
+  failures are returned to callers. Inactive lines may be assigned.
+- Added PostgreSQL integration coverage for filters, pagination, missing records,
+  concurrent duplicates and removals.
+
+Validation: focused customer-access business-flow tests passed. The repository
+integration test compiled but was skipped because no PostgreSQL DSN was available;
+starting an isolated PostgreSQL instance was blocked by the sandbox.
