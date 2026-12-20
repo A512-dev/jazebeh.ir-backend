@@ -95,7 +95,14 @@ Open [`docker/nginx/sites-available/yamata-beta.conf`](../docker/nginx/sites-ava
 
 Also note:
 
-- `API_DOMAIN` exists in env/config, but the current nginx template does not create an `api.$DOMAIN` vhost.
+- `api.$DOMAIN` proxies to the separate Jazebeh Messaging Gateway. Its Compose
+  stack must already have created `jazebeh-messaging-gateway-mvp_egress`, and
+  the gateway container must have the DNS name
+  `jazebeh-messaging-gateway-mvp-app-1`. The `${DOMAIN}` certificate must cover
+  `api.$DOMAIN`. Change the network name and upstream together if the gateway
+  Compose project name differs. The gateway network must reserve `172.19.0.3`
+  outside its dynamic allocation range for the trusted Nginx proxy; see
+  [gateway proxy network setup](changes/messaging-gateway-api-proxy.md).
 
 ## 5. Prepare Required Local Directories
 

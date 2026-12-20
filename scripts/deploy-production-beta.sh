@@ -103,9 +103,9 @@ done
 }
 
 cd "$PROJECT_ROOT"
+"$SCRIPT_DIR/capture-production-beta-container-logs.sh"
 "$SCRIPT_DIR/deploy-beta.sh" "$@"
 "$SCRIPT_DIR/deploy-campaign-scheduler-beta.sh" yamata-no-orochi
 "$SCRIPT_DIR/check-yamata-production.sh" "$PROJECT_ROOT"
-"$SCRIPT_DIR/capture-production-beta-container-logs.sh"
 
 printf '[deploy-production] API and isolated campaign scheduler deployed successfully\n'

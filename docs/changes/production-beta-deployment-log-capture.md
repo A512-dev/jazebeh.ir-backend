@@ -1,10 +1,14 @@
 # Production beta deployment log capture
 
 `scripts/deploy-production-beta.sh` now captures filtered logs from
-`yamata-campaign-scheduler-beta` and `yamata-app-beta` after the production
-topology check succeeds. The capture uses the existing container-specific `awk`
-filters and writes through `tee`, so matching entries remain visible on the
+`yamata-campaign-scheduler-beta` and `yamata-app-beta` before stopping the
+existing containers for deployment. If capture fails, the deployment stops
+before taking either container down. Both containers must exist for this
+capture to succeed. The capture uses the existing container-specific `awk` filters and writes through `tee`, so matching entries remain visible on the
 terminal.
+
+The capture retains the status-job retry deadline, missing active-tag stats, and
+click-rate scan messages when they match the main filter.
 
 When no entries pass a container's filter, its log file records that explicit
 outcome rather than remaining empty. This distinguishes a quiet, healthy
@@ -22,7 +26,7 @@ Run `scripts/capture-production-beta-container-logs.sh` directly to take an
 additional snapshot. Set `YAMATA_DEPLOYMENT_LOG_ROOT` to override the default
 output directory.
 
-Validation: all 29 script-hardening tests pass. Focused fake-Docker tests cover
+Validation: all 30 script-hardening tests pass. Focused fake-Docker tests cover
 exact filtering, metadata, timestamped filenames, unique repeated captures,
-non-empty quiet captures, failure propagation, and the post-validation
-deployment call order. Bash syntax and Git whitespace checks also pass.
+non-empty quiet captures, failure propagation, and the pre-deployment call
+order. Bash syntax and Git whitespace checks also pass.
