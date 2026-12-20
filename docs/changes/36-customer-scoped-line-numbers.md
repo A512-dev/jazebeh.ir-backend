@@ -55,9 +55,19 @@ starting an isolated PostgreSQL instance was blocked by the sandbox.
 ## Assignment HTTP endpoints
 
 - Wired list, batch assign, batch deassign and clear-by-customer handlers to the
-  existing admin authentication and authorization middleware. A dedicated
-  authorization policy is still needed before the routes are accessible.
+  existing admin authentication and authorization middleware.
 - Validates input and pagination, returns ordered batch results with HTTP 200
   even when individual items have internal errors, and maps clear errors to 404
   or 500. Clear responses report `removed_count`.
 - Added handler coverage. Tests and Graphify were not run at the user's request.
+
+## Assignment authorization
+
+- Granted the dedicated assignment permission to all existing admin roles while
+  retaining account loading, active checks and explicit permission denies.
+- Mapped the assignment routes through the central route registry using the
+  standard method+prefix matching used by every other admin route; the DELETE
+  prefix covers both batch deassign and the single customer clear path.
+  Inventory permissions remain unchanged.
+- Added authorization and route coverage. Focused authorization and route tests
+  passed, and Graphify was refreshed.
