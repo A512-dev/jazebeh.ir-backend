@@ -39,3 +39,15 @@ Changes:
 Validation: focused customer-access business-flow tests passed. The repository
 integration test compiled but was skipped because no PostgreSQL DSN was available;
 starting an isolated PostgreSQL instance was blocked by the sandbox.
+
+## Assignment flow
+
+- Added request and response DTOs and a flow for listing, assigning,
+  deassigning and clearing customer line assignments.
+- Batch items are processed independently in input order, including duplicate,
+  missing-record and database-error outcomes. Repository errors are retained
+  internally alongside per-item results.
+- List pagination defaults to page 1 and 50 items, caps page size at 100 and
+  rejects overflowing offsets. Clear responses use `removed_count`.
+- Added focused flow tests. Tests and Graphify were not run for this batch at
+  the user's request.
