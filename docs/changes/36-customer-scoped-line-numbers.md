@@ -71,3 +71,28 @@ starting an isolated PostgreSQL instance was blocked by the sandbox.
   Inventory permissions remain unchanged.
 - Added authorization and route coverage. Focused authorization and route tests
   passed, and Graphify was refreshed.
+
+## API reference
+
+All four routes require an authenticated, active admin with the dedicated
+`line-number-assignment:manage` permission; inventory permissions are separate.
+
+- `GET /api/v1/admin/line-number-assignments` accepts optional `customer_id`,
+  `line_number_id`, `is_active`, `page` and `page_size` query parameters and
+  returns `items`, `page`, `page_size` and `has_more`.
+- `POST /api/v1/admin/line-number-assignments` accepts an `items` array of
+  customer and line ID pairs. Each result is `assigned`, `already_assigned`,
+  `customer_not_found`, `line_number_not_found` or `internal_error`.
+- `DELETE /api/v1/admin/line-number-assignments` accepts the same request body;
+  successful outcomes are `deassigned` or `already_deassigned`.
+- `DELETE /api/v1/admin/line-number-assignments/{customer_id}` removes every
+  assignment for the customer and returns `customer_id` and `removed_count`.
+  A missing customer returns 404; database failures return 500.
+
+Batch results preserve request order and are returned with HTTP 200 after
+processing, including when a pair has an `internal_error`. Invalid bodies,
+zero IDs, invalid filters and invalid pagination return 400. The generated
+Swagger files include only the new assignment paths and schemas from the
+regenerated output; unrelated generated changes were omitted. The JSON and YAML
+artifacts were parsed to check their syntax. Tests and Graphify were not run at
+the user's request.

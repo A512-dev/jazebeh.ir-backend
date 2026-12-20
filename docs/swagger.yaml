@@ -327,6 +327,15 @@ definitions:
       success:
         type: boolean
     type: object
+  dto.AdminClearLineNumberAssignmentsResponse:
+    properties:
+      customer_id:
+        type: integer
+      message:
+        type: string
+      removed_count:
+        type: integer
+    type: object
   dto.AdminCreateLineNumberRequest:
     properties:
       is_active:
@@ -814,6 +823,82 @@ definitions:
         type: array
       message:
         type: string
+    type: object
+  dto.AdminLineNumberAssignmentBatchResponse:
+    properties:
+      message:
+        type: string
+      results:
+        items:
+          $ref: '#/definitions/dto.AdminLineNumberAssignmentResult'
+        type: array
+    type: object
+  dto.AdminLineNumberAssignmentDTO:
+    properties:
+      created_at:
+        type: string
+      customer_id:
+        type: integer
+      id:
+        type: integer
+      is_active:
+        type: boolean
+      line_number:
+        type: string
+      line_number_id:
+        type: integer
+      name:
+        type: string
+      provider:
+        type: string
+      usage_type:
+        type: string
+    type: object
+  dto.AdminLineNumberAssignmentPair:
+    properties:
+      customer_id:
+        minimum: 1
+        type: integer
+      line_number_id:
+        minimum: 1
+        type: integer
+    required:
+    - customer_id
+    - line_number_id
+    type: object
+  dto.AdminLineNumberAssignmentRequest:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/dto.AdminLineNumberAssignmentPair'
+        minItems: 1
+        type: array
+    required:
+    - items
+    type: object
+  dto.AdminLineNumberAssignmentResult:
+    properties:
+      customer_id:
+        type: integer
+      line_number_id:
+        type: integer
+      status:
+        type: string
+    type: object
+  dto.AdminLineNumberAssignmentsResponse:
+    properties:
+      has_more:
+        type: boolean
+      items:
+        items:
+          $ref: '#/definitions/dto.AdminLineNumberAssignmentDTO'
+        type: array
+      message:
+        type: string
+      page:
+        type: integer
+      page_size:
+        type: integer
     type: object
   dto.AdminLineNumberDTO:
     properties:
@@ -5165,6 +5250,181 @@ paths:
       summary: Admin Customers Shares Report
       tags:
       - Admin Customer Management
+  /api/v1/admin/line-number-assignments:
+    delete:
+      consumes:
+      - application/json
+      description: Removes each customer and line-number pair independently while
+        preserving request order. A processed batch returns HTTP 200 with one result
+        per item. Per-pair statuses are deassigned, already_deassigned, customer_not_found,
+        line_number_not_found, or internal_error.
+      parameters:
+      - description: Deassignment batch payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.AdminLineNumberAssignmentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AdminLineNumberAssignmentBatchResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: Admin Deassign Customer Line Numbers
+      tags:
+      - Admin Line Number Assignments
+    get:
+      description: Returns a paginated list of customer line-number assignments joined
+        with line-number fields.
+      parameters:
+      - description: Filter by customer ID
+        in: query
+        name: customer_id
+        type: integer
+      - description: Filter by line number ID
+        in: query
+        name: line_number_id
+        type: integer
+      - description: Filter by line number active status
+        in: query
+        name: is_active
+        type: boolean
+      - description: Page number (default 1)
+        in: query
+        name: page
+        type: integer
+      - description: Rows per page (default 50, maximum 100)
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AdminLineNumberAssignmentsResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: Admin List Customer Line Number Assignments
+      tags:
+      - Admin Line Number Assignments
+    post:
+      consumes:
+      - application/json
+      description: Assigns each customer and line-number pair independently while
+        preserving request order. A processed batch returns HTTP 200 with one result
+        per item. Per-pair statuses are assigned, already_assigned, customer_not_found,
+        line_number_not_found, or internal_error.
+      parameters:
+      - description: Assignment batch payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.AdminLineNumberAssignmentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AdminLineNumberAssignmentBatchResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: Admin Assign Customer Line Numbers
+      tags:
+      - Admin Line Number Assignments
+  /api/v1/admin/line-number-assignments/{customer_id}:
+    delete:
+      description: Removes all line-number assignments owned by the given customer.
+        A customer with no assignments succeeds with removed_count set to zero.
+      parameters:
+      - description: Customer ID
+        in: path
+        name: customer_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.AdminClearLineNumberAssignmentsResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: Admin Clear Customer Line Number Assignments
+      tags:
+      - Admin Line Number Assignments
   /api/v1/admin/line-numbers/:
     get:
       description: Retrieve all line numbers

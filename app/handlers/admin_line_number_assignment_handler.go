@@ -126,7 +126,7 @@ func (h *AdminLineNumberAssignmentHandler) List(c fiber.Ctx) error {
 
 // Assign assigns customer line numbers in batch.
 // @Summary Admin Assign Customer Line Numbers
-// @Description Assigns each customer and line-number pair independently while preserving request order. Per-pair statuses are assigned, already_assigned, customer_not_found, line_number_not_found, or internal_error.
+// @Description Assigns each customer and line-number pair independently while preserving request order. A processed batch returns HTTP 200 with one result per item. Per-pair statuses are assigned, already_assigned, customer_not_found, line_number_not_found, or internal_error.
 // @Tags Admin Line Number Assignments
 // @Accept json
 // @Produce json
@@ -152,7 +152,7 @@ func (h *AdminLineNumberAssignmentHandler) Assign(c fiber.Ctx) error {
 
 // Deassign removes customer line number assignments in batch.
 // @Summary Admin Deassign Customer Line Numbers
-// @Description Removes each customer and line-number pair independently while preserving request order. Per-pair statuses are deassigned, already_deassigned, customer_not_found, line_number_not_found, or internal_error.
+// @Description Removes each customer and line-number pair independently while preserving request order. A processed batch returns HTTP 200 with one result per item. Per-pair statuses are deassigned, already_deassigned, customer_not_found, line_number_not_found, or internal_error.
 // @Tags Admin Line Number Assignments
 // @Accept json
 // @Produce json
@@ -178,7 +178,7 @@ func (h *AdminLineNumberAssignmentHandler) Deassign(c fiber.Ctx) error {
 
 // ClearForCustomer removes every line-number assignment for one customer.
 // @Summary Admin Clear Customer Line Number Assignments
-// @Description Removes all line-number assignments owned by the given customer. A customer with no assignments succeeds with removed set to zero.
+// @Description Removes all line-number assignments owned by the given customer. A customer with no assignments succeeds with removed_count set to zero.
 // @Tags Admin Line Number Assignments
 // @Param customer_id path int true "Customer ID"
 // @Produce json
