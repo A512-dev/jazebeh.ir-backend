@@ -8068,7 +8068,7 @@ const docTemplate = `{
         },
         "/api/v1/line-numbers/active": {
             "get": {
-                "description": "Returns each active line's usage_type (advertising or own_users) and price factor.",
+                "description": "Returns active line numbers assigned to the authenticated customer, including each line's usage_type (advertising or own_users) and price factor.",
                 "produces": [
                     "application/json"
                 ],

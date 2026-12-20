@@ -459,7 +459,7 @@ func (s *CampaignFlowImpl) prepareCampaignTestPreview(
 func (s *CampaignFlowImpl) reviewPreviewPricingFactors(ctx context.Context, campaign *models.Campaign) (*float64, *float64) {
 	line, segment := s.ReviewBilledFactors(ctx, campaign.ID)
 	if line == nil && campaign.Spec.Platform == models.CampaignPlatformSMS && s.lineNumberRepo != nil {
-		if value, err := s.fetchLineNumberPriceFactor(ctx, campaign.Spec.LineNumber); err == nil && value > 0 {
+		if value, err := s.fetchLineNumberPriceFactor(ctx, campaign.CustomerID, campaign.Spec.LineNumber); err == nil && value > 0 {
 			line = &value
 		}
 	}
@@ -746,6 +746,17 @@ func (s *CampaignFlowImpl) deliverCampaignTestPreviewAttempt(
 		current.ID == campaign.ID && current.UUID == campaign.UUID &&
 		current.CustomerID == attempt.CustomerID && canTestSendCampaign(current.Status) &&
 		currentFingerprint == attempt.InputFingerprint
+	if inputsMatch && platform == models.CampaignPlatformSMS && current != nil {
+		if _, accessErr := s.fetchAssignedLineNumber(ctx, current.CustomerID, current.Spec.LineNumber); accessErr != nil {
+			code := "LINE_NUMBER_UNAVAILABLE"
+			message := "Line number is unavailable"
+			if errors.Is(accessErr, ErrLineNumberNotAssigned) {
+				code = "LINE_NUMBER_NOT_ASSIGNED"
+				message = "Line number is not assigned to this customer"
+			}
+			return nil, campaignTestPreviewAttemptError(attempt, code, message, accessErr)
+		}
+	}
 	if inputsMatch && (preparation.LinePriceFactor != nil || preparation.SegmentFactor != nil) {
 		line, segment := s.reviewPreviewPricingFactors(ctx, current)
 		inputsMatch = previewPriceFactorEqual(preparation.LinePriceFactor, line) &&
@@ -788,6 +799,11 @@ func (s *CampaignFlowImpl) deliverCampaignTestPreviewAttempt(
 		dispatchRecipient string,
 		send func(context.Context) error,
 	) (entered bool, sendErr error) {
+		if platform == models.CampaignPlatformSMS {
+			if _, err := s.fetchAssignedLineNumber(sendCtx, campaign.CustomerID, campaign.Spec.LineNumber); err != nil {
+				return false, err
+			}
+		}
 		contacted = true
 		defer func() {
 			if recovered := recover(); recovered != nil {
@@ -866,6 +882,17 @@ func (s *CampaignFlowImpl) failCampaignTestPreviewDelivery(
 		errorCode = campaignTestPreviewDeliveryUnsafeCode
 		message = "campaign test delivery outcome is uncertain and will not be retried automatically"
 		baseErr = fmt.Errorf("%w: %v", ErrCampaignTestDeliveryUncertain, hardErr)
+	} else {
+		switch {
+		case errors.Is(hardErr, ErrLineNumberNotAssigned):
+			technicalCode = "LINE_NUMBER_NOT_ASSIGNED"
+			errorCode = "LINE_NUMBER_NOT_ASSIGNED"
+			message = "Line number is not assigned to this customer"
+		case errors.Is(hardErr, ErrLineNumberUnavailable):
+			technicalCode = "LINE_NUMBER_UNAVAILABLE"
+			errorCode = "LINE_NUMBER_UNAVAILABLE"
+			message = "Line number is unavailable"
+		}
 	}
 	recordCtx, recordCancel := campaignTestPreviewContext(ctx)
 	recordErr := s.previewAttemptRepo.RecordDelivery(recordCtx, attempt.ID, deliveryState, technicalCode)

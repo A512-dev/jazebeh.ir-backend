@@ -9,11 +9,13 @@ import (
 )
 
 type lineNumberPriceFactorRepoStub struct {
-	byValueResult  *models.LineNumber
-	byFilterResult []*models.LineNumber
-	updated        *models.LineNumber
-	batch          []*models.LineNumber
-	saved          *models.LineNumber
+	byValueResult    *models.LineNumber
+	byFilterResult   []*models.LineNumber
+	updated          *models.LineNumber
+	batch            []*models.LineNumber
+	saved            *models.LineNumber
+	listCustomerID   uint
+	listActiveByCust bool
 }
 
 func (s *lineNumberPriceFactorRepoStub) ByFilter(context.Context, models.LineNumberFilter, string, int, int) ([]*models.LineNumber, error) {
@@ -47,6 +49,16 @@ func (s *lineNumberPriceFactorRepoStub) ByUUID(context.Context, string) (*models
 
 func (s *lineNumberPriceFactorRepoStub) ByValue(context.Context, string) (*models.LineNumber, error) {
 	return s.byValueResult, nil
+}
+
+func (s *lineNumberPriceFactorRepoStub) ByValueForCustomer(context.Context, uint, string) (*models.LineNumber, error) {
+	return s.byValueResult, nil
+}
+
+func (s *lineNumberPriceFactorRepoStub) ListActiveByCustomerID(_ context.Context, customerID uint) ([]*models.LineNumber, error) {
+	s.listCustomerID = customerID
+	s.listActiveByCust = true
+	return s.byFilterResult, nil
 }
 
 func (s *lineNumberPriceFactorRepoStub) Update(_ context.Context, line *models.LineNumber) error {
@@ -223,11 +235,14 @@ func TestListActiveLineNumbersIncludesUsageType(t *testing.T) {
 		PriceFactor: 1.25,
 	}}}
 	flow := NewLineNumberFlow(repo)
-	result, err := flow.ListActiveLineNumbers(context.Background(), nil)
+	result, err := flow.ListActiveLineNumbers(context.Background(), 5, nil)
 	if err != nil {
 		t.Fatalf("ListActiveLineNumbers returned error: %v", err)
 	}
 	if len(result.Items) != 1 || result.Items[0].UsageType != string(models.LineNumberUsageOwnUsers) {
 		t.Fatalf("items = %+v, want one own_users line", result.Items)
+	}
+	if !repo.listActiveByCust || repo.listCustomerID != 5 {
+		t.Fatalf("line number list did not query customer scope: used=%t customer=%d", repo.listActiveByCust, repo.listCustomerID)
 	}
 }

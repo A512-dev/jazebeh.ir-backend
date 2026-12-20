@@ -513,6 +513,44 @@ func TestCampaignTestPreviewApprovedReviewSendsExactlyOnce(t *testing.T) {
 	}
 }
 
+func TestCampaignTestPreviewRejectsRevokedLineBeforeDeliveryClaim(t *testing.T) {
+	campaign := previewTestCampaign()
+	lineNumber := "10001"
+	campaign.Spec.LineNumber = &lineNumber
+	attempt := previewTestAttempt(t, campaign, "")
+	attempt.DeliveryState = models.CampaignReviewPreviewDeliveryNotStarted
+	fingerprint, err := campaignTestPreviewFingerprint(&campaign, attempt.Recipient)
+	if err != nil {
+		t.Fatalf("fingerprint: %v", err)
+	}
+	attempt.InputFingerprint = fingerprint
+	repo := &fakeCampaignTestPreviewRepo{attempt: attempt}
+	subject := &CampaignFlowImpl{
+		campaignRepo:       &previewTestCampaignRepo{campaign: &campaign},
+		previewAttemptRepo: repo,
+		lineNumberRepo:     &customerLineAccessStub{err: repository.ErrLineNumberNotAssigned},
+	}
+
+	response, err := subject.deliverCampaignTestPreviewAttempt(
+		context.Background(),
+		attempt,
+		&campaign,
+		models.CampaignPlatformSMS,
+		"+989121234567",
+		campaignTestPreviewPreparation{Body: "approved body"},
+		nil,
+	)
+	if response != nil {
+		t.Fatalf("revoked line response = %+v", response)
+	}
+	if got := previewTestError(t, err); got.Code != "LINE_NUMBER_NOT_ASSIGNED" {
+		t.Fatalf("revoked line code = %q, want LINE_NUMBER_NOT_ASSIGNED", got.Code)
+	}
+	if repo.claimDelivery != 0 || len(repo.recordedDelivery) != 0 {
+		t.Fatalf("revoked line claimed/recorded delivery: %d/%v", repo.claimDelivery, repo.recordedDelivery)
+	}
+}
+
 func TestFailCampaignTestPreviewDeliveryClassifiesProviderErrors(t *testing.T) {
 	campaign := previewTestCampaign()
 	cases := []struct {
@@ -736,6 +774,10 @@ type previewTestLineNumberRepo struct {
 }
 
 func (r *previewTestLineNumberRepo) ByValue(context.Context, string) (*models.LineNumber, error) {
+	return r.line, r.err
+}
+
+func (r *previewTestLineNumberRepo) ByValueForCustomer(context.Context, uint, string) (*models.LineNumber, error) {
 	return r.line, r.err
 }
 

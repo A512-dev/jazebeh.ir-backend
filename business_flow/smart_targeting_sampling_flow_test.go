@@ -130,6 +130,10 @@ func (s *smartTargetingLineNumberRepositoryStub) ByValue(_ context.Context, valu
 	return s.line, nil
 }
 
+func (s *smartTargetingLineNumberRepositoryStub) ByValueForCustomer(_ context.Context, _ uint, value string) (*models.LineNumber, error) {
+	return s.ByValue(context.Background(), value)
+}
+
 func (s *samplingSelectedTagRepositoryStub) ListAvailable(
 	_ context.Context,
 	bundleID uint,

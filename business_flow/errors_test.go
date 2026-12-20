@@ -107,6 +107,8 @@ func TestErrorSentinels(t *testing.T) {
 		{"BotNotFound", ErrBotNotFound, IsBotNotFound},
 		{"BotInactive", ErrBotInactive, IsBotInactive},
 		{"LineNumberNotFound", ErrLineNumberNotFound, IsLineNumberNotFound},
+		{"LineNumberUnavailable", ErrLineNumberUnavailable, IsLineNumberUnavailable},
+		{"LineNumberNotAssigned", ErrLineNumberNotAssigned, IsLineNumberNotAssigned},
 		{"SegmentPriceFactorNotFound", ErrSegmentPriceFactorNotFound, IsSegmentPriceFactorNotFound},
 		{"ShortLinkNotFound", ErrShortLinkNotFound, IsShortLinkNotFound},
 		{"CryptoRequestNotFound", ErrCryptoRequestNotFound, IsCryptoRequestNotFound},

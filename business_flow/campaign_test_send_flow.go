@@ -88,6 +88,18 @@ func (s *CampaignFlowImpl) SendCampaignTestMessage(
 	if content == "" {
 		return nil, NewBusinessError("CAMPAIGN_TEST_SEND_CONTENT_REQUIRED", "campaign content is required", ErrCampaignContentRequired)
 	}
+	if platform == models.CampaignPlatformSMS {
+		if campaign.Spec.LineNumber == nil || strings.TrimSpace(*campaign.Spec.LineNumber) == "" {
+			return nil, NewBusinessError(
+				"CAMPAIGN_LINE_NUMBER_REQUIRED",
+				"Line number is required for SMS campaigns",
+				ErrCampaignLineNumberRequired,
+			)
+		}
+		if _, err := s.fetchAssignedLineNumber(ctx, campaign.CustomerID, campaign.Spec.LineNumber); err != nil {
+			return nil, newLineNumberAccessBusinessError(err)
+		}
+	}
 
 	if s.previewReviewEnabled {
 		return s.sendReviewedCampaignTestMessage(ctx, req, customer, campaign, platform, metadata)
@@ -375,15 +387,13 @@ func (s *CampaignFlowImpl) deliverCampaignTestMessage(
 		if lineNumber == "" {
 			return nil, ErrCampaignLineNumberRequired
 		}
-		if _, err := s.fetchLineNumberPriceFactor(ctx, &lineNumber); err != nil {
-			return nil, err
-		}
-		line, err := s.lineNumberRepo.ByValue(ctx, lineNumber)
+		line, err := s.fetchAssignedLineNumber(ctx, campaign.CustomerID, &lineNumber)
 		if err != nil {
 			return nil, err
 		}
-		if line == nil {
-			return nil, ErrLineNumberNotFound
+		ensureAssigned := func(sendCtx context.Context) error {
+			_, err := s.fetchAssignedLineNumber(sendCtx, campaign.CustomerID, &lineNumber)
+			return err
 		}
 		provider := models.SMSProvider(strings.ToLower(strings.TrimSpace(string(line.Provider))))
 		if provider == "" {
@@ -407,7 +417,13 @@ func (s *CampaignFlowImpl) deliverCampaignTestMessage(
 			if customerID <= 0 {
 				return nil, fmt.Errorf("Candoo campaign test send requires a positive customer id")
 			}
+			if err := ensureAssigned(ctx); err != nil {
+				return nil, err
+			}
 			if _, err := dispatch(baseCtx, platform, recipient, func(sendCtx context.Context) error {
+				if err := ensureAssigned(sendCtx); err != nil {
+					return err
+				}
 				s.logTestSendProxyUsage(platform, recipient)
 				resp, err := client.SendBatch(sendCtx, lineNumber, []scheduler.SMSProviderMessage{{
 					Recipient:          recipient,
@@ -433,7 +449,13 @@ func (s *CampaignFlowImpl) deliverCampaignTestMessage(
 		if err != nil {
 			return nil, err
 		}
+		if err := ensureAssigned(ctx); err != nil {
+			return nil, err
+		}
 		if _, err := dispatch(baseCtx, platform, recipient, func(sendCtx context.Context) error {
+			if err := ensureAssigned(sendCtx); err != nil {
+				return err
+			}
 			s.logTestSendProxyUsage(platform, recipient)
 			resp, err := client.SendBatch(sendCtx, lineNumber, []scheduler.PayamSMSItem{{
 				Recipient:  recipient,

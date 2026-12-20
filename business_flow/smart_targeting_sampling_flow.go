@@ -191,9 +191,9 @@ func (s *CampaignFlowImpl) frozenCandooSmartTargetingTestSamplingIntent(
 	if s.lineNumberRepo == nil || campaign.Spec.LineNumber == nil {
 		return nil, ErrSmartTargetingTestPreviewRequired
 	}
-	line, err := s.lineNumberRepo.ByValue(ctx, strings.TrimSpace(*campaign.Spec.LineNumber))
+	line, err := s.lineNumberRepo.ByValueForCustomer(ctx, campaign.CustomerID, strings.TrimSpace(*campaign.Spec.LineNumber))
 	if err != nil {
-		return nil, err
+		return nil, lineNumberAccessBusinessError(err)
 	}
 	if line == nil || line.Provider != models.SMSProviderCandoo {
 		return nil, ErrSmartTargetingTestPreviewRequired

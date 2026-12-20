@@ -72,7 +72,7 @@ type ActiveLineNumberItem struct {
 	PriceFactor float64 `json:"price_factor"`
 }
 
-// ListActiveLineNumbersResponse wraps the active line numbers list for customers
+// ListActiveLineNumbersResponse wraps the active line numbers assigned to the authenticated customer
 type ListActiveLineNumbersResponse struct {
 	Message string                 `json:"message"`
 	Items   []ActiveLineNumberItem `json:"items"`
