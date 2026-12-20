@@ -37,40 +37,41 @@ type Router interface {
 
 // FiberRouter implements Router using Fiber v3
 type FiberRouter struct {
-	app                            *fiber.App
-	developmentOrigins             []string
-	mockPayments                   bool
-	authHandler                    handlers.AuthHandlerInterface
-	bundleHandler                  handlers.BundleHandlerInterface
-	campaignHandler                handlers.CampaignHandlerInterface
-	paymentHandler                 handlers.PaymentHandlerInterface
-	paymentAdminHandler            handlers.PaymentAdminHandlerInterface
-	agencyHandler                  handlers.AgencyHandlerInterface
-	authMiddleware                 *middleware.AuthMiddleware
-	authzMiddleware                *middleware.AuthorizationMiddleware
-	authAdminHandler               handlers.AuthAdminHandlerInterface
-	authBotHandler                 handlers.AuthBotHandlerInterface
-	campaignAdminHandler           handlers.CampaignAdminHandlerInterface
-	lineNumberHandler              handlers.LineNumberHandlerInterface
-	lineNumberAdminHandler         handlers.LineNumberAdminHandlerInterface
-	segmentPriceFactorAdminHandler handlers.SegmentPriceFactorAdminHandlerInterface
-	platformBasePriceAdminHandler  handlers.PlatformBasePriceAdminHandlerInterface
-	platformBasePriceHandler       handlers.PlatformBasePriceHandlerInterface
-	segmentPriceFactorHandler      handlers.SegmentPriceFactorHandlerInterface
-	adminCustomerManagementHandler handlers.AdminCustomerManagementHandlerInterface
-	campaignBotHandler             handlers.CampaignBotHandlerInterface
-	ticketHandler                  handlers.TicketHandlerInterface
-	shortLinkBotHandler            handlers.ShortLinkBotHandlerInterface
-	shortLinkHandler               handlers.ShortLinkHandlerInterface
-	shortLinkAdminHandler          handlers.ShortLinkAdminHandlerInterface
-	cryptoPaymentHandler           handlers.CryptoPaymentHandlerInterface
-	profileHandler                 handlers.ProfileHandlerInterface
-	multimediaHandler              handlers.MultimediaHandlerInterface
-	multimediaAdminHandler         handlers.MultimediaAdminHandlerInterface
-	multimediaBotHandler           handlers.MultimediaBotHandlerInterface
-	platformSettingsHandler        handlers.PlatformSettingsHandlerInterface
-	platformSettingsAdminHandler   handlers.PlatformSettingsAdminHandlerInterface
-	accessControlHandler           handlers.AccessControlHandlerInterface
+	app                              *fiber.App
+	developmentOrigins               []string
+	mockPayments                     bool
+	authHandler                      handlers.AuthHandlerInterface
+	bundleHandler                    handlers.BundleHandlerInterface
+	campaignHandler                  handlers.CampaignHandlerInterface
+	paymentHandler                   handlers.PaymentHandlerInterface
+	paymentAdminHandler              handlers.PaymentAdminHandlerInterface
+	agencyHandler                    handlers.AgencyHandlerInterface
+	authMiddleware                   *middleware.AuthMiddleware
+	authzMiddleware                  *middleware.AuthorizationMiddleware
+	authAdminHandler                 handlers.AuthAdminHandlerInterface
+	authBotHandler                   handlers.AuthBotHandlerInterface
+	campaignAdminHandler             handlers.CampaignAdminHandlerInterface
+	lineNumberHandler                handlers.LineNumberHandlerInterface
+	lineNumberAdminHandler           handlers.LineNumberAdminHandlerInterface
+	segmentPriceFactorAdminHandler   handlers.SegmentPriceFactorAdminHandlerInterface
+	platformBasePriceAdminHandler    handlers.PlatformBasePriceAdminHandlerInterface
+	platformBasePriceHandler         handlers.PlatformBasePriceHandlerInterface
+	segmentPriceFactorHandler        handlers.SegmentPriceFactorHandlerInterface
+	adminCustomerManagementHandler   handlers.AdminCustomerManagementHandlerInterface
+	adminLineNumberAssignmentHandler handlers.AdminLineNumberAssignmentHandlerInterface
+	campaignBotHandler               handlers.CampaignBotHandlerInterface
+	ticketHandler                    handlers.TicketHandlerInterface
+	shortLinkBotHandler              handlers.ShortLinkBotHandlerInterface
+	shortLinkHandler                 handlers.ShortLinkHandlerInterface
+	shortLinkAdminHandler            handlers.ShortLinkAdminHandlerInterface
+	cryptoPaymentHandler             handlers.CryptoPaymentHandlerInterface
+	profileHandler                   handlers.ProfileHandlerInterface
+	multimediaHandler                handlers.MultimediaHandlerInterface
+	multimediaAdminHandler           handlers.MultimediaAdminHandlerInterface
+	multimediaBotHandler             handlers.MultimediaBotHandlerInterface
+	platformSettingsHandler          handlers.PlatformSettingsHandlerInterface
+	platformSettingsAdminHandler     handlers.PlatformSettingsAdminHandlerInterface
+	accessControlHandler             handlers.AccessControlHandlerInterface
 }
 
 func developmentCORSOrigins(environment string, configured []string) []string {
@@ -100,6 +101,7 @@ func NewFiberRouter(
 	platformBasePriceHandler handlers.PlatformBasePriceHandlerInterface,
 	segmentPriceFactorHandler handlers.SegmentPriceFactorHandlerInterface,
 	adminCustomerManagemetHandler handlers.AdminCustomerManagementHandlerInterface,
+	adminLineNumberAssignmentHandler handlers.AdminLineNumberAssignmentHandlerInterface,
 	campaignBotHandler handlers.CampaignBotHandlerInterface,
 	ticketHandler handlers.TicketHandlerInterface,
 	shortLinkBotHandler handlers.ShortLinkBotHandlerInterface,
@@ -139,40 +141,41 @@ func NewFiberRouter(
 	})
 
 	return &FiberRouter{
-		app:                            app,
-		developmentOrigins:             developmentCORSOrigins(environment, securityCfg.AllowedOrigins),
-		mockPayments:                   mockPayments,
-		authHandler:                    authHandler,
-		bundleHandler:                  bundleHandler,
-		campaignHandler:                campaignHandler,
-		paymentHandler:                 paymentHandler,
-		paymentAdminHandler:            paymentAdminHandler,
-		agencyHandler:                  agencyHandler,
-		authMiddleware:                 authMiddleware,
-		authzMiddleware:                authzMiddleware,
-		authAdminHandler:               authAdminHandler,
-		authBotHandler:                 authBotHandler,
-		campaignAdminHandler:           campaignAdminHandler,
-		lineNumberHandler:              lineNumberHandler,
-		lineNumberAdminHandler:         lineNumberAdminHandler,
-		segmentPriceFactorAdminHandler: segmentPriceFactorAdminHandler,
-		platformBasePriceAdminHandler:  platformBasePriceAdminHandler,
-		platformBasePriceHandler:       platformBasePriceHandler,
-		segmentPriceFactorHandler:      segmentPriceFactorHandler,
-		adminCustomerManagementHandler: adminCustomerManagemetHandler,
-		campaignBotHandler:             campaignBotHandler,
-		ticketHandler:                  ticketHandler,
-		shortLinkBotHandler:            shortLinkBotHandler,
-		shortLinkHandler:               shortLinkHandler,
-		shortLinkAdminHandler:          shortLinkAdminHandler,
-		cryptoPaymentHandler:           cryptoPaymentHandler,
-		profileHandler:                 profileHandler,
-		multimediaHandler:              multimediaHandler,
-		multimediaAdminHandler:         multimediaAdminHandler,
-		multimediaBotHandler:           multimediaBotHandler,
-		platformSettingsHandler:        platformSettingsHandler,
-		platformSettingsAdminHandler:   platformSettingsAdminHandler,
-		accessControlHandler:           accessControlHandler,
+		app:                              app,
+		developmentOrigins:               developmentCORSOrigins(environment, securityCfg.AllowedOrigins),
+		mockPayments:                     mockPayments,
+		authHandler:                      authHandler,
+		bundleHandler:                    bundleHandler,
+		campaignHandler:                  campaignHandler,
+		paymentHandler:                   paymentHandler,
+		paymentAdminHandler:              paymentAdminHandler,
+		agencyHandler:                    agencyHandler,
+		authMiddleware:                   authMiddleware,
+		authzMiddleware:                  authzMiddleware,
+		authAdminHandler:                 authAdminHandler,
+		authBotHandler:                   authBotHandler,
+		campaignAdminHandler:             campaignAdminHandler,
+		lineNumberHandler:                lineNumberHandler,
+		lineNumberAdminHandler:           lineNumberAdminHandler,
+		segmentPriceFactorAdminHandler:   segmentPriceFactorAdminHandler,
+		platformBasePriceAdminHandler:    platformBasePriceAdminHandler,
+		platformBasePriceHandler:         platformBasePriceHandler,
+		segmentPriceFactorHandler:        segmentPriceFactorHandler,
+		adminCustomerManagementHandler:   adminCustomerManagemetHandler,
+		adminLineNumberAssignmentHandler: adminLineNumberAssignmentHandler,
+		campaignBotHandler:               campaignBotHandler,
+		ticketHandler:                    ticketHandler,
+		shortLinkBotHandler:              shortLinkBotHandler,
+		shortLinkHandler:                 shortLinkHandler,
+		shortLinkAdminHandler:            shortLinkAdminHandler,
+		cryptoPaymentHandler:             cryptoPaymentHandler,
+		profileHandler:                   profileHandler,
+		multimediaHandler:                multimediaHandler,
+		multimediaAdminHandler:           multimediaAdminHandler,
+		multimediaBotHandler:             multimediaBotHandler,
+		platformSettingsHandler:          platformSettingsHandler,
+		platformSettingsAdminHandler:     platformSettingsAdminHandler,
+		accessControlHandler:             accessControlHandler,
 	}
 }
 
@@ -434,6 +437,16 @@ func (r *FiberRouter) SetupRoutes() {
 	adminCustomers.Get("/:customer_id", r.adminCustomerManagementHandler.GetCustomerWithCampaigns)
 	adminCustomers.Post("/active-status", r.adminCustomerManagementHandler.SetCustomerActiveStatus)
 	adminCustomers.Get("/:customer_id/discounts", r.adminCustomerManagementHandler.GetCustomerDiscountsHistory)
+
+	// Admin customer line-number assignments
+	adminLineNumberAssignments := api.Group("/admin/line-number-assignments")
+	adminLineNumberAssignments.Use(r.authMiddleware.AdminAuthenticate())
+	adminLineNumberAssignments.Use(func(c fiber.Ctx) error { return middleware.RequireAdminAuth(c) })
+	adminLineNumberAssignments.Use(r.authzMiddleware.AdminAuthorize())
+	adminLineNumberAssignments.Get("/", r.adminLineNumberAssignmentHandler.List)
+	adminLineNumberAssignments.Post("/", r.adminLineNumberAssignmentHandler.Assign)
+	adminLineNumberAssignments.Delete("/", r.adminLineNumberAssignmentHandler.Deassign)
+	adminLineNumberAssignments.Delete("/:customer_id", r.adminLineNumberAssignmentHandler.ClearForCustomer)
 
 	// Line numbers
 	lineNumbers := api.Group("/line-numbers")

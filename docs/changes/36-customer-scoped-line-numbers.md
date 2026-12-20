@@ -51,3 +51,13 @@ starting an isolated PostgreSQL instance was blocked by the sandbox.
   rejects overflowing offsets. Clear responses use `removed_count`.
 - Added focused flow tests. Tests and Graphify were not run for this batch at
   the user's request.
+
+## Assignment HTTP endpoints
+
+- Wired list, batch assign, batch deassign and clear-by-customer handlers to the
+  existing admin authentication and authorization middleware. A dedicated
+  authorization policy is still needed before the routes are accessible.
+- Validates input and pagination, returns ordered batch results with HTTP 200
+  even when individual items have internal errors, and maps clear errors to 404
+  or 500. Clear responses report `removed_count`.
+- Added handler coverage. Tests and Graphify were not run at the user's request.

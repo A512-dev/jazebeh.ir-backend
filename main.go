@@ -486,6 +486,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	depositReceiptRepo := repository.NewDepositReceiptRepository(db)
 	adminRepo := repository.NewAdminRepository(db)
 	lineNumberRepo := repository.NewLineNumberRepository(db)
+	customerLineNumberRepo := repository.NewCustomerLineNumberRepository(db)
 	botRepo := repository.NewBotRepository(db)
 	audienceProfileRepo := repository.NewAudienceProfileRepository(db)
 	tagRepo := repository.NewTagRepository(db)
@@ -844,6 +845,8 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 
 	adminLineNumberFlow := businessflow.NewAdminLineNumberFlow(lineNumberRepo, db, auditRepo)
 
+	adminLineNumberAssignmentFlow := businessflow.NewAdminLineNumberAssignmentFlow(customerLineNumberRepo)
+
 	adminCustomerManagementFlow := businessflow.NewAdminCustomerManagementFlow(
 		customerRepo,
 		campaignRepo,
@@ -971,6 +974,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	lineNumberHandler := handlers.NewLineNumberHandler(lineNumberFlow)
 	lineNumberAdminHandler := handlers.NewLineNumberAdminHandler(adminLineNumberFlow)
 	adminCustomerManagementHandler := handlers.NewAdminCustomerManagementHandler(adminCustomerManagementFlow)
+	adminLineNumberAssignmentHandler := handlers.NewAdminLineNumberAssignmentHandler(adminLineNumberAssignmentFlow)
 	campaignBotHandler := handlers.NewCampaignBotHandler(botCampaignFlow)
 	shortLinkBotHandler := handlers.NewShortLinkBotHandler(botShortLinkFlow)
 	shortLinkHandler := handlers.NewShortLinkHandler(shortLinkVisitFlow)
@@ -1019,6 +1023,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		platformBasePriceHandler,
 		segmentPriceFactorHandler,
 		adminCustomerManagementHandler,
+		adminLineNumberAssignmentHandler,
 		campaignBotHandler,
 		ticketHandler,
 		shortLinkBotHandler,
