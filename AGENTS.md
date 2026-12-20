@@ -11,11 +11,14 @@ This repository is a Go backend for the Jazebeh campaign platform. `main.go` wir
 - `make build` builds `bin/yamata-no-orochi`.
 - `make ci-test-unit` runs the maintained database-independent Go test subset with race detection; `go test ./business_flow/...` targets a package tree.
 - `make fmt`, `make vet`, and `make lint` format Go code, run static checks, and invoke `golangci-lint` respectively.
-- `make swag` regenerates Swagger output; review generated changes before committing.
+- `make swag` regenerates Swagger output; review generated changes before committing. 
 
 ## Coding Style & Testing
 
 Use `gofmt` formatting and standard Go naming: exported identifiers use PascalCase, unexported identifiers use camelCase, and package names are short and lowercase. Follow existing layer boundaries and pass `context.Context` through request and database operations. Name tests `TestBehavior` in `*_test.go`, and prefer table-driven cases where useful. Add focused tests for behavior changes, including failure paths; run integration tests only with appropriately isolated PostgreSQL and Redis instances. No repository-wide coverage threshold is documented.
+
+Use the commands to generate the swagger and the docs.go edits, check them after using this to see if they are done correctly. try your best to not edit the swagger and docs.go files yourself.
+
 
 ## Layer Boundaries
 
