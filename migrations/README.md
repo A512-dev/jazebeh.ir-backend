@@ -13,11 +13,12 @@ Orochi. The current schema head is:
 0186_add_campaign_review_auto_approval_audit.sql
 0187_raise_transaction_invoice_number_floor.sql
 0188_create_customer_line_numbers.sql
+0188_external_short_link_click_dead_letters.sql
 0189_add_persiafava_sms_provider.sql
 0190_restore_sms_server_id_limit.sql
 ```
 
-There are 192 numbered up files and 188 numbered down files. Both aggregate
+There are 193 numbered up files and 189 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -29,13 +30,15 @@ NNNN_description.sql
 NNNN_description_down.sql
 ```
 
-The history has two duplicate ordinals, so the complete filename—not only the
+The history has three duplicate ordinals, so the complete filename—not only the
 number—is the migration identity:
 
 - `0024_create_sheba_number_on_customers`
 - `0024_create_system_company_and_wallet`
 - `0104_create_sent_rubika_messages`
 - `0104_create_splus_status_results`
+- `0188_create_customer_line_numbers`
+- `0188_external_short_link_click_dead_letters`
 
 New changes should use the next unused ordinal (`0191` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
@@ -44,8 +47,8 @@ corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 192 up files.
-[`run_all_down.sql`](run_all_down.sql) includes all 188 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 193 up files.
+[`run_all_down.sql`](run_all_down.sql) includes all 189 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.
@@ -100,6 +103,13 @@ API and isolated scheduler, and runs topology/schema checks.
 repository-root `.migration_tracker_beta`. That file is operational state, not
 a database table and not independent proof of the database schema. The script
 sorts complete filenames, which correctly handles the duplicate ordinals.
+
+When branches add migrations before an existing tracker position, filename ordering
+cannot prove those migrations ran. In particular, deployments that applied either
+`0188` branch before this merge must verify both `customer_line_numbers` and
+`external_short_link_click_dead_letters` independently. If either is missing,
+follow the individual-migration procedure below before deploying the merged code;
+do not move the tracker backwards or replay the full manifest.
 
 Do not delete or fabricate `.migration_tracker_beta`. If it is missing on a
 non-empty database, the initializer refuses to replay the history against that
@@ -457,3 +467,7 @@ migration backfills every existing customer/line pair, including inactive lines,
 up to fixed customer and line-number ID cutoffs with `ON CONFLICT DO NOTHING`.
 Rows created after those cutoffs are therefore not auto-assigned and require an
 explicit assignment. The down migration drops the table and every assignment.
+
+### `0188` external short-link click dead letters
+
+Retains rejected events during click import. The down migration drops the dead-letter table.

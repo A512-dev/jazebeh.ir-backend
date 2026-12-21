@@ -574,11 +574,16 @@
 \echo 'Running 0188_create_customer_line_numbers.sql...'
 \i migrations/0188_create_customer_line_numbers.sql
 
+\echo 'Running 0188_external_short_link_click_dead_letters.sql...'
+\i migrations/0188_external_short_link_click_dead_letters.sql
+
 \echo 'Running 0189_add_persiafava_sms_provider.sql...'
 \i migrations/0189_add_persiafava_sms_provider.sql
 
-\echo 'All migrations completed successfully!'
-\echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.' 
+
 
 \echo 'Running 0190_restore_sms_server_id_limit.sql...'
 \i migrations/0190_restore_sms_server_id_limit.sql
+
+\echo 'All migrations completed successfully!'
+\echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.'

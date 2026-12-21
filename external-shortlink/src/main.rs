@@ -18,8 +18,6 @@ async fn main() -> Result<()> {
         bind_address = %settings.bind_addr,
         pool_max_size = settings.pool_max_size,
         cache_max_entries = settings.cache_max_entries,
-        spool_max_events = settings.spool_max_events,
-        spool_max_bytes = settings.spool_max_bytes,
         "starting external short-link service"
     );
     let state = AppState::initialize(settings).await.map_err(|error| {
