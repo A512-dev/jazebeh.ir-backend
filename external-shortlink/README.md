@@ -17,11 +17,6 @@ sudo ./scripts/deploy-debian-12.sh \
   --configure-ufw
 ```
 
-`--production-ip 'THE_PRODUCTION_EGRESS_IP'` is optional. Supply it when the
-production host has a fixed egress IP to restrict `/api/` at Nginx; omit it
-when that address changes, in which case `/api/` relies on bearer-token
-authentication alone.
-
 The token file is mode `0600`, contains the exact 32+-character URL-safe token
 configured on the production host, and is never printed by the script. The script verifies the
 Debian release, `debian` deployment account, checkout location, and host
@@ -34,17 +29,30 @@ capacity before making deployment changes.
 - **Mappings:** PostgreSQL is the source of truth. Its unique code index plus
   a post-insert conflict check make immutable code-to-destination writes
   race-safe without serializing unrelated batches, and mappings are held in a
-  bounded concurrent cache. A cache hit remains
-  redirectable while PostgreSQL is unavailable.
-- **Click durability:** every click has a UUID idempotency key. Fast
-  PostgreSQL writes fall back to a local SQLite WAL spool when they fail or
-  exceed the strict timeout. A worker inserts the batch transactionally before
-  deleting it from the spool, so replay cannot duplicate events. Capacity is
-  tracked from queued payload bytes rather than SQLite file allocation; corrupt
-  records are quarantined instead of blocking later replay.
-- **Click import:** PostgreSQL assigns the increasing `BIGSERIAL click_id`.
-  Production fetches pages with `after_id`, commits its own import cursor, then
+  bounded concurrent cache. A cache hit avoids a mapping lookup, but click
+  persistence remains fail-closed when PostgreSQL is unavailable.
+- **Click durability:** every click has a UUID idempotency key and is committed
+  transactionally to PostgreSQL before a redirect is returned. PostgreSQL is
+  the only durable store; an unavailable database yields `503`, never an
+  untracked redirect.
+- **Partition safety net:** `clicks_v2` keeps a default partition, so a click is
+  never rejected because the partition for its UTC day is missing. Day
+  partitions in a rolling window are what retention drops; the default partition
+  is drained, never dropped, and holds clicks only while the window is behind.
+- **Click retention:** one setting, `EXTERNAL_SHORTLINK_ACK_RETENTION_DAYS`,
+  governs the whole click store: the service purges legacy `clicks` rows with
+  it, and the daily maintenance unit uses the same value for day partitions and
+  `click_event_dedup` rows.
+- **Click import:** PostgreSQL assigns the increasing `click_id`. Production
+  fetches pages with `after_id`, commits its own import cursor, then
   acknowledges the highest committed ID. Acknowledgements are idempotent.
+  Pages are served strictly increasing and de-duplicated. A page that repeats,
+  lowers, or omits an ID cannot stall the cursor: the affected rows are
+  quarantined with their payload in `external_short_link_click_dead_letters`
+  and the cursor advances past everything the page accounted for. A click ID
+  held by both the legacy and partitioned tables is served from the partitioned
+  table only and logged as a collision, because one click ID identifies one
+  click.
 - **Operations:** `/healthz`, `/readyz`, and Prometheus `/metrics` are exposed
   only through the proxy configuration. Structured JSON service logs go to
   journald; Nginx writes matching JSON access records and PostgreSQL emits a
@@ -94,6 +102,11 @@ sudoedit /root/external-shortlink-api-token
 # Optional: generate a suitable value before configuring both systems.
 openssl rand -hex 32
 ```
+
+For the first upgrade from the SQLite-backed service, deploy during a traffic-free
+window. Before replacing the binary or applying the schema, the deploy script
+checks the configured SQLite queue. If clicks are pending, the legacy service
+can continue replaying them into PostgreSQL. Retry deployment after it drains.
 
 Deploy for the first time. Add `--production-ip 'THE_PRODUCTION_EGRESS_IP'`
 when the production host has a stable egress address and `/api/` should be
@@ -301,10 +314,9 @@ Copy the resulting backup files to encrypted off-host storage and test restore
 procedures on a non-production host. Do not overwrite a live PostgreSQL volume
 or spool as an ad-hoc recovery action.
 
-The process starts when PostgreSQL is down so that existing cached mappings can
-continue to redirect after a transient outage. On initial cold start without a
-database connection, unknown mappings return `503` until PostgreSQL recovers;
-it never invents a destination.
+The process starts when PostgreSQL is down so cached mappings can be resolved
+after recovery. It returns `503` until PostgreSQL can durably record the click;
+it never emits an untracked redirect or invents a destination.
 
 ## API contract
 
@@ -312,7 +324,8 @@ The Rust rewrite keeps the API consumed by Yamata unchanged.
 
 | Endpoint | Authentication | Purpose |
 | --- | --- | --- |
-| `GET /{code}` | public | `302` redirect and an asynchronous durable click write |
+| `GET /{code}` | public | `302` redirect only after its click is durably committed |
+| `HEAD /{code}` | public | the same `302` without recording a click |
 | `GET /healthz` | public through Nginx | process liveness |
 | `GET /readyz` | public through Nginx | PostgreSQL readiness |
 | `GET /metrics` | monitoring IP allowlist | Prometheus metrics |
@@ -325,6 +338,11 @@ It accepts metadata refreshes for the same destination and returns
 `{"persisted", "created", "existing"}`. Admin request bodies are capped by
 `EXTERNAL_SHORTLINK_MAX_ADMIN_BODY_BYTES`; batches are capped by
 `EXTERNAL_SHORTLINK_ADMIN_BATCH_MAX_LINKS`.
+
+`HEAD /{code}` resolves the destination and returns the same `302` but never
+records a click: probes, link unfurlers and prefetchers send HEAD, and they are
+not clicks. It also needs no durable write, so a cached mapping keeps answering
+HEAD while the click store is unavailable.
 
 ## Development
 
@@ -357,11 +375,13 @@ to `/etc/external-shortlink.env` on the external host. The required values are:
 - `EXTERNAL_SHORTLINK_API_TOKEN` — at least 32 URL-safe characters
   (`A-Z`, `a-z`, `0-9`, `.`, `_`, `~`, `-`); this must exactly match the
   production application's token.
+- `EXTERNAL_SHORTLINK_ACK_RETENTION_DAYS` — acknowledged click retention in
+  days (default `7`). Partitions, deduplication rows, and legacy click rows all
+  follow this single value; the deployment refuses to start the maintenance unit
+  with anything but a positive integer.
 
-All remaining variables in the example retain the former service’s names and
-defaults. `EXTERNAL_SHORTLINK_BIND_ADDR` defaults to `127.0.0.1:8081`; do not
-bind it publicly. The spool path must be writable by the `external-shortlink`
-service account and live on durable local storage.
+`EXTERNAL_SHORTLINK_BIND_ADDR` defaults to `127.0.0.1:8081`; do not bind it
+publicly.
 
 `EXTERNAL_SHORTLINK_CACHE_MAX_ENTRIES` and
 `EXTERNAL_SHORTLINK_CACHE_PRELOAD_ENTRIES` may each be set as high as 200,000;
@@ -373,15 +393,16 @@ For an existing installation, add
 `EXTERNAL_SHORTLINK_DB_LOCK_TIMEOUT_SECONDS=10` to
 `/etc/external-shortlink.env` before deploying this version. This is separate
 from the command timeout so transient PostgreSQL lock holders get a bounded
-chance to clear. The default spool-operation wait is now 30 seconds; set
-`EXTERNAL_SHORTLINK_SPOOL_OPERATION_TIMEOUT_SECONDS` only when a different
-durability-versus-redirect-latency trade-off is required.
+chance to clear. Also make sure `EXTERNAL_SHORTLINK_ACK_RETENTION_DAYS` is set
+there: the deployment now refuses to deploy without it, and the partition
+maintenance unit refuses to run without it, because it is the one setting that
+governs click retention for partitions, deduplication rows, and legacy rows.
 
-The production example reserves up to 48 GiB for the click spool and caps it
-at 20 million events, leaving roughly 27 GB on a 75 GB host for PostgreSQL,
-the operating system, and growth. Alert before the spool reaches either limit;
-no finite local disk allocation can guarantee retention during an indefinitely
-long PostgreSQL outage.
+Acknowledged clicks are retained for `EXTERNAL_SHORTLINK_ACK_RETENTION_DAYS`
+days. The installed disk guard emits a critical alert and stops redirects when
+filesystem usage reaches 90%. Configure host monitoring to alert on `external-shortlink-disk-guard`
+journald errors and expand storage; the guard never deletes retained click
+events.
 
 ## PostgreSQL maintenance
 
@@ -389,6 +410,34 @@ The deployment applies the idempotent `schema.sql` file on every release. Its
 retention index is built with `CREATE INDEX CONCURRENTLY`, so deploying the
 retention-query improvement does not block redirect traffic. Do not wrap that
 file in a transaction.
+
+`maintain-click-partitions.sql` runs daily through
+`external-shortlink-partitions.timer` as the PostgreSQL administrator, because
+the runtime role deliberately has no DDL privileges. It keeps the default
+partition present, creates the rolling day-partition window, relocates clicks
+the default partition already holds for those days (PostgreSQL refuses to attach
+a range while its default holds rows in that range), drops only day partitions
+whose rows production has acknowledged and whose day is outside the retention
+window, prunes deduplication rows on the same retention, and warns when clicks
+remain in the default partition. One day failing to create never stops the rest
+of the window, because the default partition serves those clicks meanwhile.
+
+The schema import itself tolerates an uncreatable day partition for the same
+reason: it warns, keeps the rows in the default partition, and lets the
+maintenance unit relocate them rather than failing a deployment.
+
+Partition privileges need no per-day attention. Every statement names the
+`clicks_v2` parent, and PostgreSQL checks privileges on the table named in the
+statement, so a day partition created by any role - including a manual
+`CREATE TABLE ... PARTITION OF` run as the bootstrap superuser - is immediately
+usable by the runtime role as long as the parent grant exists. The deployment
+grants are applied by `deploy/postgres-init/20-runtime-role.sh`, and the
+maintenance SQL re-asserts the same click-store grants (the partitioned parent,
+the legacy table, the deduplication table, the acknowledgement row, `links`, and
+the click-ID sequence) on every run, so a revoked parent grant is repaired
+without a deployment. Should a privilege problem still break the click store,
+the service reports it as a named `permission_denied` fault with the action to
+take instead of a generic persistence failure.
 
 After deploying this version to an existing installation with a large `links`
 table, run the following once during normal operation to reclaim reusable
@@ -419,35 +468,45 @@ EXTERNAL_SHORTLINK_MAPPING_PARALLELISM=4
 EXTERNAL_SHORTLINK_CLICK_PAGE_SIZE=1000
 ```
 
-The production server needs egress to the external host on `443`. When
-`--production-ip` is supplied, the Nginx configuration allows `/api/` only
-from that fixed egress address. Without it, the bearer token is the API's only
-access control. Client-certificate settings on the production client require a
-separately configured Nginx mTLS policy and are not enabled by this deployment
-script.
-Never expose the external PostgreSQL port, its API token, or its SQLite spool
-to the public internet.
+The production server needs egress to the external host on `443`. Nginx allows
+`/api/` only from the configured fixed egress address. Client-certificate
+settings on the production client require a separately configured Nginx mTLS
+policy and are not enabled by this deployment script.
+Never expose the external PostgreSQL port or its API token to the public
+internet.
 
 ## Failure drills and monitoring
 
 Before a real cutover, use a non-production node to test a cache-hot redirect,
-then stop PostgreSQL. Confirm the redirect stays `302`, spool metrics increase,
-and events become fetchable after PostgreSQL restarts. Also test a mapping
-conflict, restart with a non-empty spool, a full-spool alert, and multi-page
-click import.
+then stop PostgreSQL. Confirm the redirect returns `503`, no untracked redirect
+is emitted, and normal redirects resume after PostgreSQL restarts. Also test a
+mapping conflict and multi-page click import.
 
 Alert on redirect 5xx/unknown-code rates and latency; PostgreSQL failures;
-spool event count, bytes, oldest age, and rejected writes; mapping upload
-failure; click import staleness; VM disk/inodes; TLS expiry; and endpoint
-availability from the actual target networks. A single standalone VM remains a
-single failure domain; introduce a second node only with separate click sources
-or click-ID namespaces.
+mapping upload failure; click import staleness; PostgreSQL disk/inodes; TLS
+expiry; and endpoint availability from the actual target networks. Also alert on
+`external_shortlink_default_partition_backlog` (clicks are landing in the default
+partition, so the partition window is behind and retention cannot drop them) and
+on any increase of `external_shortlink_click_store_fault_total`, whose `reason`
+label names a deployment fault rather than a transient database problem:
+`missing_partition` (apply the deployment schema) or `permission_denied` (run the
+partition maintenance unit or deploy to reconcile grants). Both are logged with
+the action to take. A single standalone VM remains a single failure domain;
+introduce a second node only with separate click sources or click-ID namespaces.
 
-The processor writes structured journald events for startup configuration,
-cache preloads, mapping batches, replay deferral/drain, spool quarantine and
-compaction, and click-cursor acknowledgements. It deliberately omits URLs,
-tokens, client IPs, user agents, and phone numbers. Repeated spool-write
-failures are rate-limited; use the Prometheus counters for their full volume.
+The processor writes structured journald events for every unexpected redirect
+outcome: invalid or missing mapping, lookup timeout/failure, every failed click
+write attempt, final withheld redirect, and an invalid redirect header after a
+click commit. Persisted successful redirects are debug-level records to avoid
+turning click volume into a log-volume outage. Each failure after event creation
+includes its `event_id` and short code; logs deliberately omit destinations,
+tokens, phone numbers, client IPs, user agents, and referrers. Mapping/API
+validation failures, persistence failures, dead-letter batches, scheduler
+retries, partition maintenance, and disk guard events are logged as well.
+
+Use `sudo ./scripts/deploy-debian-12.sh logs --since "2 hours ago"` to inspect
+the service plus partition and disk-guard units. For PostgreSQL internals, use
+`sudo docker compose -f /opt/external-shortlink/app/deploy/postgres.compose.yml logs postgres`.
 
 ## Automated short-link visits
 

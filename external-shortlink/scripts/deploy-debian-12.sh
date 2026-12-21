@@ -14,6 +14,8 @@ readonly PROJECT_DIR='/home/debian/Yamata-no-Orochi'
 readonly DEFAULT_SOURCE_DIR="$PROJECT_DIR/external-shortlink"
 readonly INSTALL_DIR='/opt/external-shortlink'
 readonly SERVICE_NAME='external-shortlink'
+readonly PARTITION_TIMER_NAME='external-shortlink-partitions.timer'
+readonly DISK_GUARD_TIMER_NAME='external-shortlink-disk-guard.timer'
 readonly SERVICE_USER='external-shortlink'
 readonly SERVICE_GROUP='external-shortlink'
 readonly SERVICE_ENV='/etc/external-shortlink.env'
@@ -34,9 +36,9 @@ readonly RUST_TOOLCHAIN='1.85.0'
 readonly MINIMUM_MEMORY_KIB=3800000
 readonly MINIMUM_ROOT_FREE_KIB=$((20 * 1024 * 1024))
 
+PRODUCTION_IP=''
 ACTION='deploy'
 SOURCE_DIR="$DEFAULT_SOURCE_DIR"
-PRODUCTION_IP=''
 API_TOKEN_FILE=''
 ACME_EMAIL=''
 CONFIGURE_UFW=false
@@ -130,8 +132,8 @@ Deploy options:
   --source-dir      Source directory under the required project checkout.
 
 Logs:
-  logs              Show the latest 200 journal entries for the service.
-  --follow          Continue streaming service logs after the history.
+  logs              Show the latest 200 module journal entries, including maintenance guards.
+  --follow          Continue streaming module logs after the history.
   --lines <count>   Number of historical entries to show (default: 200).
   --since <time>    journalctl-compatible lower time bound, such as "2 hours ago".
 
@@ -273,6 +275,7 @@ verify_source_tree() {
         Cargo.toml
         Cargo.lock
         schema.sql
+        maintain-click-partitions.sql
         deploy/external-shortlink.service
         deploy/external-shortlink.env.example
         deploy/postgres.compose.yml
@@ -281,6 +284,12 @@ verify_source_tree() {
         deploy/monitoring-nginx.conf
         deploy/nginx-log-format.conf
         deploy/nginx-bootstrap.conf
+        deploy/external-shortlink-partitions.service
+        deploy/external-shortlink-partitions.timer
+        deploy/external-shortlink-disk-guard.service
+        deploy/external-shortlink-disk-guard.timer
+        scripts/maintain-click-partitions.sh
+        scripts/check-disk-headroom.sh
     )
     local file
     for file in "${required_files[@]}"; do
@@ -439,6 +448,13 @@ validate_deployed_environment() {
     local expected_database_url
     expected_database_url="postgresql://external_shortlink_runtime:$(read_env_value "$POSTGRES_ENV" 'EXTERNAL_SHORTLINK_RUNTIME_PASSWORD')@127.0.0.1:5433/external_shortlink"
     [[ "$(read_env_value "$SERVICE_ENV" 'EXTERNAL_SHORTLINK_DATABASE_URL')" == "$expected_database_url" ]] || die 'service database URL does not match the private PostgreSQL configuration'
+    # One retention setting governs the whole click store: the service purges
+    # legacy rows with it, and the maintenance timer uses the same value for day
+    # partitions and deduplication rows.
+    local retention_days
+    retention_days="$(read_env_value "$SERVICE_ENV" 'EXTERNAL_SHORTLINK_ACK_RETENTION_DAYS')"
+    [[ "$retention_days" =~ ^[1-9][0-9]*$ ]] ||
+        die 'EXTERNAL_SHORTLINK_ACK_RETENTION_DAYS must be a positive integer: it sets the retention of the click store'
     log 'required service and PostgreSQL environment variables verified'
 }
 
@@ -613,15 +629,30 @@ write_service_env() {
             "EXTERNAL_SHORTLINK_API_TOKEN=$API_TOKEN" \
             'EXTERNAL_SHORTLINK_DB_COMMAND_TIMEOUT_SECONDS=15' \
             'EXTERNAL_SHORTLINK_DB_LOCK_TIMEOUT_SECONDS=10' \
-            'EXTERNAL_SHORTLINK_CLICK_INSERT_TIMEOUT_SECONDS=0.500' \
-            'EXTERNAL_SHORTLINK_SPOOL_MAX_BYTES=51539607552' \
-            'EXTERNAL_SHORTLINK_SPOOL_MAX_EVENTS=20000000' \
-            'EXTERNAL_SHORTLINK_SPOOL_REPLAY_BATCH_SIZE=250' \
-            'EXTERNAL_SHORTLINK_SPOOL_OPERATION_TIMEOUT_SECONDS=30'
-        awk '!/^(EXTERNAL_SHORTLINK_DATABASE_URL|EXTERNAL_SHORTLINK_API_TOKEN|EXTERNAL_SHORTLINK_DB_COMMAND_TIMEOUT_SECONDS|EXTERNAL_SHORTLINK_DB_LOCK_TIMEOUT_SECONDS|EXTERNAL_SHORTLINK_CLICK_INSERT_TIMEOUT_SECONDS|EXTERNAL_SHORTLINK_SPOOL_MAX_BYTES|EXTERNAL_SHORTLINK_SPOOL_MAX_EVENTS|EXTERNAL_SHORTLINK_SPOOL_REPLAY_BATCH_SIZE|EXTERNAL_SHORTLINK_SPOOL_OPERATION_TIMEOUT_SECONDS)=/' "$source_env"
+            'EXTERNAL_SHORTLINK_CLICK_INSERT_TIMEOUT_SECONDS=2'
+        awk '!/^(EXTERNAL_SHORTLINK_DATABASE_URL|EXTERNAL_SHORTLINK_API_TOKEN|EXTERNAL_SHORTLINK_DB_COMMAND_TIMEOUT_SECONDS|EXTERNAL_SHORTLINK_DB_LOCK_TIMEOUT_SECONDS|EXTERNAL_SHORTLINK_CLICK_INSERT_TIMEOUT_SECONDS|EXTERNAL_SHORTLINK_SPOOL_PATH|EXTERNAL_SHORTLINK_SPOOL_MAX_BYTES|EXTERNAL_SHORTLINK_SPOOL_MAX_EVENTS|EXTERNAL_SHORTLINK_SPOOL_REPLAY_BATCH_SIZE|EXTERNAL_SHORTLINK_SPOOL_REPLAY_INTERVAL_SECONDS|EXTERNAL_SHORTLINK_SPOOL_OPERATION_TIMEOUT_SECONDS)=/' "$source_env"
     } > "$temporary"
     install -o root -g "$SERVICE_GROUP" -m 0640 "$temporary" "$SERVICE_ENV"
     rm -f -- "$temporary"
+}
+
+verify_legacy_spool_empty() {
+    [[ -f "$SERVICE_ENV" ]] || return 0
+    local spool_path
+    spool_path="$(read_env_value "$SERVICE_ENV" EXTERNAL_SHORTLINK_SPOOL_PATH)"
+    spool_path="${spool_path:-/var/lib/external-shortlink/click-spool.sqlite3}"
+    [[ "$spool_path" == /* ]] || spool_path="$INSTALL_DIR/$spool_path"
+    [[ -e "$spool_path" ]] || return 0
+    python3 - "$spool_path" <<'PYTHON'
+import sqlite3
+import sys
+from pathlib import Path
+
+uri = Path(sys.argv[1]).as_uri() + "?mode=ro"
+with sqlite3.connect(uri, uri=True) as db:
+    if db.execute("SELECT EXISTS (SELECT 1 FROM click_spool)").fetchone()[0]:
+        sys.exit("Legacy clicks are awaiting replay. Keep the legacy service running, verify PostgreSQL is available, then retry deployment.")
+PYTHON
 }
 
 install_release_files() {
@@ -632,9 +663,10 @@ install_release_files() {
         useradd --system --gid "$SERVICE_GROUP" --home /var/lib/external-shortlink --shell /usr/sbin/nologin "$SERVICE_USER"
     fi
 
-    install -d -o root -g root -m 0755 "$INSTALL_DIR/bin" "$INSTALL_DIR/app/deploy/postgres-init"
+    install -d -o root -g root -m 0755 "$INSTALL_DIR/bin" "$INSTALL_DIR/app/deploy/postgres-init" "$INSTALL_DIR/app/scripts"
     install -m 0755 "$SOURCE_DIR/target/release/external-shortlink" "$INSTALL_DIR/bin/external-shortlink"
     install -m 0644 "$SOURCE_DIR/schema.sql" "$INSTALL_DIR/app/schema.sql"
+    install -m 0644 "$SOURCE_DIR/maintain-click-partitions.sql" "$INSTALL_DIR/app/maintain-click-partitions.sql"
     install -m 0644 "$SOURCE_DIR/deploy/external-shortlink.service" "$INSTALL_DIR/app/deploy/external-shortlink.service"
     install -m 0644 "$SOURCE_DIR/deploy/external-shortlink.env.example" "$INSTALL_DIR/app/deploy/external-shortlink.env.example"
     install -m 0644 "$SOURCE_DIR/deploy/postgres.compose.yml" "$INSTALL_DIR/app/deploy/postgres.compose.yml"
@@ -647,6 +679,8 @@ install_release_files() {
     fi
     install -m 0644 "$SOURCE_DIR/deploy/nginx-log-format.conf" "$INSTALL_DIR/app/deploy/nginx-log-format.conf"
     install -m 0644 "$SOURCE_DIR/deploy/nginx-bootstrap.conf" "$INSTALL_DIR/app/deploy/nginx-bootstrap.conf"
+    install -m 0755 "$SOURCE_DIR/scripts/maintain-click-partitions.sh" "$INSTALL_DIR/app/scripts/maintain-click-partitions.sh"
+    install -m 0755 "$SOURCE_DIR/scripts/check-disk-headroom.sh" "$INSTALL_DIR/app/scripts/check-disk-headroom.sh"
     install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0750 /var/lib/external-shortlink
     install -d -o root -g root -m 0755 "$ACME_WEBROOT"
 
@@ -654,6 +688,10 @@ install_release_files() {
     write_service_env
     validate_deployed_environment
     install -o root -g root -m 0644 "$INSTALL_DIR/app/deploy/external-shortlink.service" "/etc/systemd/system/$SERVICE_NAME.service"
+    install -o root -g root -m 0644 "$SOURCE_DIR/deploy/external-shortlink-partitions.service" "/etc/systemd/system/external-shortlink-partitions.service"
+    install -o root -g root -m 0644 "$SOURCE_DIR/deploy/external-shortlink-partitions.timer" "/etc/systemd/system/$PARTITION_TIMER_NAME"
+    install -o root -g root -m 0644 "$SOURCE_DIR/deploy/external-shortlink-disk-guard.service" "/etc/systemd/system/external-shortlink-disk-guard.service"
+    install -o root -g root -m 0644 "$SOURCE_DIR/deploy/external-shortlink-disk-guard.timer" "/etc/systemd/system/$DISK_GUARD_TIMER_NAME"
     systemd-analyze verify "/etc/systemd/system/$SERVICE_NAME.service"
 }
 
@@ -797,12 +835,18 @@ start_service_and_verify() {
     deploy_postgres
     systemctl daemon-reload
     systemctl enable "$SERVICE_NAME"
+    systemctl enable --now "$PARTITION_TIMER_NAME"
+    systemctl enable --now "$DISK_GUARD_TIMER_NAME"
+    systemctl start external-shortlink-partitions.service
     if [[ "$restart" == true ]]; then
         log "compiled release and PostgreSQL checks succeeded; performing the single service restart"
         systemctl restart "$SERVICE_NAME"
     else
         systemctl start "$SERVICE_NAME"
     fi
+    # Do not leave a newly deployed service accepting traffic if the dedicated
+    # PostgreSQL volume is already beyond its safe operating threshold.
+    systemctl start external-shortlink-disk-guard.service
     wait_for_service_readiness
 }
 
@@ -817,14 +861,15 @@ run_deploy() {
     verify_deployment_account_and_capacity
     verify_source_tree
     verify_source_integrity
+    verify_production_ip
     verify_api_token
     verify_tls_input
     verify_existing_deployment_inputs
     install_dependencies
-    verify_production_ip
     install_rust_toolchain
     prepare_secrets
     build_release
+    verify_legacy_spool_empty
     install_release_files
     start_service_and_verify true
     ensure_certificate
@@ -861,15 +906,34 @@ run_status() {
     verify_debian_host
     [[ -f "/etc/systemd/system/$SERVICE_NAME.service" ]] || die "service unit is missing; run '$0 deploy' first"
     systemctl status "$SERVICE_NAME" --no-pager --full || true
+    systemctl status "$PARTITION_TIMER_NAME" --no-pager --full || true
+    systemctl status "$DISK_GUARD_TIMER_NAME" --no-pager --full || true
     if [[ -f "$COMPOSE_FILE" ]] && command -v docker >/dev/null 2>&1; then
         compose ps || true
+        # Any row here means the partition window fell behind. The default
+        # partition keeps serving those clicks meanwhile, so this is a
+        # maintenance alarm rather than an outage.
+        local default_rows
+        default_rows="$(compose exec -T postgres sh -ceu '
+            PGPASSWORD="$POSTGRES_PASSWORD" psql --host 127.0.0.1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+                --tuples-only --no-align --command "SELECT count(*) FROM clicks_v2_default"
+        ' 2>/dev/null || true)"
+        default_rows="$(printf '%s' "$default_rows" | tr -d '[:space:]')"
+        [[ "$default_rows" =~ ^[0-9]+$ ]] || default_rows='unavailable'
+        log "clicks in the clicks_v2 default partition: $default_rows"
     fi
 }
 
 run_logs() {
     verify_debian_host
     [[ "$LOG_LINES" =~ ^[1-9][0-9]*$ ]] || die '--lines must be a positive integer'
-    local journal_args=(-u "$SERVICE_NAME" -n "$LOG_LINES" --no-pager)
+    local journal_args=(
+        -u "$SERVICE_NAME"
+        -u external-shortlink-partitions.service
+        -u external-shortlink-disk-guard.service
+        -n "$LOG_LINES"
+        --no-pager
+    )
     if [[ -n "$LOG_SINCE" ]]; then
         journal_args+=(--since "$LOG_SINCE")
     fi

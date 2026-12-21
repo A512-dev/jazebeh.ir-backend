@@ -3,6 +3,9 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0188_external_short_link_click_dead_letters_down.sql...'
+\i migrations/0188_external_short_link_click_dead_letters_down.sql
+
 \echo 'Running 0187_raise_transaction_invoice_number_floor_down.sql...'
 \i migrations/0187_raise_transaction_invoice_number_floor_down.sql
 
