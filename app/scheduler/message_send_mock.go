@@ -64,6 +64,13 @@ type mockSMSProvider struct {
 // do not require live Candoo credentials or a production status-code map.
 func (c *mockSMSProvider) Validate() error { return nil }
 
+func (c *mockSMSProvider) SendPersiaFavaBatch(ctx context.Context, sender string, items []SMSProviderMessage, id string) (SMSProviderSendResult, error) {
+	if !persiaFavaRequestID.MatchString(id) || id == "000000" {
+		return SMSProviderSendResult{}, fmt.Errorf("invalid PersiaFava request ID")
+	}
+	return c.SendBatch(ctx, sender, items)
+}
+
 func (c *mockSMSProvider) SendBatch(_ context.Context, _ string, items []SMSProviderMessage) (SMSProviderSendResult, error) {
 	log.Printf("mock provider=%s action=send count=%d", c.Name(), len(items))
 	observability.RecordMockOperation(string(c.Name()), "send", "accepted", len(items))

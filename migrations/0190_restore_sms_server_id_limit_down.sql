@@ -1,0 +1,3 @@
+BEGIN;
+ALTER TABLE sent_sms ALTER COLUMN server_id TYPE TEXT;
+COMMIT;

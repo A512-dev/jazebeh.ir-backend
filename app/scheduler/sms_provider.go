@@ -37,7 +37,6 @@ type SMSProviderReadinessChecker interface {
 
 type SMSProviderMessage struct {
 	TrackingID         string
-	RequestUniqueID    string
 	Recipient          string
 	Body               string
 	ProviderCustomerID *int64

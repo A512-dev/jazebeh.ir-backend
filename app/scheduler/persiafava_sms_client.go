@@ -115,7 +115,16 @@ func (p *persiaFavaSMSProvider) request(ctx context.Context, path string, values
 	}
 	return body, resp.Header.Clone(), resp.StatusCode, nil
 }
-func (p *persiaFavaSMSProvider) SendBatch(ctx context.Context, sender string, items []SMSProviderMessage) (SMSProviderSendResult, error) {
+
+type PersiaFavaBatchSender interface {
+	SendPersiaFavaBatch(context.Context, string, []SMSProviderMessage, string) (SMSProviderSendResult, error)
+}
+
+func (p *persiaFavaSMSProvider) SendBatch(context.Context, string, []SMSProviderMessage) (SMSProviderSendResult, error) {
+	return SMSProviderSendResult{}, errors.New("PersiaFava requires a persisted batch request ID")
+}
+
+func (p *persiaFavaSMSProvider) SendPersiaFavaBatch(ctx context.Context, sender string, items []SMSProviderMessage, id string) (SMSProviderSendResult, error) {
 	if err := p.Validate(); err != nil {
 		return SMSProviderSendResult{}, err
 	}
@@ -125,7 +134,6 @@ func (p *persiaFavaSMSProvider) SendBatch(ctx context.Context, sender string, it
 	if len(items) > persiaFavaBatchSize {
 		return SMSProviderSendResult{}, errors.New("PersiaFava batch exceeds 100 messages")
 	}
-	id := items[0].RequestUniqueID
 	if !persiaFavaRequestID.MatchString(id) || id == "000000" {
 		return SMSProviderSendResult{}, errors.New("PersiaFava request unique ID is invalid")
 	}
@@ -134,9 +142,6 @@ func (p *persiaFavaSMSProvider) SendBatch(ctx context.Context, sender string, it
 	}
 	form := url.Values{"sender_number": {strings.TrimSpace(sender)}, "request_uniqueid": {id}, "tb_name_in_smsid": {"ok"}, "date": {"0"}, "flash": {"no"}, "onlysend": {"no"}, "show_faktor": {"no"}}
 	for _, item := range items {
-		if item.RequestUniqueID != id {
-			return SMSProviderSendResult{}, errors.New("PersiaFava batch contains inconsistent request IDs")
-		}
 		form.Add("receiver_number[]", item.Recipient)
 		form.Add("note_arr[]", item.Body)
 	}
@@ -167,7 +172,7 @@ func (p *persiaFavaSMSProvider) SendBatch(ctx context.Context, sender string, it
 	seen := map[string]bool{}
 	for _, v := range response.List {
 		v = strings.TrimSpace(v)
-		if v == "" || seen[v] {
+		if v == "" || len(v) > 64 || seen[v] {
 			return out, errors.New("invalid or duplicate PersiaFava message IDs; outcome uncertain")
 		}
 		seen[v] = true

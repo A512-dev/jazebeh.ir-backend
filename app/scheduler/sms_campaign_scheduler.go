@@ -89,11 +89,11 @@ func NewCampaignScheduler(
 	interval time.Duration,
 	payamSMSCfg config.PayamSMSConfig,
 	candooSMSCfg config.CandooSMSConfig,
+	persiaSMSCfg config.PersiaFavaSMSConfig,
 	botCfg config.BotConfig,
 	messageSendMockEnabled bool,
 	executionLimiter *CampaignExecutionLimiter,
 	batchSendConcurrency int,
-	persiaCfg ...config.PersiaFavaSMSConfig,
 ) *SMSCampaignScheduler {
 	if interval <= 0 {
 		interval = time.Minute
@@ -108,7 +108,7 @@ func NewCampaignScheduler(
 
 	payamClient := maybeMockPayamSMSClient(newHTTPPayamSMSClient(payamSMSCfg), messageSendMockEnabled)
 	candooProvider := NewCandooSMSProvider(candooSMSCfg)
-	persiaProvider := NewPersiaFavaSMSProvider(persiaCfg...)
+	persiaProvider := NewPersiaFavaSMSProvider(persiaSMSCfg)
 	if messageSendMockEnabled {
 		candooProvider = maybeMockSMSProvider(candooProvider, true)
 		persiaProvider = NewMockPersiaFavaSMSProvider()
@@ -514,9 +514,10 @@ func (s *SMSCampaignScheduler) processSMSCampaign(ctx context.Context, jazzAcces
 }
 
 type smsSendBatch struct {
-	sequence   int
-	start, end int
-	items      []SMSProviderMessage
+	sequence            int
+	start, end          int
+	items               []SMSProviderMessage
+	persiaFavaRequestID string
 }
 
 type smsSendBatchResult struct {
@@ -568,6 +569,13 @@ func (s *SMSCampaignScheduler) sendSMSBatchesOrdered(
 			)
 		},
 		func(batch smsSendBatch) (SMSProviderSendResult, error) {
+			if providerName == models.SMSProviderPersiaFava {
+				p, ok := provider.(PersiaFavaBatchSender)
+				if !ok {
+					return SMSProviderSendResult{}, fmt.Errorf("PersiaFava batch sender unavailable")
+				}
+				return p.SendPersiaFavaBatch(ctx, sender, batch.items, batch.persiaFavaRequestID)
+			}
 			return provider.SendBatch(ctx, sender, batch.items)
 		},
 		func(completed smsSendBatchResult) error {
@@ -655,15 +663,14 @@ func (s *SMSCampaignScheduler) prepareSMSProviderBatch(
 		return smsSendBatch{}, fmt.Errorf("heartbeat before provider batch: %w", err)
 	}
 	lastBatchID := batchIDs[len(batchIDs)-1]
+	var persiaRequestID string
 	if err := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
 		if providerName == models.SMSProviderPersiaFava {
 			id, err := repository.SavePersiaFavaSendIntent(txCtx, s.db, &pc.ID, trackingIDs)
 			if err != nil {
 				return err
 			}
-			for i := range items {
-				items[i].RequestUniqueID = id
-			}
+			persiaRequestID = id
 		}
 		if err := s.sentRepo.SaveBatch(txCtx, rows); err != nil {
 			return fmt.Errorf("save batch rows: %w", err)
@@ -675,7 +682,7 @@ func (s *SMSCampaignScheduler) prepareSMSProviderBatch(
 		return smsSendBatch{}, fmt.Errorf("save batch [%d,%d) for campaign id=%d: %w", start, end, c.ID, err)
 	}
 	s.logger.Printf("SMS scheduler: campaign id=%d batch [%d,%d) saved, sending to SMS provider", c.ID, start, end)
-	return smsSendBatch{sequence: sequence, start: start, end: end, items: items}, nil
+	return smsSendBatch{sequence: sequence, start: start, end: end, items: items, persiaFavaRequestID: persiaRequestID}, nil
 }
 
 func (s *SMSCampaignScheduler) processSMSProviderBatchResult(
@@ -1264,7 +1271,6 @@ func (s *SMSCampaignScheduler) createUnmatchedSentSMSRows(
 	return nil
 }
 
-// TODO: we ll add move providers in future so keep in mind.
 func (s *SMSCampaignScheduler) scheduleStatusCheckJobs(
 	ctx context.Context,
 	processedCampaignID uint,

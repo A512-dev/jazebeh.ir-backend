@@ -473,9 +473,13 @@ func (s *CampaignFlowImpl) deliverCampaignTestMessage(
 				if err != nil {
 					return err
 				}
-				_, err = client.SendBatch(sendCtx, lineNumber, []scheduler.SMSProviderMessage{{
-					Recipient: recipient, Body: body, TrackingID: trackingID, RequestUniqueID: requestID,
-				}})
+				sender, ok := client.(scheduler.PersiaFavaBatchSender)
+				if !ok {
+					return fmt.Errorf("PersiaFava batch sender unavailable")
+				}
+				_, err = sender.SendPersiaFavaBatch(sendCtx, lineNumber, []scheduler.SMSProviderMessage{{
+					Recipient: recipient, Body: body, TrackingID: trackingID,
+				}}, requestID)
 				return err
 			}); err != nil {
 				return nil, err

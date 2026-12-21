@@ -14,9 +14,10 @@ Orochi. The current schema head is:
 0187_raise_transaction_invoice_number_floor.sql
 0188_create_customer_line_numbers.sql
 0189_add_persiafava_sms_provider.sql
+0190_restore_sms_server_id_limit.sql
 ```
 
-There are 191 numbered up files and 187 numbered down files. Both aggregate
+There are 192 numbered up files and 188 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -36,15 +37,15 @@ number—is the migration identity:
 - `0104_create_sent_rubika_messages`
 - `0104_create_splus_status_results`
 
-New changes should use the next unused ordinal (`0190` after the current head),
+New changes should use the next unused ordinal (`0191` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 191 up files.
-[`run_all_down.sql`](run_all_down.sql) includes all 187 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 192 up files.
+[`run_all_down.sql`](run_all_down.sql) includes all 188 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.

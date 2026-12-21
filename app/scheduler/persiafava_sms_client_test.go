@@ -87,7 +87,7 @@ func TestPersiaFavaSendCorrelatesAndRejectsAmbiguousResults(t *testing.T) {
 				}
 				return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 			})
-			got, err := p.SendBatch(context.Background(), "sender", []SMSProviderMessage{{TrackingID: "a", Recipient: "alice", RequestUniqueID: "000001"}, {TrackingID: "b", Recipient: "bob", RequestUniqueID: "000001"}})
+			got, err := p.SendPersiaFavaBatch(context.Background(), "sender", []SMSProviderMessage{{TrackingID: "a", Recipient: "alice"}, {TrackingID: "b", Recipient: "bob"}}, "000001")
 			if (err != nil) != tc.wantErr || calls != 1 {
 				t.Fatalf("got %+v %v calls=%d", got, err, calls)
 			}
@@ -128,7 +128,7 @@ func TestPersiaFavaStatusAndBalance(t *testing.T) {
 func TestPersiaFavaNeverRetriesAmbiguousSend(t *testing.T) {
 	calls := 0
 	p := testPersiaProvider(t, func(*http.Request) (*http.Response, error) { calls++; return nil, errors.New("timeout") })
-	_, err := p.SendBatch(context.Background(), "sender", []SMSProviderMessage{{TrackingID: "a", Recipient: "alice", RequestUniqueID: "000001"}})
+	_, err := p.SendPersiaFavaBatch(context.Background(), "sender", []SMSProviderMessage{{TrackingID: "a", Recipient: "alice"}}, "000001")
 	if err == nil || calls != 1 {
 		t.Fatalf("err=%v calls=%d", err, calls)
 	}
