@@ -1161,11 +1161,11 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			cfg.Scheduler.CampaignExecutionInterval,
 			cfg.PayamSMS,
 			cfg.CandooSMS,
+			cfg.PersiaFavaSMS,
 			cfg.Bot,
 			cfg.Scheduler.MessageSendMockEnabled,
 			campaignExecutionLimiter,
 			cfg.Scheduler.SMSCampaignBatchSendConcurrency,
-			cfg.PersiaFavaSMS,
 		)
 		if !cfg.Scheduler.MessageSendMockEnabled {
 			if err := smsSched.ConfigureHTTPSProxy(cfg.PayamSMS, cfg.CandooSMS, cfg.IRHTTPSProxy, cfg.PersiaFavaSMS); err != nil {
