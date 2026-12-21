@@ -178,3 +178,5 @@ the beta Compose file reads the host-only `CAMPAIGN_REVIEW_CONFIG_DIR` variable
 and fails if the directory is missing. See
 [`config/campaign-review/README.md`](../config/campaign-review/README.md) for the
 manifest fields, phrase format and bundle procedure.
+
+PersiaFava campaign sends can be exercised offline with the existing mock external-services and campaign-message-send settings. Live configuration uses `PERSIAFAVA_SMS_ENABLED` and `PERSIAFAVA_SMS_API_KEY`; never add provider credentials to development templates.

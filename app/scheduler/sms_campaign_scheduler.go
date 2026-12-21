@@ -93,6 +93,7 @@ func NewCampaignScheduler(
 	messageSendMockEnabled bool,
 	executionLimiter *CampaignExecutionLimiter,
 	batchSendConcurrency int,
+	persiaCfg ...config.PersiaFavaSMSConfig,
 ) *SMSCampaignScheduler {
 	if interval <= 0 {
 		interval = time.Minute
@@ -107,8 +108,10 @@ func NewCampaignScheduler(
 
 	payamClient := maybeMockPayamSMSClient(newHTTPPayamSMSClient(payamSMSCfg), messageSendMockEnabled)
 	candooProvider := NewCandooSMSProvider(candooSMSCfg)
+	persiaProvider := NewPersiaFavaSMSProvider(persiaCfg...)
 	if messageSendMockEnabled {
 		candooProvider = maybeMockSMSProvider(candooProvider, true)
+		persiaProvider = NewMockPersiaFavaSMSProvider()
 	}
 	s := &SMSCampaignScheduler{
 		audRepo:   audRepo,
@@ -128,7 +131,7 @@ func NewCampaignScheduler(
 		botCfg:                          botCfg,
 		botClient:                       newHTTPBotClient(botCfg),
 		smsClient:                       payamClient,
-		providers:                       NewSMSProviderRegistry(newPayamSMSProvider(payamClient), candooProvider),
+		providers:                       NewSMSProviderRegistry(newPayamSMSProvider(payamClient), candooProvider, persiaProvider),
 		bundleAudienceCache:             NewBundleAudienceCache(repository.NewBundleAudienceSelectionRepository(db)),
 		executionLimiter:                executionLimiter,
 		batchSendConcurrency:            batchSendConcurrency,
@@ -653,6 +656,15 @@ func (s *SMSCampaignScheduler) prepareSMSProviderBatch(
 	}
 	lastBatchID := batchIDs[len(batchIDs)-1]
 	if err := repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
+		if providerName == models.SMSProviderPersiaFava {
+			id, err := repository.SavePersiaFavaSendIntent(txCtx, s.db, &pc.ID, trackingIDs)
+			if err != nil {
+				return err
+			}
+			for i := range items {
+				items[i].RequestUniqueID = id
+			}
+		}
 		if err := s.sentRepo.SaveBatch(txCtx, rows); err != nil {
 			return fmt.Errorf("save batch rows: %w", err)
 		}
@@ -684,8 +696,8 @@ func (s *SMSCampaignScheduler) processSMSProviderBatchResult(
 			batchErr,
 		)
 		smsProviderSendBatchesTotal.WithLabelValues(string(providerName), "error").Inc()
-		if providerName == models.SMSProviderCandoo {
-			s.notifyAdmin(fmt.Sprintf("SMS Scheduler: Candoo send batch failed for campaign id=%d: %v", c.ID, batchErr))
+		if providerName == models.SMSProviderCandoo || providerName == models.SMSProviderPersiaFava {
+			s.notifyAdmin(fmt.Sprintf("SMS Scheduler: %s send batch failed for campaign id=%d: %v", providerName, c.ID, batchErr))
 		}
 	} else {
 		smsProviderSendBatchesTotal.WithLabelValues(string(providerName), "success").Inc()
@@ -997,7 +1009,7 @@ func (s *SMSCampaignScheduler) fetchSMSAudiencePhonesByBundle(
 	var uids []string
 	var selectionID uint
 	selection := models.SmartTargetingColorWhiteThenPink
-	if usesSmartAudienceTargeting(c) {
+	if usesSmartAudienceTargeting(c) || providerName == models.SMSProviderPersiaFava {
 		if s.lineRepo != nil && c.LineNumber != nil {
 			line, lookupErr := s.lineRepo.ByValue(ctx, strings.TrimSpace(*c.LineNumber))
 			if lookupErr != nil {
@@ -1118,9 +1130,9 @@ func (s *SMSCampaignScheduler) fetchSMSAudiencePhonesByBundle(
 	}, nil
 }
 
-// audienceSelectionAllowedColors applies line settings only to Smart Targeting.
+// audienceSelectionAllowedColors applies line settings to Smart Targeting and standard PersiaFava selection.
 func audienceSelectionAllowedColors(c dto.BotGetCampaignResponse, providerName models.SMSProvider, selection models.SmartTargetingColorSelection) []string {
-	if usesSmartAudienceTargeting(c) {
+	if usesSmartAudienceTargeting(c) || providerName == models.SMSProviderPersiaFava {
 		return models.SmartTargetingAllowedColors(c.Platform, selection)
 	}
 	return models.SMSDeliveryAllowedColors(c.Platform, providerName)
@@ -1252,6 +1264,7 @@ func (s *SMSCampaignScheduler) createUnmatchedSentSMSRows(
 	return nil
 }
 
+// TODO: we ll add move providers in future so keep in mind.
 func (s *SMSCampaignScheduler) scheduleStatusCheckJobs(
 	ctx context.Context,
 	processedCampaignID uint,
@@ -1274,9 +1287,8 @@ func (s *SMSCampaignScheduler) scheduleStatusCheckJobs(
 	corrID := uuid.NewString()
 	now := utils.UTCNow()
 	offsets := []time.Duration{30 * time.Minute, 1 * time.Hour, 2 * time.Hour, 6 * time.Hour, 12 * time.Hour, 88 * time.Hour}
-	// Candoo's final delivery-status check is due after 18 hours; PayamSMS
-	// retains its later final check.
-	if provider == models.SMSProviderCandoo {
+	// Candoo and PersiaFava use an 18-hour final check; PayamSMS retains its later check.
+	if provider == models.SMSProviderCandoo || provider == models.SMSProviderPersiaFava {
 		offsets[5] = 18 * time.Hour
 	}
 	jobs := make([]*models.CampaignStatusJob, 0, len(offsets))

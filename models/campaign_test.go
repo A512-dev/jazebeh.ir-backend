@@ -26,3 +26,12 @@ func TestSMSDeliveryAllowedColorsKeepsStandardCandooUnrestricted(t *testing.T) {
 		t.Fatalf("Candoo standard delivery colors = %v, want no restriction", colors)
 	}
 }
+
+func TestPersiaFavaLineProviderAndUsageDefault(t *testing.T) {
+	if !IsValidSMSProvider(SMSProviderPersiaFava) {
+		t.Fatal("PersiaFava must be a valid SMS provider")
+	}
+	if got := DefaultLineNumberUsageType(SMSProviderPersiaFava); got != LineNumberUsageOwnUsers {
+		t.Fatalf("usage = %q, want own_users", got)
+	}
+}

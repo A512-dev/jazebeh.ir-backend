@@ -310,3 +310,5 @@ curl --fail https://example.com/api/v1/health
 Use [`PRODUCTION_DEPLOYMENT.md`](PRODUCTION_DEPLOYMENT.md) for deployment and
 [`../PRODUCTION_MIGRATION.md`](../PRODUCTION_MIGRATION.md) for a server
 migration or restored production database.
+
+PersiaFava campaign routing is disabled by default. Set `PERSIAFAVA_SMS_ENABLED=true`, `PERSIAFAVA_SMS_API_KEY`, and an HTTPS `PERSIAFAVA_SMS_BASE_URL` to enable it. Balance monitoring uses `PERSIAFAVA_BALANCE_MONITOR_*` settings and is disabled by default. PersiaFava request IDs are six-character base-36 values allocated by a non-reusing database sequence; do not use overlapping IDs from another system on the same account. The provider has not documented its ID retention period or request limits.

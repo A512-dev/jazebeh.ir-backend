@@ -23,13 +23,15 @@ func IsValidSmartTargetingColorSelection(value SmartTargetingColorSelection) boo
 }
 
 const (
-	SMSProviderPayamSMS SMSProvider = "payamsms"
-	SMSProviderCandoo   SMSProvider = "candoo"
+	SMSProviderPayamSMS   SMSProvider = "payamsms"
+	SMSProviderCandoo     SMSProvider = "candoo"
+	SMSProviderPersiaFava SMSProvider = "persiafava"
+	//TODO: add more providers here as needed
 )
 
 func IsValidSMSProvider(provider SMSProvider) bool {
 	switch provider {
-	case SMSProviderPayamSMS, SMSProviderCandoo:
+	case SMSProviderPayamSMS, SMSProviderCandoo, SMSProviderPersiaFava:
 		return true
 	default:
 		return false
@@ -47,10 +49,10 @@ func IsValidLineNumberUsageType(value LineNumberUsageType) bool {
 }
 
 // DefaultLineNumberUsageType returns the usage type applied to new lines and
-// used to backfill existing rows: Candoo lines target the customer's own users,
+// used to backfill existing rows: Candoo and PersiaFava lines target the customer's own users,
 // every other provider is treated as advertising.
 func DefaultLineNumberUsageType(provider SMSProvider) LineNumberUsageType {
-	if provider == SMSProviderCandoo {
+	if provider == SMSProviderCandoo || provider == SMSProviderPersiaFava {
 		return LineNumberUsageOwnUsers
 	}
 	return LineNumberUsageAdvertising

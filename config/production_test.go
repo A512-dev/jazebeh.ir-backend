@@ -1142,3 +1142,11 @@ func TestBaleAdminBotTokenIsExcludedFromConfigJSON(t *testing.T) {
 		t.Fatalf("config JSON leaks the bot token: %s", encoded)
 	}
 }
+
+func TestPersiaFavaConfigurationRequiresHTTPSAndCredentials(t *testing.T) {
+	cfg := &ProductionConfig{PersiaFavaSMS: PersiaFavaSMSConfig{Enabled: true, BaseURL: "http://provider.example"}}
+	err := ValidateProductionConfig(cfg)
+	if err == nil || !strings.Contains(err.Error(), "PERSIAFAVA_SMS_API_KEY") || !strings.Contains(err.Error(), "PERSIAFAVA_SMS_BASE_URL") {
+		t.Fatalf("unexpected validation: %v", err)
+	}
+}

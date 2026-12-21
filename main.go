@@ -642,6 +642,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		cfg.Bot,
 		cfg.PayamSMS,
 		cfg.CandooSMS,
+		cfg.PersiaFavaSMS,
 		cfg.Bale,
 		cfg.Rubika,
 		cfg.Splus,
@@ -1130,6 +1131,20 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			stopFuncs = append(stopFuncs, balanceScheduler.Start(context.Background()))
 		}
 
+		if cfg.Scheduler.PersiaFavaBalanceMonitorEnabled {
+			var balanceClient scheduler.PersiaFavaBalanceClient
+			if cfg.MockExternal {
+				balanceClient = scheduler.NewMockPersiaFavaBalanceClient()
+			} else {
+				balanceClient, err = scheduler.NewPersiaFavaBalanceClientWithHTTPSProxy(cfg.PersiaFavaSMS, cfg.IRHTTPSProxy)
+				if err != nil {
+					return nil, fmt.Errorf("initialize PersiaFava balance client: %w", err)
+				}
+			}
+			monitor := scheduler.NewPersiaFavaBalanceScheduler(baleAdminNotifier, balanceClient, log.Default(), cfg.Scheduler.PersiaFavaBalanceMonitorInterval, cfg.Scheduler.PersiaFavaBalanceMonitorThresholdTomans, cfg.Scheduler.PersiaFavaBalanceMonitorMaxAlertInterval)
+			stopFuncs = append(stopFuncs, monitor.Start(context.Background()))
+		}
+
 		// Start SMS campaign scheduler.
 		smsSched := scheduler.NewCampaignScheduler(
 			audienceProfileRepo,
@@ -1150,9 +1165,10 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 			cfg.Scheduler.MessageSendMockEnabled,
 			campaignExecutionLimiter,
 			cfg.Scheduler.SMSCampaignBatchSendConcurrency,
+			cfg.PersiaFavaSMS,
 		)
 		if !cfg.Scheduler.MessageSendMockEnabled {
-			if err := smsSched.ConfigureHTTPSProxy(cfg.PayamSMS, cfg.CandooSMS, cfg.IRHTTPSProxy); err != nil {
+			if err := smsSched.ConfigureHTTPSProxy(cfg.PayamSMS, cfg.CandooSMS, cfg.IRHTTPSProxy, cfg.PersiaFavaSMS); err != nil {
 				return nil, fmt.Errorf("initialize SMS campaign scheduler: %w", err)
 			}
 		}

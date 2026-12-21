@@ -3,6 +3,9 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0189_add_persiafava_sms_provider_down.sql...'
+\i migrations/0189_add_persiafava_sms_provider_down.sql
+
 \echo 'Running 0188_create_customer_line_numbers_down.sql...'
 \i migrations/0188_create_customer_line_numbers_down.sql
 

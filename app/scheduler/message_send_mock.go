@@ -23,6 +23,9 @@ func maybeMockSMSProvider(provider SMSProvider, enabled bool) SMSProvider {
 func NewMockCandooSMSProvider(provider SMSProvider) SMSProvider {
 	return maybeMockSMSProvider(provider, true)
 }
+func NewMockPersiaFavaSMSProvider() SMSProvider {
+	return maybeMockSMSProvider(NewPersiaFavaSMSProvider(), true)
+}
 func NewMockPayamSMSClient() PayamSMSClient { return maybeMockPayamSMSClient(nil, true) }
 func NewMockBaleClient() BaleClient         { return maybeMockBaleClient(nil, true) }
 func NewMockRubikaClient() RubikaClient     { return maybeMockRubikaClient(nil, true) }
@@ -35,6 +38,13 @@ func (mockPayamBalanceClient) FetchBalance(context.Context) (int64, error) {
 	return 9223372036854775800, nil
 }
 func NewMockPayamBalanceClient() PayamBalanceClient { return mockPayamBalanceClient{} }
+
+type mockPersiaFavaBalanceClient struct{}
+
+func (mockPersiaFavaBalanceClient) FetchBalance(context.Context) (int64, error) {
+	return 9223372036854775800, nil
+}
+func NewMockPersiaFavaBalanceClient() PersiaFavaBalanceClient { return mockPersiaFavaBalanceClient{} }
 
 type mockCandooBalanceClient struct{}
 
@@ -79,9 +89,13 @@ func (c *mockSMSProvider) FetchStatus(_ context.Context, messageIDs []string) (S
 	log.Printf("mock provider=%s action=status count=%d", c.Name(), len(messageIDs))
 	items := make([]SMSProviderStatusItem, 0, len(messageIDs))
 	for _, messageID := range messageIDs {
-		customerID, err := strconv.ParseInt(messageID, 10, 64)
-		if err != nil || customerID <= 0 {
-			return SMSProviderStatusResult{}, fmt.Errorf("mock %s status: invalid customer ID", c.Name())
+		var customerID *int64
+		if c.Name() == models.SMSProviderCandoo {
+			id, err := strconv.ParseInt(messageID, 10, 64)
+			if err != nil || id <= 0 {
+				return SMSProviderStatusResult{}, fmt.Errorf("mock %s status: invalid customer ID", c.Name())
+			}
+			customerID = &id
 		}
 		status := "DELIVERED"
 		code := "200"
@@ -93,7 +107,7 @@ func (c *mockSMSProvider) FetchStatus(_ context.Context, messageIDs []string) (S
 		}
 		observability.RecordMockOperation(string(c.Name()), "status", string(internal), 1)
 		items = append(items, SMSProviderStatusItem{
-			ProviderCustomerID: &customerID,
+			ProviderCustomerID: customerID,
 			ProviderMessageID:  messageID,
 			ProviderStatusCode: &code,
 			ProviderStatusText: &status,

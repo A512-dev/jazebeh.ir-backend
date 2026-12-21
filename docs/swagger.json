@@ -2120,7 +2120,7 @@
                 }
             },
             "post": {
-                "description": "Create a line number or update an existing line's mutable fields.\nusage_type is advertising or own_users; new lines default to own_users for candoo and advertising for other providers, and existing lines preserve it when omitted.\nsmart_targeting_color_selection is black or white-then-pink; it defaults to white-then-pink for new lines and is preserved on existing lines when omitted. It applies only to Smart Targeting.",
+                "description": "Create a line number or update an existing line's mutable fields.\nusage_type is advertising or own_users; new lines default to own_users for candoo and persiafava and advertising for other providers, and existing lines preserve it when omitted.\nsmart_targeting_color_selection is black or white-then-pink; it defaults to white-then-pink for new lines and is preserved on existing lines when omitted. For persiafava it also applies to standard Bundle SMS selection.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2860,7 +2860,7 @@
         },
         "/api/v1/admin/payments/transaction-invoices": {
             "post": {
-                "description": "Creates an editable invoice for a transaction UUID. Optionally supply a positive invoice_number; otherwise the server allocates a unique number starting at 1000 or above. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. Line totals and service subtotal are calculated by the server; submitted values are ignored. An active or external invoice, or a duplicate invoice_number, causes a conflict. Returns the saved invoice including its final number.",
+                "description": "Creates an editable invoice for a transaction UUID. Optionally supply a positive invoice_number; if omitted, the server allocates a unique number starting at 1000 or above. Dates use Jalali YYYY-MM-DD; amounts are whole tomans. Line totals and service subtotal are calculated by the server; submitted values are ignored. Line total is editable total minus discount; omitted tax defaults to 10 percent of subtotal. Explicit totals override calculations. An active or external invoice, or an already-used invoice_number, causes a conflict. Returns the saved invoice including its final number.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2914,7 +2914,7 @@
                         }
                     },
                     "409": {
-                        "description": "Active invoice, external invoice, or invoice_number already in use",
+                        "description": "Active invoice, external invoice, or invoice number already in use",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -2969,7 +2969,7 @@
                 }
             },
             "put": {
-                "description": "Omitted fields are preserved; null clears a field. invoice_date and invoice_number may be changed; invoice_number must be a positive unique number. Changing the number preserves the invoice internal ID and references. An items array replaces existing items in order. Returns the saved invoice. A duplicate invoice_number returns 409.",
+                "description": "Omitted fields are preserved; null clears a field. invoice_date and invoice_number may be changed; invoice_number must be a positive unique number. Changing it preserves the invoice's internal ID and references. An items array replaces existing items in order. Submitted line totals and service subtotal are ignored; line totals and subtotal are recalculated from items, while default tax and payable recalculate when dependencies change unless explicitly supplied. Returns the saved invoice. A duplicate invoice_number returns 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5439,6 +5439,30 @@
                         "type": "integer",
                         "description": "Return tags with capacity strictly greater than this value",
                         "name": "capacity",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 0,
+                        "type": "number",
+                        "description": "Return tags with bundle persona fit score greater than or equal to this value",
+                        "name": "min_bundle_persona_fit_score",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number",
+                        "description": "Return tags with Test phase average CTR greater than or equal to this value (ratio from 0 to 1)",
+                        "name": "min_test_phase_avg_ctr",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number",
+                        "description": "Return tags with overall average CTR greater than or equal to this value (ratio from 0 to 1)",
+                        "name": "min_overall_avg_ctr",
                         "in": "query"
                     },
                     {
@@ -10801,10 +10825,12 @@
                     "type": "integer"
                 },
                 "provider": {
+                    "description": "TODO: add more providers here as needed",
                     "type": "string",
                     "enum": [
                         "payamsms",
-                        "candoo"
+                        "candoo",
+                        "persiafava"
                     ]
                 },
                 "smart_targeting_color_selection": {
@@ -12309,7 +12335,8 @@
                     "type": "string",
                     "enum": [
                         "payamsms",
-                        "candoo"
+                        "candoo",
+                        "persiafava"
                     ]
                 },
                 "smart_targeting_color_selection": {
@@ -15824,11 +15851,11 @@
                 "iban": {
                     "type": "string"
                 },
-                "invoice_number": {
-                    "type": "integer"
-                },
                 "invoice_date": {
                     "type": "string"
+                },
+                "invoice_number": {
+                    "type": "integer"
                 },
                 "items": {
                     "type": "array",
@@ -16049,11 +16076,11 @@
                 "iban": {
                     "type": "string"
                 },
-                "invoice_number": {
-                    "type": "integer"
-                },
                 "invoice_date": {
                     "type": "string"
+                },
+                "invoice_number": {
+                    "type": "integer"
                 },
                 "items": {
                     "type": "array",

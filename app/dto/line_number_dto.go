@@ -6,7 +6,7 @@ package dto
 type AdminCreateLineNumberRequest struct {
 	Name                         *string `json:"name,omitempty"      validate:"omitempty,max=255"`
 	LineNumber                   string  `json:"line_number"         validate:"required,min=3,max=50"`
-	Provider                     string  `json:"provider,omitempty"  validate:"omitempty,oneof=payamsms candoo"`
+	Provider                     string  `json:"provider,omitempty"  validate:"omitempty,oneof=payamsms candoo persiafava"` //TODO: add more providers here as needed
 	UsageType                    *string `json:"usage_type,omitempty" validate:"omitempty,oneof=advertising own_users"`
 	SmartTargetingColorSelection *string `json:"smart_targeting_color_selection,omitempty" validate:"omitempty,oneof=black white-then-pink"`
 	PriceFactor                  float64 `json:"price_factor"        validate:"required,gt=0"`
@@ -34,7 +34,7 @@ type AdminLineNumberDTO struct {
 // All IDs must exist; price_factor must be > 0; other fields optional
 type AdminUpdateLineNumberItem struct {
 	ID                           uint    `json:"id"                  validate:"required"`
-	Provider                     *string `json:"provider,omitempty"  validate:"omitempty,oneof=payamsms candoo"`
+	Provider                     *string `json:"provider,omitempty"  validate:"omitempty,oneof=payamsms candoo persiafava"`
 	UsageType                    *string `json:"usage_type,omitempty" validate:"omitempty,oneof=advertising own_users"`
 	SmartTargetingColorSelection *string `json:"smart_targeting_color_selection,omitempty" validate:"omitempty,oneof=black white-then-pink"`
 	Priority                     *int    `json:"priority,omitempty"  validate:"omitempty"`

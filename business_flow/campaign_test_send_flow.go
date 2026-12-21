@@ -445,6 +445,44 @@ func (s *CampaignFlowImpl) deliverCampaignTestMessage(
 			return nil, nil
 		}
 
+		if provider == models.SMSProviderPersiaFava {
+			client := scheduler.NewPersiaFavaSMSProvider(s.persiaFavaSMSConfig)
+			if s.mockExternal {
+				client = scheduler.NewMockPersiaFavaSMSProvider()
+			} else if strings.TrimSpace(s.irHTTPSProxy) != "" {
+				var err error
+				client, err = scheduler.NewPersiaFavaSMSProviderWithHTTPSProxy(s.persiaFavaSMSConfig, s.irHTTPSProxy)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if readiness, ok := client.(scheduler.SMSProviderReadinessChecker); ok {
+				if err := readiness.Validate(); err != nil {
+					return nil, fmt.Errorf("validate PersiaFava campaign test configuration: %w", err)
+				}
+			}
+			if err := ensureAssigned(ctx); err != nil {
+				return nil, err
+			}
+			if _, err := dispatch(baseCtx, platform, recipient, func(sendCtx context.Context) error {
+				if err := ensureAssigned(sendCtx); err != nil {
+					return err
+				}
+				trackingID := buildProviderTestID("test-sms", campaign.CustomerID)
+				requestID, err := repository.SavePersiaFavaSendIntent(sendCtx, s.db, nil, []string{trackingID})
+				if err != nil {
+					return err
+				}
+				_, err = client.SendBatch(sendCtx, lineNumber, []scheduler.SMSProviderMessage{{
+					Recipient: recipient, Body: body, TrackingID: trackingID, RequestUniqueID: requestID,
+				}})
+				return err
+			}); err != nil {
+				return nil, err
+			}
+			return nil, nil
+		}
+
 		client, err := s.newTestPayamSMSClient()
 		if err != nil {
 			return nil, err

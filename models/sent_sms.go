@@ -23,7 +23,7 @@ type SentSMS struct {
 	Status              SMSSendStatus `gorm:"type:sent_sms_status;not null;default:'pending';index:idx_sent_sms_status"              json:"status"`
 
 	// Provider response fields (optional, populated after provider acknowledgement)
-	ServerID    *string `gorm:"size:64"   json:"server_id,omitempty"`
+	ServerID    *string `gorm:"type:text"   json:"server_id,omitempty"`
 	ErrorCode   *string `gorm:"size:64"   json:"error_code,omitempty"`
 	Description *string `gorm:"type:text" json:"description,omitempty"`
 
