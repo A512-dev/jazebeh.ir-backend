@@ -3,12 +3,12 @@ package businessflow
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
 	"github.com/amirphl/Yamata-no-Orochi/app/services"
-	"github.com/amirphl/Yamata-no-Orochi/config"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
@@ -27,24 +27,21 @@ type PlatformSettingsFlow interface {
 
 // PlatformSettingsFlowImpl implements PlatformSettingsFlow.
 type PlatformSettingsFlowImpl struct {
+	adminNotifier        services.AdminNotifier
 	platformSettingsRepo repository.PlatformSettingsRepository
 	multimediaRepo       repository.MultimediaAssetRepository
-	notifier             services.NotificationService
-	adminCfg             config.AdminConfig
 }
 
 // NewPlatformSettingsFlow creates a new platform settings flow.
 func NewPlatformSettingsFlow(
+	adminNotifier services.AdminNotifier,
 	platformSettingsRepo repository.PlatformSettingsRepository,
 	multimediaRepo repository.MultimediaAssetRepository,
-	notifier services.NotificationService,
-	adminCfg config.AdminConfig,
 ) PlatformSettingsFlow {
 	return &PlatformSettingsFlowImpl{
+		adminNotifier:        adminNotifier,
 		platformSettingsRepo: platformSettingsRepo,
 		multimediaRepo:       multimediaRepo,
-		notifier:             notifier,
-		adminCfg:             adminCfg,
 	}
 }
 
@@ -138,19 +135,12 @@ func (f *PlatformSettingsFlowImpl) CreatePlatformSettings(
 		return nil, err
 	}
 
-	// Notify admins via SMS (best-effort).
-	if f.notifier != nil {
-		name := "-"
-		if row.Name != nil && strings.TrimSpace(*row.Name) != "" {
-			name = strings.TrimSpace(*row.Name)
-		}
-		msg := fmt.Sprintf("New platform settings created: platform=%s\n name=%s", row.Platform, name)
-		go func() {
-			for _, mobile := range f.adminCfg.ActiveMobiles() {
-				_ = f.notifier.SendSMS(context.Background(), mobile, msg, nil)
-			}
-		}()
+	name := "-"
+	if row.Name != nil && strings.TrimSpace(*row.Name) != "" {
+		name = strings.TrimSpace(*row.Name)
 	}
+	msg := fmt.Sprintf("New platform settings created: platform=%s\n name=%s", row.Platform, name)
+	services.NotifyAdminAsync(log.Default(), f.adminNotifier, msg)
 
 	return &dto.CreatePlatformSettingsResponse{
 		Message:             "Platform settings created successfully",

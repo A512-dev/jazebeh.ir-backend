@@ -334,6 +334,8 @@ Production deployment assets are included for the full operational stack:
 
 The production compose stack includes the Go app, PostgreSQL, Redis, backup container, nginx, Prometheus, Grafana, and GlitchTip/Sentry-compatible services.
 
+GitHub Actions pulls the production Dockerfile's Go and Alpine base images from Docker's Amazon ECR Public repositories to avoid Docker Hub authentication throttling. Local builds default to Docker Hub. Set `--build-arg BASE_IMAGE_PREFIX=public.ecr.aws/docker/library` on a local `docker build` to use the same base-image source as CI.
+
 See the production docs for deployment-specific checklists:
 
 - `docs/PRODUCTION_DEPLOYMENT.md`

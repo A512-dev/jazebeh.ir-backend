@@ -65,6 +65,7 @@ type PaymentFlow interface {
 
 // PaymentFlowImpl implements the payment business flow
 type PaymentFlowImpl struct {
+	adminNotifier          services.AdminNotifier
 	paymentRequestRepo     repository.PaymentRequestRepository
 	walletRepo             repository.WalletRepository
 	customerRepo           repository.CustomerRepository
@@ -91,6 +92,7 @@ type PaymentFlowImpl struct {
 
 // NewPaymentFlow creates a new payment flow instance
 func NewPaymentFlow(
+	adminNotifier services.AdminNotifier,
 	paymentRequestRepo repository.PaymentRequestRepository,
 	walletRepo repository.WalletRepository,
 	customerRepo repository.CustomerRepository,
@@ -113,6 +115,7 @@ func NewPaymentFlow(
 	deploymentCfg config.DeploymentConfig,
 ) PaymentFlow {
 	return &PaymentFlowImpl{
+		adminNotifier:          adminNotifier,
 		paymentRequestRepo:     paymentRequestRepo,
 		walletRepo:             walletRepo,
 		customerRepo:           customerRepo,
@@ -1832,18 +1835,8 @@ func (p *PaymentFlowImpl) SubmitDepositReceipt(
 		return nil, NewBusinessError("DEPOSIT_RECEIPT_SUBMIT_FAILED", "Failed to submit deposit receipt", err)
 	}
 
-	// Notify deposit reviewers via SMS (best-effort).
-	if p.notifier != nil {
-		msg := strings.TrimSpace(p.messageCfg.DepositReceiptSubmittedTemplate)
-		if msg == "" {
-			msg = "A recharge has been completed in the Jazebeh platform. Please generate the related invoice through the admin panel and upload it."
-		}
-		go func() {
-			for _, mobile := range p.adminCfg.ActiveDepositReviewers() {
-				_ = p.notifier.SendSMS(context.Background(), mobile, msg, nil)
-			}
-		}()
-	}
+	// The receipt is committed; notify the Bale group and reviewers independently.
+	p.notifyDepositReceiptSubmitted()
 
 	return &dto.SubmitDepositReceiptResponse{
 		Success:     true,
@@ -1851,6 +1844,21 @@ func (p *PaymentFlowImpl) SubmitDepositReceipt(
 		ReceiptUUID: receiptUUID,
 		Status:      string(models.DepositReceiptStatusPending),
 	}, nil
+}
+
+func (p *PaymentFlowImpl) notifyDepositReceiptSubmitted() {
+	msg := strings.TrimSpace(p.messageCfg.DepositReceiptSubmittedTemplate)
+	if msg == "" {
+		msg = "A recharge has been completed in the Jazebeh platform. Please generate the related invoice through the admin panel and upload it."
+	}
+	services.NotifyAdminAsync(log.Default(), p.adminNotifier, msg)
+	if p.notifier != nil {
+		go func() {
+			for _, mobile := range p.adminCfg.ActiveDepositReviewers() {
+				_ = p.notifier.SendSMS(context.Background(), mobile, msg, nil)
+			}
+		}()
+	}
 }
 
 // ListDepositReceipts lists receipts for a customer.
@@ -2157,6 +2165,11 @@ func (p *PaymentFlowImpl) NotifyInvoiceIssueRequest(
 
 	template := strings.TrimSpace(p.messageCfg.InvoiceIssueRequestTemplate)
 	msg := fmt.Sprintf(template, fullName, companyName)
+	services.NotifyAdminAsync(log.Default(), p.adminNotifier, msg)
+	if p.notifier == nil {
+		_ = p.rc.Del(ctx, rlKey).Err()
+		return nil, NewBusinessError("INVOICE_ISSUE_NOTIFY_FAILED", "SMS service unavailable", ErrNotFound)
+	}
 	if smsErr := p.notifier.SendSMS(ctx, reviewerPhone, msg, utils.ToPtr(int64(customerID))); smsErr != nil {
 		_ = p.rc.Del(ctx, rlKey).Err()
 		return nil, smsErr

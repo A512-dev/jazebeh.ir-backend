@@ -3,8 +3,18 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0190_restore_sms_server_id_limit_down.sql...'
+\i migrations/0190_restore_sms_server_id_limit_down.sql
+
+\echo 'Running 0189_add_persiafava_sms_provider_down.sql...'
+\i migrations/0189_add_persiafava_sms_provider_down.sql
+
 \echo 'Running 0188_external_short_link_click_dead_letters_down.sql...'
 \i migrations/0188_external_short_link_click_dead_letters_down.sql
+
+\echo 'Running 0188_create_customer_line_numbers_down.sql...'
+\i migrations/0188_create_customer_line_numbers_down.sql
+
 
 \echo 'Running 0187_raise_transaction_invoice_number_floor_down.sql...'
 \i migrations/0187_raise_transaction_invoice_number_floor_down.sql

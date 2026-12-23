@@ -61,6 +61,7 @@ jobs:
         with:
           context: .
           file: docker/Dockerfile.production
+          build-args: BASE_IMAGE_PREFIX=public.ecr.aws/docker/library
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

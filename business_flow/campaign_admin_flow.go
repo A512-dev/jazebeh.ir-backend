@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,6 +38,7 @@ type AdminCampaignFlow interface {
 
 // AdminCampaignFlowImpl implements the campaign business flow
 type AdminCampaignFlowImpl struct {
+	adminNotifier        services.AdminNotifier
 	campaignRepo         repository.CampaignRepository
 	customerRepo         repository.CustomerRepository
 	walletRepo           repository.WalletRepository
@@ -84,6 +86,7 @@ var adminTehranLoc *time.Location = time.FixedZone("Asia/Tehran", 3*3600+1800)
 
 // NewAdminCampaignFlow creates a new campaign flow instance
 func NewAdminCampaignFlow(
+	adminNotifier services.AdminNotifier,
 	campaignRepo repository.CampaignRepository,
 	customerRepo repository.CustomerRepository,
 	walletRepo repository.WalletRepository,
@@ -104,6 +107,7 @@ func NewAdminCampaignFlow(
 	cacheConfig config.CacheConfig,
 ) AdminCampaignFlow {
 	return &AdminCampaignFlowImpl{
+		adminNotifier:        adminNotifier,
 		campaignRepo:         campaignRepo,
 		customerRepo:         customerRepo,
 		walletRepo:           walletRepo,
@@ -1099,29 +1103,7 @@ func (s *AdminCampaignFlowImpl) RejectCampaign(
 		return nil, NewBusinessError("ADMIN_REJECT_CAMPAIGN_FAILED", "Failed to reject campaign", err)
 	}
 
-	// Notify customer and admin (best-effort, outside transaction)
-	if s.notifier != nil {
-		title := campaign.UUID.String()
-		if campaign.Spec.Title != nil && *campaign.Spec.Title != "" {
-			title = *campaign.Spec.Title
-		}
-		customerMobile := normalizeIranMobile(customer.RepresentativeMobile)
-		msgCustomer := strings.TrimSpace(s.messageConfig.CampaignRejectedTemplate)
-		if msgCustomer == "" {
-			msgCustomer = "Your campaign '%s' has been rejected."
-		}
-		if strings.Contains(msgCustomer, "%") {
-			msgCustomer = fmt.Sprintf(msgCustomer, title)
-		}
-		id64 := int64(customer.ID)
-		smsCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = s.notifier.SendSMS(smsCtx, customerMobile, msgCustomer, &id64)
-		adminMsg := fmt.Sprintf("Campaign rejected:\n%s", title)
-		for _, mobile := range s.adminConfig.ActiveMobiles() {
-			_ = s.notifier.SendSMS(smsCtx, mobile, adminMsg, nil)
-		}
-	}
+	s.notifyCampaignRejected(campaign, &customer)
 
 	logAdminAction(ctx, s.auditRepo, models.AuditActionAdminCampaignRejected, "Admin rejected campaign", true, &customer.ID, map[string]any{
 		"campaign_id": campaign.ID,
@@ -1474,23 +1456,7 @@ func (s *AdminCampaignFlowImpl) CancelCampaign(
 		return nil, NewBusinessError("ADMIN_CANCEL_CAMPAIGN_FAILED", "Failed to cancel campaign", err)
 	}
 
-	// Notify customer/admin (best effort)
-	if s.notifier != nil {
-		title := campaign.UUID.String()
-		if campaign.Spec.Title != nil && *campaign.Spec.Title != "" {
-			title = *campaign.Spec.Title
-		}
-		customerMobile := normalizeIranMobile(customer.RepresentativeMobile)
-		msgCustomer := fmt.Sprintf("Your campaign '%s' has been cancelled by admin.", title)
-		id64 := int64(customer.ID)
-		smsCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = s.notifier.SendSMS(smsCtx, customerMobile, msgCustomer, &id64)
-		adminMsg := fmt.Sprintf("Campaign cancelled by admin:\n%s", title)
-		for _, mobile := range s.adminConfig.ActiveMobiles() {
-			_ = s.notifier.SendSMS(smsCtx, mobile, adminMsg, nil)
-		}
-	}
+	s.notifyCampaignCancelled(campaign, &customer)
 
 	logAdminAction(
 		ctx,
@@ -1646,4 +1612,52 @@ func normalizeIranMobile(m string) string {
 		return "98" + m[1:]
 	}
 	return m
+}
+
+func (s *AdminCampaignFlowImpl) notifyCampaignRejected(campaign *models.Campaign, customer *models.Customer) {
+	title := campaign.UUID.String()
+	if campaign.Spec.Title != nil && *campaign.Spec.Title != "" {
+		title = *campaign.Spec.Title
+	}
+	adminMsg := fmt.Sprintf("Campaign rejected:\n%s", title)
+	services.NotifyAdminAsync(log.Default(), s.adminNotifier, adminMsg)
+	// Notify customer and admin (best-effort, outside transaction)
+	if s.notifier != nil {
+		customerMobile := normalizeIranMobile(customer.RepresentativeMobile)
+		msgCustomer := strings.TrimSpace(s.messageConfig.CampaignRejectedTemplate)
+		if msgCustomer == "" {
+			msgCustomer = "Your campaign '%s' has been rejected."
+		}
+		if strings.Contains(msgCustomer, "%") {
+			msgCustomer = fmt.Sprintf(msgCustomer, title)
+		}
+		id64 := int64(customer.ID)
+		smsCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = s.notifier.SendSMS(smsCtx, customerMobile, msgCustomer, &id64)
+		for _, mobile := range s.adminConfig.ActiveMobiles() {
+			_ = s.notifier.SendSMS(smsCtx, mobile, adminMsg, nil)
+		}
+	}
+}
+
+func (s *AdminCampaignFlowImpl) notifyCampaignCancelled(campaign *models.Campaign, customer *models.Customer) {
+	title := campaign.UUID.String()
+	if campaign.Spec.Title != nil && *campaign.Spec.Title != "" {
+		title = *campaign.Spec.Title
+	}
+	adminMsg := fmt.Sprintf("Campaign cancelled by admin:\n%s", title)
+	services.NotifyAdminAsync(log.Default(), s.adminNotifier, adminMsg)
+	// Notify customer/admin (best effort)
+	if s.notifier != nil {
+		customerMobile := normalizeIranMobile(customer.RepresentativeMobile)
+		msgCustomer := fmt.Sprintf("Your campaign '%s' has been cancelled by admin.", title)
+		id64 := int64(customer.ID)
+		smsCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = s.notifier.SendSMS(smsCtx, customerMobile, msgCustomer, &id64)
+		for _, mobile := range s.adminConfig.ActiveMobiles() {
+			_ = s.notifier.SendSMS(smsCtx, mobile, adminMsg, nil)
+		}
+	}
 }

@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
-	"github.com/amirphl/Yamata-no-Orochi/config"
+	"github.com/amirphl/Yamata-no-Orochi/app/services"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
@@ -889,31 +889,20 @@ func loadReservedBundleAudience(
 // never prevent an otherwise valid partial campaign execution.
 func notifyAudienceShortfall(
 	logger *log.Logger,
-	notifier NotificationSender,
-	adminCfg config.AdminConfig,
+	notifier services.AdminNotifier,
 	platform string,
 	campaignID uint,
 	requested int64,
 	eligible int,
 ) {
-	if requested <= 0 || int64(eligible) >= requested || notifier == nil {
+	if requested <= 0 || int64(eligible) >= requested {
 		return
 	}
 	message := fmt.Sprintf(
 		"WARNING: %s campaign id=%d requested %d audiences, but only %d eligible audiences were found; execution will continue.",
-		platform,
-		campaignID,
-		requested,
-		eligible,
+		platform, campaignID, requested, eligible,
 	)
-	for _, mobile := range adminCfg.ActiveMobiles() {
-		mobile := mobile
-		go func() {
-			if err := notifier.SendSMS(context.Background(), mobile, message, nil); err != nil && logger != nil {
-				logger.Printf("campaign audience-shortfall warning failed: campaign_id=%d mobile=%s err=%v", campaignID, mobile, err)
-			}
-		}()
-	}
+	services.NotifyAdminAsync(logger, notifier, message)
 }
 
 // selectAndReserveStandardBundleCandidates serializes standard targeting for a

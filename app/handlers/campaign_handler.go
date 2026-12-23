@@ -1892,6 +1892,10 @@ func (h *CampaignHandler) SendCampaignTestMessage(c fiber.Ctx) error {
 				"CAMPAIGN_TEST_SEND_REVIEW_IN_PROGRESS",
 				"CAMPAIGN_TEST_SEND_DELIVERY_UNCERTAIN":
 				status = fiber.StatusConflict
+			case "LINE_NUMBER_NOT_ASSIGNED":
+				status = fiber.StatusForbidden
+			case "LINE_NUMBER_UNAVAILABLE":
+				status = fiber.StatusBadRequest
 			case "CAMPAIGN_TEST_SEND_REVIEW_BLOCKED":
 				status = fiber.StatusUnprocessableEntity
 			case "CAMPAIGN_TEST_SEND_REVIEW_UNAVAILABLE",
@@ -2328,6 +2332,18 @@ func (h *CampaignHandler) handleCampaignFlowError(c fiber.Ctx, err error, defaul
 	}
 	if businessflow.IsCampaignLineNumberRequired(err) {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "Line number is required for sms campaigns", "LINE_NUMBER_REQUIRED", nil)
+	}
+	if businessflow.IsLineNumberNotAssigned(err) {
+		return h.ErrorResponse(
+			c,
+			fiber.StatusForbidden,
+			"Line number is not assigned to this customer",
+			"LINE_NUMBER_NOT_ASSIGNED",
+			nil,
+		)
+	}
+	if businessflow.IsLineNumberUnavailable(err) {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Line number is unavailable", "LINE_NUMBER_UNAVAILABLE", nil)
 	}
 	if businessflow.IsLineNumberNotFound(err) {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "Line number not found", "LINE_NUMBER_NOT_FOUND", nil)

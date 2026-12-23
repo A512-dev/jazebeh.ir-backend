@@ -5,13 +5,12 @@ import (
 	"context"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
-	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 )
 
 // LineNumberFlow defines user-facing operations for line numbers for customers
 type LineNumberFlow interface {
-	ListActiveLineNumbers(ctx context.Context, metadata *ClientMetadata) (*dto.ListActiveLineNumbersResponse, error)
+	ListActiveLineNumbers(ctx context.Context, customerID uint, metadata *ClientMetadata) (*dto.ListActiveLineNumbersResponse, error)
 }
 
 type LineNumberFlowImpl struct {
@@ -22,27 +21,23 @@ func NewLineNumberFlow(lineRepo repository.LineNumberRepository) LineNumberFlow 
 	return &LineNumberFlowImpl{lineRepo: lineRepo}
 }
 
-// ListActiveLineNumbers returns active line numbers for customers
+// ListActiveLineNumbers returns active line numbers assigned to the customer.
 func (f *LineNumberFlowImpl) ListActiveLineNumbers(
 	ctx context.Context,
+	customerID uint,
 	metadata *ClientMetadata,
 ) (*dto.ListActiveLineNumbersResponse, error) {
-	var err error
-	defer func() {
-		if err != nil {
-			err = NewBusinessError("LIST_ACTIVE_LINE_NUMBERS_FAILED", "Failed to list active line numbers", err)
-		}
-	}()
+	if customerID == 0 {
+		return nil, NewBusinessError(
+			"LIST_ACTIVE_LINE_NUMBERS_FAILED",
+			"Failed to list active line numbers",
+			ErrCustomerNotFound,
+		)
+	}
 
-	// build filter
-	isActive := true
-	filter := models.LineNumberFilter{IsActive: &isActive}
-
-	orderBy := "id DESC"
-
-	rows, err := f.lineRepo.ByFilter(ctx, filter, orderBy, 0, 0)
+	rows, err := f.lineRepo.ListActiveByCustomerID(ctx, customerID)
 	if err != nil {
-		return nil, err
+		return nil, NewBusinessError("LIST_ACTIVE_LINE_NUMBERS_FAILED", "Failed to list active line numbers", err)
 	}
 
 	items := make([]dto.ActiveLineNumberItem, 0, len(rows))

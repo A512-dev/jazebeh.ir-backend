@@ -102,7 +102,7 @@ Smart Targeting is not a simple filter. A campaign stores an ordered list of tag
 The worker:
 
 1. reads the calculation (`ByID`) and campaign (`CampaignRepository.ByID`), validates the selection;
-2. uses `SmartTargetingAudienceRepository.CalculateScoreBounds` once to compute p33/p66 score boundaries when grades restrict the audience;
+2. uses `SmartTargetingAudienceRepository.CalculateScoreBounds` once to resolve global p33/p66 score thresholds, falling back to eligible-audience percentiles when the global row is unavailable or invalid;
 3. calls `SelectForTag` for each selected tag, excluding already chosen IDs, existing bundle selection, exclusions, and both kinds of active reservation;
 4. under the bundle lock verifies the calculation still matches current inputs and writes its tag results, effective count, cost, and allocation fingerprint with conditional `Complete` (only the worker lease that claimed it can complete it).
 
@@ -174,7 +174,7 @@ These are current code observations, not availability/replication concerns.
 
 1. **Schedule and content validation is knowingly incomplete.** `UpdateCampaign` contains TODOs for URL/length validation, segment existence, future/minimum schedule time, and line-number availability for the campaign schedule. A draft can therefore pass update validation with data that later fails operationally or conflicts with another campaign.
 2. **Test sampling is neither random nor reproducible.** `SmartTargetingAudienceRepository.SelectForTag` has no `ORDER BY`; PostgreSQL returns planner/storage-dependent limited rows. The code explicitly records this TODO. Test outcomes can vary across equivalent previews and may be biased by physical layout.
-3. **Restricted score grades can become semantically stale.** Execution reservation checks that each selected member's exact score did not change, but it does not preserve/recheck the population p33/p66 bounds. A change to *another* audience can shift A/B/C class boundaries and leave a member incorrectly classified; this is also documented as a TODO in the repository.
+3. **Restricted score grades can become semantically stale.** Execution reservation checks that each selected member's exact score did not change, but it does not preserve/recheck the p33/p66 bounds. Global threshold changes, or changes to another audience when using the percentile fallback, can shift A/B/C boundaries and leave a member incorrectly classified.
 4. **Ready dispatch has a hard one-hour lateness window.** `ListReadyCampaigns` filters `schedule_after = now - 1 hour`. An approved campaign missed for more than an hour is not returned by this path and can remain approved indefinitely without an explicit recovery process.
 5. **Audience UID report input is outside the database transaction.** Scheduler `PushCampaignAudienceUIDs` appends local files separately from status/database writes. A crash between them can make delivery statistics and audience reports disagree; the files are intentionally retained indefinitely, which also lacks a lifecycle/retention policy.
 6. **Audit and notifications are not transactional outbox events.** Most audit writes and all customer/admin notifications happen after commit and errors are ignored. The primary business result stays correct, but an operator cannot infer notification/audit completeness solely from the campaign state.

@@ -34,7 +34,9 @@ type ProductionConfig struct {
 	System             SystemConfig             `json:"system"`
 	PayamSMS           PayamSMSConfig           `json:"payam_sms"`
 	CandooSMS          CandooSMSConfig          `json:"candoo_sms"`
+	PersiaFavaSMS      PersiaFavaSMSConfig      `json:"persiafava_sms"`
 	Bale               BaleConfig               `json:"bale"`
+	BaleAdmin          BaleAdminConfig          `json:"bale_admin"`
 	Rubika             RubikaConfig             `json:"rubika"`
 	Splus              SplusConfig              `json:"splus"`
 	Bot                BotConfig                `json:"bot"`
@@ -364,6 +366,26 @@ type PayamSMSConfig struct {
 	RootAccessToken string `json:"root_access_token"`
 }
 
+type PersiaFavaSMSConfig struct {
+	Enabled              bool          `json:"enabled"`
+	BaseURL              string        `json:"base_url"`
+	APIKey               string        `json:"-"`
+	Timeout              time.Duration `json:"timeout"`
+	MaxRequestsPerSecond int           `json:"max_requests_per_second"`
+	HTTPMaxAttempts      int           `json:"http_max_attempts"`
+}
+
+func loadPersiaFavaSMSConfig() PersiaFavaSMSConfig {
+	return PersiaFavaSMSConfig{
+		Enabled:              getEnvBool("PERSIAFAVA_SMS_ENABLED", false),
+		BaseURL:              getEnvString("PERSIAFAVA_SMS_BASE_URL", "https://sms.persiafava.com/webservice/rest/"),
+		APIKey:               getEnvString("PERSIAFAVA_SMS_API_KEY", ""),
+		Timeout:              getEnvDuration("PERSIAFAVA_SMS_TIMEOUT", 30*time.Second),
+		MaxRequestsPerSecond: getEnvInt("PERSIAFAVA_SMS_MAX_REQUESTS_PER_SECOND", 20),
+		HTTPMaxAttempts:      getEnvInt("PERSIAFAVA_SMS_HTTP_MAX_ATTEMPTS", 3),
+	}
+}
+
 // CandooSMSConfig holds the campaign-scheduler settings for Candoo. It is
 // separate from SMSConfig because a sender line chooses its campaign provider
 // while OTP/notification routing remains globally configured.
@@ -405,6 +427,32 @@ type BaleConfig struct {
 	Provider     string `json:"provider"`
 	LegacyDomain string `json:"legacy_domain"`
 	NajvaDomain  string `json:"najva_domain"`
+}
+
+// BaleAdminConfig configures best-effort admin notifications to a Bale group.
+// It is separate from BaleConfig, which configures campaign messaging through
+// Safir/Najva. BotToken is excluded from JSON so configuration dumps cannot
+// expose the bot credential. ForceLive is a development/staging-only override
+// that makes this notifier send real messages while the rest of the app runs
+// in mock mode; it must never be set in production.
+type BaleAdminConfig struct {
+	Enabled   bool          `json:"enabled"`
+	ForceLive bool          `json:"force_live"`
+	BotToken  string        `json:"-"`
+	ChatID    string        `json:"chat_id"`
+	BaseURL   string        `json:"base_url"`
+	Timeout   time.Duration `json:"timeout"`
+}
+
+func loadBaleAdminConfig() BaleAdminConfig {
+	return BaleAdminConfig{
+		Enabled:   getEnvBool("BALE_ADMIN_ENABLED", false),
+		ForceLive: getEnvBool("BALE_ADMIN_FORCE_LIVE", false),
+		BotToken:  getEnvString("BALE_ADMIN_BOT_TOKEN", ""),
+		ChatID:    getEnvString("BALE_ADMIN_CHAT_ID", ""),
+		BaseURL:   getEnvString("BALE_ADMIN_BASE_URL", "https://tapi.bale.ai"),
+		Timeout:   getEnvDuration("BALE_ADMIN_TIMEOUT", 10*time.Second),
+	}
 }
 
 // RubikaConfig holds credentials for Rubika messaging API.
@@ -480,6 +528,10 @@ type SchedulerConfig struct {
 	PayamBalanceMonitorInterval                        time.Duration `json:"payam_balance_monitor_interval"`
 	PayamBalanceMonitorThresholdTomans                 int64         `json:"payam_balance_monitor_threshold_tomans"`
 	PayamBalanceMonitorMaxAlertInterval                time.Duration `json:"payam_balance_monitor_max_alert_interval"`
+	PersiaFavaBalanceMonitorEnabled                    bool          `json:"persiafava_balance_monitor_enabled"`
+	PersiaFavaBalanceMonitorInterval                   time.Duration `json:"persiafava_balance_monitor_interval"`
+	PersiaFavaBalanceMonitorThresholdTomans            int64         `json:"persiafava_balance_monitor_threshold_tomans"`
+	PersiaFavaBalanceMonitorMaxAlertInterval           time.Duration `json:"persiafava_balance_monitor_max_alert_interval"`
 	CandooBalanceMonitorEnabled                        bool          `json:"candoo_balance_monitor_enabled"`
 	CandooBalanceMonitorInterval                       time.Duration `json:"candoo_balance_monitor_interval"`
 	CandooBalanceMonitorThresholdTomans                int64         `json:"candoo_balance_monitor_threshold_tomans"`
@@ -587,6 +639,10 @@ func loadSchedulerConfig() SchedulerConfig {
 		PayamBalanceMonitorInterval:                    getEnvDuration("PAYAM_BALANCE_MONITOR_INTERVAL", 5*time.Minute),
 		PayamBalanceMonitorThresholdTomans:             getEnvInt64("PAYAM_BALANCE_MONITOR_THRESHOLD_TOMANS", 100_000_000),
 		PayamBalanceMonitorMaxAlertInterval:            getEnvDuration("PAYAM_BALANCE_MONITOR_MAX_ALERT_INTERVAL", time.Hour),
+		PersiaFavaBalanceMonitorEnabled:                getEnvBool("PERSIAFAVA_BALANCE_MONITOR_ENABLED", false),
+		PersiaFavaBalanceMonitorInterval:               getEnvDuration("PERSIAFAVA_BALANCE_MONITOR_INTERVAL", 5*time.Minute),
+		PersiaFavaBalanceMonitorThresholdTomans:        getEnvInt64("PERSIAFAVA_BALANCE_MONITOR_THRESHOLD_TOMANS", 100_000_000),
+		PersiaFavaBalanceMonitorMaxAlertInterval:       getEnvDuration("PERSIAFAVA_BALANCE_MONITOR_MAX_ALERT_INTERVAL", time.Hour),
 		CandooBalanceMonitorEnabled:                    getEnvBool("CANDOO_BALANCE_MONITOR_ENABLED", getEnvBool("CANDOO_SMS_ENABLED", false)),
 		CandooBalanceMonitorInterval:                   getEnvDuration("CANDOO_BALANCE_MONITOR_INTERVAL", 5*time.Minute),
 		CandooBalanceMonitorThresholdTomans:            getEnvInt64("CANDOO_BALANCE_MONITOR_THRESHOLD_TOMANS", 100_000_000),
@@ -957,13 +1013,15 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 			GrantType:       getEnvString("PAYAM_SMS_GRANT_TYPE", "password"),
 			RootAccessToken: getEnvString("PAYAM_SMS_ROOT_ACCESS_TOKEN", ""),
 		},
-		CandooSMS: loadCandooSMSConfig(),
+		CandooSMS:     loadCandooSMSConfig(),
+		PersiaFavaSMS: loadPersiaFavaSMSConfig(),
 		Bale: BaleConfig{
 			APIAccessKey: getEnvString("BALE_API_ACCESS_KEY", ""),
-			Provider:     getEnvString("BALE_PROVIDER", "najva"),
+			Provider:     getEnvString("BALE_PROVIDER", "safir"),
 			LegacyDomain: getEnvString("BALE_LEGACY_DOMAIN", "https://safir.bale.ai"),
 			NajvaDomain:  getEnvString("BALE_NAJVA_DOMAIN", "https://sms.najva.com"),
 		},
+		BaleAdmin: loadBaleAdminConfig(),
 		Rubika: RubikaConfig{
 			Token:     getEnvString("RUBIKA_TOKEN", ""),
 			ServiceID: getEnvString("RUBIKA_SERVICE_ID", ""),
@@ -1468,6 +1526,21 @@ func ValidateProductionConfig(cfg *ProductionConfig) error {
 			errors = append(errors, setting.name+" must be between 1 and 5")
 		}
 	}
+	if (cfg.PersiaFavaSMS.Enabled || (cfg.Scheduler.CampaignExecutionEnabled && cfg.Scheduler.PersiaFavaBalanceMonitorEnabled)) && !cfg.MockExternal {
+		if strings.TrimSpace(cfg.PersiaFavaSMS.APIKey) == "" {
+			errors = append(errors, "PERSIAFAVA_SMS_API_KEY is required")
+		}
+		parsed, err := url.Parse(strings.TrimSpace(cfg.PersiaFavaSMS.BaseURL))
+		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+			errors = append(errors, "PERSIAFAVA_SMS_BASE_URL must be an HTTPS URL without credentials, query or fragment")
+		}
+		if cfg.PersiaFavaSMS.Timeout <= 0 || cfg.PersiaFavaSMS.MaxRequestsPerSecond <= 0 || cfg.PersiaFavaSMS.HTTPMaxAttempts <= 0 {
+			errors = append(errors, "PersiaFava timeout, request rate and attempts must be positive")
+		}
+		if cfg.Scheduler.PersiaFavaBalanceMonitorEnabled && (cfg.Scheduler.PersiaFavaBalanceMonitorThresholdTomans <= 0 || cfg.Scheduler.PersiaFavaBalanceMonitorThresholdTomans > 922337203685477580) {
+			errors = append(errors, "PERSIAFAVA_BALANCE_MONITOR_THRESHOLD_TOMANS is invalid")
+		}
+	}
 	if cfg.CandooSMS.Enabled && !cfg.MockExternal {
 		if strings.TrimSpace(cfg.CandooSMS.APIKey) == "" {
 			errors = append(errors, "CANDOO_SMS_API_KEY is required when CANDOO_SMS_ENABLED is true")
@@ -1676,6 +1749,7 @@ func ValidateProductionConfig(cfg *ProductionConfig) error {
 	}
 
 	errors = append(errors, validateExternalShortLinkConfig(cfg.ExternalShortLink)...)
+	errors = append(errors, validateBaleAdminConfig(cfg.BaleAdmin, cfg.MockExternal)...)
 
 	if cfg.SmartTagEvaluation.Enabled {
 		if cfg.SmartTagEvaluation.DailyLimitPerCustomer <= 0 {
@@ -1833,6 +1907,37 @@ func validateExternalShortLinkConfig(cfg ExternalShortLinkConfig) []string {
 	}
 	if cfg.MaxClickPagesPerRun <= 0 {
 		errors = append(errors, "EXTERNAL_SHORTLINK_MAX_CLICK_PAGES_PER_RUN must be positive")
+	}
+	return errors
+}
+
+func validateBaleAdminConfig(cfg BaleAdminConfig, mockExternal bool) []string {
+	if !cfg.Enabled {
+		return nil
+	}
+	var errors []string
+	if cfg.Timeout <= 0 {
+		errors = append(errors, "BALE_ADMIN_TIMEOUT must be positive")
+	}
+	baseURL := strings.TrimSpace(cfg.BaseURL)
+	if baseURL == "" {
+		errors = append(errors, "BALE_ADMIN_BASE_URL is required when BALE_ADMIN_ENABLED is true")
+	} else if parsed, err := url.Parse(baseURL); err != nil ||
+		parsed.Scheme != "https" ||
+		parsed.Hostname() == "" ||
+		parsed.User != nil ||
+		(parsed.Path != "" && parsed.Path != "/") ||
+		parsed.RawQuery != "" ||
+		parsed.Fragment != "" {
+		errors = append(errors, "BALE_ADMIN_BASE_URL must be an origin URL using HTTPS")
+	}
+	if !mockExternal || cfg.ForceLive {
+		if strings.TrimSpace(cfg.BotToken) == "" {
+			errors = append(errors, "BALE_ADMIN_BOT_TOKEN is required when BALE_ADMIN_ENABLED is true")
+		}
+		if strings.TrimSpace(cfg.ChatID) == "" {
+			errors = append(errors, "BALE_ADMIN_CHAT_ID is required when BALE_ADMIN_ENABLED is true")
+		}
 	}
 	return errors
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"math/big"
 	"strings"
@@ -39,6 +40,7 @@ type SignupFlow interface {
 
 // SignupFlowImpl implements the signup business flow
 type SignupFlowImpl struct {
+	adminNotifier      services.AdminNotifier
 	customerRepo       repository.CustomerRepository
 	accountTypeRepo    repository.AccountTypeRepository
 	sessionRepo        repository.CustomerSessionRepository
@@ -48,7 +50,6 @@ type SignupFlowImpl struct {
 	tokenService       services.TokenService
 	otpSMSSvc          services.SMSService
 	notificationSvc    services.NotificationService
-	adminConfig        config.AdminConfig
 	messageConfig      config.MessageConfig
 	db                 *gorm.DB
 	rc                 *redis.Client
@@ -62,6 +63,7 @@ type pendingSignupData struct {
 
 // NewSignupFlow creates a new signup flow instance
 func NewSignupFlow(
+	adminNotifier services.AdminNotifier,
 	customerRepo repository.CustomerRepository,
 	accountTypeRepo repository.AccountTypeRepository,
 	sessionRepo repository.CustomerSessionRepository,
@@ -71,12 +73,12 @@ func NewSignupFlow(
 	tokenService services.TokenService,
 	otpSMSSvc services.SMSService,
 	notificationSvc services.NotificationService,
-	adminConfig config.AdminConfig,
 	messageConfig config.MessageConfig,
 	db *gorm.DB,
 	rc *redis.Client,
 ) SignupFlow {
 	return &SignupFlowImpl{
+		adminNotifier:      adminNotifier,
 		customerRepo:       customerRepo,
 		accountTypeRepo:    accountTypeRepo,
 		sessionRepo:        sessionRepo,
@@ -86,7 +88,6 @@ func NewSignupFlow(
 		tokenService:       tokenService,
 		otpSMSSvc:          otpSMSSvc,
 		notificationSvc:    notificationSvc,
-		adminConfig:        adminConfig,
 		messageConfig:      messageConfig,
 		db:                 db,
 		rc:                 rc,
@@ -236,13 +237,7 @@ func (s *SignupFlowImpl) VerifyOTP(
 	msg := fmt.Sprintf("Signup completed successfully for customer %d", customer.ID)
 	_ = s.createAuditLog(ctx, &customer, models.AuditActionSignupCompleted, msg, true, nil, metadata)
 
-	// Notify admins
-	if s.notificationSvc != nil {
-		adminMsg := fmt.Sprintf("New user verified: %s %s", customer.RepresentativeFirstName, customer.RepresentativeLastName)
-		for _, mobile := range s.adminConfig.ActiveMobiles() {
-			_ = s.notificationSvc.SendSMS(ctx, mobile, adminMsg, utils.ToPtr(int64(customer.ID)))
-		}
-	}
+	notifyAdminOfVerifiedCustomer(s.adminNotifier, &customer)
 
 	return &dto.OTPVerificationResponse{
 		Message:      "Signup completed successfully!",
@@ -250,6 +245,11 @@ func (s *SignupFlowImpl) VerifyOTP(
 		RefreshToken: tokens.refresh,
 		Customer:     ToAuthCustomerDTO(customer),
 	}, nil
+}
+
+func notifyAdminOfVerifiedCustomer(notifier services.AdminNotifier, customer *models.Customer) {
+	msg := fmt.Sprintf("New user verified: %s %s", customer.RepresentativeFirstName, customer.RepresentativeLastName)
+	services.NotifyAdminAsync(log.Default(), notifier, msg)
 }
 
 // ResendOTP generates and sends a new OTP

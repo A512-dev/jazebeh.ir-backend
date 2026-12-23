@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"os"
@@ -15,7 +16,6 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
 	"github.com/amirphl/Yamata-no-Orochi/app/observability"
 	"github.com/amirphl/Yamata-no-Orochi/app/services"
-	"github.com/amirphl/Yamata-no-Orochi/config"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
@@ -42,22 +42,21 @@ type TicketFlow interface {
 
 // TicketFlowImpl implements TicketFlow
 type TicketFlowImpl struct {
-	customerRepo repository.CustomerRepository
-	ticketRepo   repository.TicketRepository
-	notifier     services.NotificationService
-	adminCfg     config.AdminConfig
-	mockExternal bool
+	adminNotifier services.AdminNotifier
+	customerRepo  repository.CustomerRepository
+	ticketRepo    repository.TicketRepository
+	mockExternal  bool
 }
 
 func NewTicketFlow(
+	adminNotifier services.AdminNotifier,
 	customerRepo repository.CustomerRepository,
 	ticketRepo repository.TicketRepository,
-	notifier services.NotificationService,
-	adminCfg config.AdminConfig,
 	mockExternal ...bool,
 ) TicketFlow {
 	mock := len(mockExternal) > 0 && mockExternal[0]
-	return &TicketFlowImpl{customerRepo: customerRepo, ticketRepo: ticketRepo, notifier: notifier, adminCfg: adminCfg, mockExternal: mock}
+	return &TicketFlowImpl{
+		adminNotifier: adminNotifier, customerRepo: customerRepo, ticketRepo: ticketRepo, mockExternal: mock}
 }
 
 const (
@@ -123,13 +122,9 @@ func (f *TicketFlowImpl) CreateTicket(
 		return nil, err
 	}
 
-	// Notify admins via SMS (best-effort)
-	if f.notifier != nil {
-		msg := fmt.Sprintf("New ticket: %s (customer %d)", truncate(req.Title, 50), customer.ID)
-		for _, mobile := range f.adminCfg.ActiveMobiles() {
-			_ = f.notifier.SendSMS(ctx, mobile, msg, nil)
-		}
-	}
+	// Notify admins in the background after the ticket is saved.
+	msg := fmt.Sprintf("New ticket: %s (customer %d)", truncate(req.Title, 50), customer.ID)
+	services.NotifyAdminAsync(log.Default(), f.adminNotifier, msg)
 
 	return &dto.CreateTicketResponse{
 		Message:       "Ticket created successfully",
@@ -200,22 +195,10 @@ func (f *TicketFlowImpl) CreateResponseTicket(
 		return nil, err
 	}
 
-	// Send SMS notification to admins
-	if f.notifier != nil {
-		// translate to en
-		msg := fmt.Sprintf("New response to ticket %d from customer %s %s\nTitle: %s\nContent: %s",
-			orig.ID,
-			customer.RepresentativeFirstName,
-			customer.RepresentativeLastName,
-			truncate(orig.Title, 30),
-			truncate(req.Content, 50),
-		)
-		go func() {
-			for _, mobile := range f.adminCfg.ActiveMobiles() {
-				_ = f.notifier.SendSMS(context.Background(), mobile, msg, nil)
-			}
-		}()
-	}
+	msg := fmt.Sprintf("New response to ticket %d from customer %s %s\nTitle: %s\nContent: %s",
+		orig.ID, customer.RepresentativeFirstName, customer.RepresentativeLastName,
+		truncate(orig.Title, 30), truncate(req.Content, 50))
+	services.NotifyAdminAsync(log.Default(), f.adminNotifier, msg)
 
 	return &dto.CreateResponseTicketResponse{
 		Message:       "Response ticket created successfully",

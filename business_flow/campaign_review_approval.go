@@ -16,7 +16,10 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 )
 
-const campaignReviewAutoApprovedNotification = "campaign_review_auto_approved"
+const (
+	campaignReviewAutoApprovedNotification = "campaign_review_auto_approved"
+	campaignReviewBaleRecipient            = "bale"
+)
 
 var (
 	// ErrCampaignReviewApprovalInProgress reports that another dispatch owns
@@ -44,6 +47,7 @@ type ReviewedCampaignApprovalExecutor interface {
 // CampaignReviewApproverImpl connects the guarded review approval to the
 // campaign approval transaction and deduplicates post-approval notifications.
 type CampaignReviewApproverImpl struct {
+	adminNotifier services.AdminNotifier
 	executor      ReviewedCampaignApprovalExecutor
 	notifications repository.CampaignReviewNotificationRepository
 	notifier      services.NotificationService
@@ -57,12 +61,14 @@ var _ CampaignReviewApprover = (*CampaignReviewApproverImpl)(nil)
 // required; notification dependencies are optional so approval still succeeds
 // when delivery is unavailable.
 func NewCampaignReviewApprover(
+	adminNotifier services.AdminNotifier,
 	executor ReviewedCampaignApprovalExecutor,
 	notifications repository.CampaignReviewNotificationRepository,
 	notifier services.NotificationService,
 	adminConfig config.AdminConfig,
 ) CampaignReviewApprover {
 	return &CampaignReviewApproverImpl{
+		adminNotifier: adminNotifier,
 		executor:      executor,
 		notifications: notifications,
 		notifier:      notifier,
@@ -98,7 +104,7 @@ func (s *CampaignReviewApproverImpl) ApproveReviewedCampaign(
 }
 
 func (s *CampaignReviewApproverImpl) notifyApproved(campaign *models.Campaign, customer *models.Customer) {
-	if s.notifications == nil || s.notifier == nil || campaign == nil {
+	if s.notifications == nil || campaign == nil {
 		return
 	}
 	title := campaign.UUID.String()
@@ -121,7 +127,20 @@ func (s *CampaignReviewApproverImpl) notifyApproved(campaign *models.Campaign, c
 			}
 		}
 	}
-	if len(recipients) == 0 {
+	if s.adminNotifier != nil {
+		available, hasAvailability := s.adminNotifier.(interface{ Available() bool })
+		if !hasAvailability || available.Available() {
+			message := fmt.Sprintf("Campaign automatically approved after review:\n%s", title)
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				s.deliverOnce(ctx, campaign.ID, campaignReviewBaleRecipient, "BALE_SEND_FAILED", func(ctx context.Context) error {
+					return services.NotifyAdmin(ctx, s.adminNotifier, message)
+				})
+			}()
+		}
+	}
+	if s.notifier == nil || len(recipients) == 0 {
 		return
 	}
 
@@ -132,18 +151,20 @@ func (s *CampaignReviewApproverImpl) notifyApproved(campaign *models.Campaign, c
 		if customerID != nil {
 			message = fmt.Sprintf("Your campaign '%s' has been approved.", title)
 		}
-		s.deliverOnce(notificationCtx, campaign.ID, recipient, message, customerID)
+		s.deliverOnce(notificationCtx, campaign.ID, recipient, "SMS_SEND_FAILED", func(ctx context.Context) error {
+			return s.notifier.SendSMS(ctx, recipient, message, customerID)
+		})
 	}
 }
 
 // deliverOnce claims the campaign/type/recipient ledger key before calling the
 // provider. Any existing claim suppresses the send, including a failed or
-// uncertain prior attempt, because a repeated SMS cannot be safely recalled.
+// uncertain prior attempt, because a repeated notification cannot be recalled.
 func (s *CampaignReviewApproverImpl) deliverOnce(
 	ctx context.Context,
 	campaignID uint,
-	recipient, message string,
-	customerID *int64,
+	recipient, failureCode string,
+	send func(context.Context) error,
 ) {
 	notification := &models.CampaignReviewNotification{
 		CampaignID:       campaignID,
@@ -166,9 +187,9 @@ func (s *CampaignReviewApproverImpl) deliverOnce(
 		return
 	}
 
-	sendErr := s.notifier.SendSMS(ctx, recipient, message, customerID)
+	sendErr := send(ctx)
 	if sendErr != nil {
-		code := "SMS_SEND_FAILED"
+		code := failureCode
 		notification.ErrorCode = &code
 		notification.DeliveryState = models.CampaignReviewNotificationFailed
 	} else {

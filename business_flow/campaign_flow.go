@@ -107,6 +107,7 @@ type CampaignFlow interface {
 
 // CampaignFlowImpl implements the campaign business flow
 type CampaignFlowImpl struct {
+	adminNotifier           services.AdminNotifier
 	campaignRepo            repository.CampaignRepository
 	bundleRepo              repository.BundleRepository
 	shortLinkRepo           repository.ShortLinkRepository
@@ -137,6 +138,7 @@ type CampaignFlowImpl struct {
 	botConfig               config.BotConfig
 	payamSMSConfig          config.PayamSMSConfig
 	candooSMSConfig         config.CandooSMSConfig
+	persiaFavaSMSConfig     config.PersiaFavaSMSConfig
 	baleConfig              config.BaleConfig
 	rubikaConfig            config.RubikaConfig
 	splusConfig             config.SplusConfig
@@ -171,6 +173,7 @@ var allowedShortLinkDomains = []string{"jo1n.ir", "joinsahel.ir", "jzbe.ir"}
 
 // NewCampaignFlow creates a new campaign flow instance
 func NewCampaignFlow(
+	adminNotifier services.AdminNotifier,
 	campaignRepo repository.CampaignRepository,
 	bundleRepo repository.BundleRepository,
 	shortLinkRepo repository.ShortLinkRepository,
@@ -200,6 +203,7 @@ func NewCampaignFlow(
 	botConfig config.BotConfig,
 	payamSMSConfig config.PayamSMSConfig,
 	candooSMSConfig config.CandooSMSConfig,
+	persiaFavaSMSConfig config.PersiaFavaSMSConfig,
 	baleConfig config.BaleConfig,
 	rubikaConfig config.RubikaConfig,
 	splusConfig config.SplusConfig,
@@ -211,6 +215,7 @@ func NewCampaignFlow(
 		shortLinkPublisher = shortLinkPublishers[0]
 	}
 	return &CampaignFlowImpl{
+		adminNotifier:           adminNotifier,
 		campaignRepo:            campaignRepo,
 		bundleRepo:              bundleRepo,
 		shortLinkRepo:           shortLinkRepo,
@@ -238,6 +243,7 @@ func NewCampaignFlow(
 		botConfig:               botConfig,
 		payamSMSConfig:          payamSMSConfig,
 		candooSMSConfig:         candooSMSConfig,
+		persiaFavaSMSConfig:     persiaFavaSMSConfig,
 		baleConfig:              baleConfig,
 		rubikaConfig:            rubikaConfig,
 		splusConfig:             splusConfig,
@@ -653,7 +659,7 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 
 	lineNumberPriceFactor := defaultLineNumberPriceFactor
 	if campaign.Spec.Platform == models.CampaignPlatformSMS {
-		lineNumberPriceFactor, err = s.fetchLineNumberPriceFactor(ctx, campaign.Spec.LineNumber)
+		lineNumberPriceFactor, err = s.fetchLineNumberPriceFactor(ctx, campaign.CustomerID, campaign.Spec.LineNumber)
 		if err != nil {
 			return nil, NewBusinessError("LINE_NUMBER_PRICE_FACTOR_FETCH_FAILED", "Failed to fetch line number price factor", err)
 		}
@@ -951,23 +957,7 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 	// finalization into an error response.
 	s.dispatchFinalizedCampaignReview(campaign, cost.TotalCost)
 
-	// Send admin notifications after the transaction commits so network
-	// latency does not extend the transaction lifetime.
-	if s.notifier != nil {
-		go func() {
-			notifyCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-
-			subject := campaign.UUID.String()
-			if campaign.Spec.Title != nil {
-				subject = *campaign.Spec.Title
-			}
-			msg := fmt.Sprintf("New campaign pending approval:\n%s", subject)
-			for _, mobile := range s.adminConfig.ActiveMobiles() {
-				_ = s.notifier.SendSMS(notifyCtx, mobile, msg, nil)
-			}
-		}()
-	}
+	s.notifyCampaignPendingApproval(&campaign)
 
 	// Log successful update
 	msg := fmt.Sprintf("Campaign updated successfully: %d", campaign.ID)
@@ -2654,7 +2644,7 @@ func (s *CampaignFlowImpl) computePricePerMessage(ctx context.Context, campaign 
 	lineNumberFactor := defaultLineNumberPriceFactor
 	if platform == models.CampaignPlatformSMS && campaign.Spec.LineNumber != nil && strings.TrimSpace(*campaign.Spec.LineNumber) != "" {
 		var err error
-		lineNumberFactor, err = s.fetchLineNumberPriceFactor(ctx, campaign.Spec.LineNumber)
+		lineNumberFactor, err = s.fetchLineNumberPriceFactor(ctx, campaign.CustomerID, campaign.Spec.LineNumber)
 		if err != nil {
 			return breakdown, NewBusinessError("LINE_NUMBER_PRICE_FACTOR_FETCH_FAILED", "Failed to fetch line number price factor", err)
 		}
@@ -2814,22 +2804,62 @@ func (s *CampaignFlowImpl) computeCostInputs(
 	return inputs, nil
 }
 
-func (s *CampaignFlowImpl) fetchLineNumberPriceFactor(ctx context.Context, lineNumber *string) (float64, error) {
-	if lineNumber == nil || strings.TrimSpace(*lineNumber) == "" {
-		return 0, ErrLineNumberNotFound
+func lineNumberAccessBusinessError(err error) error {
+	switch {
+	case errors.Is(err, repository.ErrLineNumberNotAssigned):
+		return ErrLineNumberNotAssigned
+	case errors.Is(err, repository.ErrLineNumberUnavailable):
+		return ErrLineNumberUnavailable
+	default:
+		return err
 	}
+}
 
-	ln, err := s.lineNumberRepo.ByValue(ctx, *lineNumber)
+func newLineNumberAccessBusinessError(err error) error {
+	switch {
+	case errors.Is(err, ErrLineNumberNotAssigned):
+		return NewBusinessError(
+			"LINE_NUMBER_NOT_ASSIGNED",
+			"Line number is not assigned to this customer",
+			err,
+		)
+	case errors.Is(err, ErrLineNumberUnavailable):
+		return NewBusinessError("LINE_NUMBER_UNAVAILABLE", "Line number is unavailable", err)
+	default:
+		return err
+	}
+}
+
+func (s *CampaignFlowImpl) fetchAssignedLineNumber(
+	ctx context.Context,
+	customerID uint,
+	lineNumber *string,
+) (*models.LineNumber, error) {
+	if lineNumber == nil || strings.TrimSpace(*lineNumber) == "" {
+		return nil, ErrLineNumberUnavailable
+	}
+	if s.lineNumberRepo == nil {
+		return nil, ErrLineNumberUnavailable
+	}
+	ln, err := s.lineNumberRepo.ByValueForCustomer(ctx, customerID, strings.TrimSpace(*lineNumber))
+	if err != nil {
+		return nil, lineNumberAccessBusinessError(err)
+	}
+	if ln == nil {
+		return nil, ErrLineNumberUnavailable
+	}
+	return ln, nil
+}
+
+func (s *CampaignFlowImpl) fetchLineNumberPriceFactor(
+	ctx context.Context,
+	customerID uint,
+	lineNumber *string,
+) (float64, error) {
+	ln, err := s.fetchAssignedLineNumber(ctx, customerID, lineNumber)
 	if err != nil {
 		return 0, err
 	}
-	if ln == nil {
-		return 0, ErrLineNumberNotFound
-	}
-	if !utils.IsTrue(ln.IsActive) {
-		return 0, ErrLineNumberNotActive
-	}
-
 	return ln.PriceFactor, nil
 }
 
@@ -2852,15 +2882,8 @@ func (s *CampaignFlowImpl) fetchSegmentPriceFactor(ctx context.Context, level3s 
 }
 
 func (s *CampaignFlowImpl) notifyMissingSegmentPriceFactor(level3s []string) {
-	if s.notifier == nil {
-		return
-	}
 	msg := fmt.Sprintf("Segment price factor missing for level3: %s", strings.Join(level3s, ","))
-	go func() {
-		for _, mobile := range s.adminConfig.ActiveMobiles() {
-			_ = s.notifier.SendSMS(context.Background(), mobile, msg, nil)
-		}
-	}()
+	services.NotifyAdminAsync(log.Default(), s.adminNotifier, msg)
 }
 
 // withCampaignFinalizationMetadata loads the freeze transaction metadata for
@@ -3882,7 +3905,7 @@ func (s *CampaignFlowImpl) ensureCreateCampaignRefs(
 	// }
 
 	if lineNumber != nil {
-		_, err := s.fetchLineNumberPriceFactor(ctx, lineNumber)
+		_, err := s.fetchLineNumberPriceFactor(ctx, customerID, lineNumber)
 		if err != nil {
 			return err
 		}
@@ -4000,7 +4023,7 @@ func (s *CampaignFlowImpl) ensureUpdateCampaignRefs(
 	}
 
 	if lineNumber != nil {
-		_, err := s.fetchLineNumberPriceFactor(ctx, lineNumber)
+		_, err := s.fetchLineNumberPriceFactor(ctx, customerID, lineNumber)
 		if err != nil {
 			return err
 		}
@@ -5745,4 +5768,23 @@ func (s *CampaignFlowImpl) ReviewBilledFactors(ctx context.Context, campaignID u
 		return nil, nil
 	}
 	return line, segment
+}
+
+func (s *CampaignFlowImpl) notifyCampaignPendingApproval(campaign *models.Campaign) {
+	// Send both admin notifications after the transaction commits.
+	subject := campaign.UUID.String()
+	if campaign.Spec.Title != nil {
+		subject = *campaign.Spec.Title
+	}
+	adminMsg := fmt.Sprintf("New campaign pending approval:\n%s", subject)
+	services.NotifyAdminAsync(log.Default(), s.adminNotifier, adminMsg)
+	if s.notifier != nil {
+		go func() {
+			notifyCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			for _, mobile := range s.adminConfig.ActiveMobiles() {
+				_ = s.notifier.SendSMS(notifyCtx, mobile, adminMsg, nil)
+			}
+		}()
+	}
 }

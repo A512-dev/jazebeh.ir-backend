@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
 	"strings"
@@ -9,7 +10,6 @@ import (
 	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
-	"github.com/amirphl/Yamata-no-Orochi/config"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	"github.com/lib/pq"
@@ -198,37 +198,34 @@ func TestRequireExactAudienceCountAllowsRuntimeShortfall(t *testing.T) {
 	}
 }
 
-type audienceShortfallNotifier struct{ calls chan string }
-
-func (n *audienceShortfallNotifier) SendSMS(_ context.Context, _ string, message string, _ *int64) error {
-	n.calls <- message
-	return nil
+type audienceShortfallNotifier struct {
+	calls chan string
+	err   error
 }
 
-func (n *audienceShortfallNotifier) SendSMSBulk(context.Context, []string, string, *int64) error {
-	return nil
+func (n *audienceShortfallNotifier) NotifyAdmin(_ context.Context, message string) error {
+	n.calls <- message
+	return n.err
 }
 
 func TestNotifyAudienceShortfallSendsRequestedAndEligibleCounts(t *testing.T) {
-	notifier := &audienceShortfallNotifier{calls: make(chan string, 2)}
-	notifyAudienceShortfall(
-		log.New(io.Discard, "", 0),
-		notifier,
-		config.AdminConfig{Mobiles: []string{"989121234567", "989121234568"}},
-		"SMS",
-		91,
-		10_000,
-		8_000,
-	)
-	for range 2 {
-		select {
-		case message := <-notifier.calls:
-			if !strings.Contains(message, "requested 10000") || !strings.Contains(message, "only 8000 eligible") {
-				t.Fatalf("shortfall message = %q", message)
+	notifier := &audienceShortfallNotifier{calls: make(chan string, 2), err: errors.New("send failure")}
+	notifyAudienceShortfall(log.New(io.Discard, "", 0), notifier, "SMS", 91, 10_000, 8_000)
+	select {
+	case message := <-notifier.calls:
+		for _, want := range []string{"SMS", "id=91", "requested 10000", "only 8000 eligible"} {
+			if !strings.Contains(message, want) {
+				t.Fatalf("shortfall message = %q, missing %q", message, want)
 			}
-		case <-time.After(time.Second):
-			t.Fatal("expected shortfall notification")
 		}
+	case <-time.After(time.Second):
+		t.Fatal("expected shortfall notification")
+	}
+	notifyAudienceShortfall(log.New(io.Discard, "", 0), notifier, "SMS", 91, 10_000, 10_000)
+	select {
+	case msg := <-notifier.calls:
+		t.Fatalf("unexpected extra notification: %q", msg)
+	case <-time.After(50 * time.Millisecond):
 	}
 }
 

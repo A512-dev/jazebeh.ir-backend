@@ -1,4 +1,7 @@
 -- Bundle-wide Smart Targeting audience-reduction funnel
+-- Historical diagnostic: score bounds below always use eligible-union
+-- percentiles. Current smart targeting first uses the all/all/all global score
+-- thresholds, so grade counts here may differ when those thresholds are valid.
 --
 -- Change only params.bundle_id. The query returns one row for every Smart
 -- Targeting campaign in the bundle; campaign status is deliberately not a

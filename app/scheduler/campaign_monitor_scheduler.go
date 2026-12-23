@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -10,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/amirphl/Yamata-no-Orochi/config"
+	"github.com/amirphl/Yamata-no-Orochi/app/services"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 )
@@ -36,26 +37,26 @@ type CampaignDeliveryRateScheduler struct{ *campaignMonitorScheduler }
 type CampaignClickIntegrityScheduler struct{ *campaignMonitorScheduler }
 
 type campaignMonitorScheduler struct {
-	monitorType string
-	repo        repository.CampaignMonitorRepository
-	notifier    NotificationSender
-	adminCfg    config.AdminConfig
-	logger      *log.Logger
-	cfg         CampaignMonitorConfig
-	location    *time.Location
-	now         func() time.Time
-	retryDelay  func(int) time.Duration
+	adminNotifier services.AdminNotifier
+	monitorType   string
+	repo          repository.CampaignMonitorRepository
+
+	logger     *log.Logger
+	cfg        CampaignMonitorConfig
+	location   *time.Location
+	now        func() time.Time
+	retryDelay func(int) time.Duration
 }
 
-func NewCampaignDeliveryRateScheduler(repo repository.CampaignMonitorRepository, notifier NotificationSender, adminCfg config.AdminConfig, logger *log.Logger, cfg CampaignMonitorConfig) *CampaignDeliveryRateScheduler {
-	return &CampaignDeliveryRateScheduler{campaignMonitorScheduler: newCampaignMonitorScheduler(models.CampaignMonitorDeliveryRate, repo, notifier, adminCfg, logger, cfg)}
+func NewCampaignDeliveryRateScheduler(adminNotifier services.AdminNotifier, repo repository.CampaignMonitorRepository, logger *log.Logger, cfg CampaignMonitorConfig) *CampaignDeliveryRateScheduler {
+	return &CampaignDeliveryRateScheduler{campaignMonitorScheduler: newCampaignMonitorScheduler(adminNotifier, models.CampaignMonitorDeliveryRate, repo, logger, cfg)}
 }
 
-func NewCampaignClickIntegrityScheduler(repo repository.CampaignMonitorRepository, notifier NotificationSender, adminCfg config.AdminConfig, logger *log.Logger, cfg CampaignMonitorConfig) *CampaignClickIntegrityScheduler {
-	return &CampaignClickIntegrityScheduler{campaignMonitorScheduler: newCampaignMonitorScheduler(models.CampaignMonitorClickIntegrity, repo, notifier, adminCfg, logger, cfg)}
+func NewCampaignClickIntegrityScheduler(adminNotifier services.AdminNotifier, repo repository.CampaignMonitorRepository, logger *log.Logger, cfg CampaignMonitorConfig) *CampaignClickIntegrityScheduler {
+	return &CampaignClickIntegrityScheduler{campaignMonitorScheduler: newCampaignMonitorScheduler(adminNotifier, models.CampaignMonitorClickIntegrity, repo, logger, cfg)}
 }
 
-func newCampaignMonitorScheduler(monitorType string, repo repository.CampaignMonitorRepository, notifier NotificationSender, adminCfg config.AdminConfig, logger *log.Logger, cfg CampaignMonitorConfig) *campaignMonitorScheduler {
+func newCampaignMonitorScheduler(adminNotifier services.AdminNotifier, monitorType string, repo repository.CampaignMonitorRepository, logger *log.Logger, cfg CampaignMonitorConfig) *campaignMonitorScheduler {
 	if logger == nil {
 		logger = log.Default()
 	}
@@ -76,7 +77,8 @@ func newCampaignMonitorScheduler(monitorType string, repo repository.CampaignMon
 		location = time.FixedZone("IRST", 3*60*60+30*60)
 	}
 	return &campaignMonitorScheduler{
-		monitorType: monitorType, repo: repo, notifier: notifier, adminCfg: adminCfg,
+		adminNotifier: adminNotifier,
+		monitorType:   monitorType, repo: repo,
 		logger: logger, cfg: cfg, location: location, now: time.Now,
 		retryDelay: func(int) time.Duration { return cfg.RetryDelay },
 	}
@@ -318,17 +320,8 @@ func (s *campaignMonitorScheduler) sendNotificationBatch(ctx context.Context, ro
 		return
 	}
 	message := s.warningMessage(rows)
-	var notifyErr error
-	preflightFailure := false
-	if s.notifier == nil {
-		preflightFailure = true
-		notifyErr = fmt.Errorf("notification service is not configured")
-	} else if len(s.adminCfg.ActiveMobiles()) == 0 {
-		preflightFailure = true
-		notifyErr = fmt.Errorf("no active administrator mobiles are configured")
-	} else {
-		notifyErr = s.notifier.SendSMSBulk(ctx, s.adminCfg.ActiveMobiles(), message, nil)
-	}
+	notifyErr := services.NotifyAdmin(ctx, s.adminNotifier, message)
+	preflightFailure := errors.Is(notifyErr, services.ErrBaleAdminNotifierUnavailable)
 
 	for _, row := range rows {
 		attempts := row.NotificationAttempts

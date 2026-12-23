@@ -129,3 +129,5 @@ Key rules:
   unsupported because process arguments may be visible to other users.
 - PostgreSQL plain dumps are treated as untrusted input: restores emit only allowlisted
   `COPY public.<table> (...) FROM stdin` sections and execute no dump-provided SQL.
+
+PersiaFava status reporting and export use extended message IDs. Resend and resume reject PersiaFava records until safe replay is supported. The PayamSMS recovery script rejects other providers.

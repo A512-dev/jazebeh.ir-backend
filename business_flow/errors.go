@@ -203,6 +203,8 @@ var (
 	ErrLineNumberAlreadyExists    = errors.New("line number already exists")
 	ErrLineNumberNotFound         = errors.New("line number not found")
 	ErrLineNumberNotActive        = errors.New("line number is not active")
+	ErrLineNumberUnavailable      = errors.New("line number is unavailable")
+	ErrLineNumberNotAssigned      = errors.New("line number is not assigned to this customer")
 	ErrLineNumberUsageTypeInvalid = errors.New("line number usage type is invalid")
 
 	// Segment price factor errors
@@ -784,6 +786,14 @@ func IsLineNumberNotFound(err error) bool {
 
 func IsLineNumberNotActive(err error) bool {
 	return errors.Is(err, ErrLineNumberNotActive)
+}
+
+func IsLineNumberUnavailable(err error) bool {
+	return errors.Is(err, ErrLineNumberUnavailable)
+}
+
+func IsLineNumberNotAssigned(err error) bool {
+	return errors.Is(err, ErrLineNumberNotAssigned)
 }
 
 func IsLineNumberUsageTypeInvalid(err error) bool {

@@ -11,6 +11,7 @@ func (s *SMSCampaignScheduler) ConfigureHTTPSProxy(
 	payamSMSCfg config.PayamSMSConfig,
 	candooSMSCfg config.CandooSMSConfig,
 	proxyURL string,
+	persiaCfg ...config.PersiaFavaSMSConfig,
 ) error {
 	if _, mocked := s.smsClient.(*mockPayamSMSClient); mocked {
 		return nil
@@ -24,8 +25,16 @@ func (s *SMSCampaignScheduler) ConfigureHTTPSProxy(
 	if err != nil {
 		return fmt.Errorf("initialize Candoo campaign client proxy: %w", err)
 	}
+	var pc config.PersiaFavaSMSConfig
+	if len(persiaCfg) > 0 {
+		pc = persiaCfg[0]
+	}
+	persiaProvider, err := NewPersiaFavaSMSProviderWithHTTPSProxy(pc, proxyURL)
+	if err != nil {
+		return fmt.Errorf("initialize PersiaFava campaign client proxy: %w", err)
+	}
 	s.smsClient = payamClient
-	s.providers = NewSMSProviderRegistry(newPayamSMSProvider(payamClient), candooProvider)
+	s.providers = NewSMSProviderRegistry(newPayamSMSProvider(payamClient), candooProvider, persiaProvider)
 	return nil
 }
 

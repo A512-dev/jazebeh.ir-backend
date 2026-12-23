@@ -2,12 +2,12 @@
 """Print fresh, read-only SMS delivery statistics for one campaign.
 
 The script reads the campaign's existing sent-SMS/status-job batches, fetches
-their current status from Candoo and/or PayamSMS, and prints a JSON report. It
+their current status from Candoo, PayamSMS, and/or PersiaFava, and prints a JSON report. It
 opens PostgreSQL in a read-only transaction and never creates jobs, sends SMS,
 or writes campaign/status data.
 
 Required environment variables depend on the provider used by the campaign:
-DB_NAME, DB_USER, DB_PASSWORD; PAYAM_SMS_* and/or CANDOO_SMS_API_KEY.
+DB_NAME, DB_USER, DB_PASSWORD; PAYAM_SMS_*, CANDOO_SMS_API_KEY and/or PERSIAFAVA_SMS_API_KEY.
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ from export_sms_campaign_provider_statuses import (
     load_repository_env,
     payam_config,
     payam_statuses,
+    persiafava_statuses,
+    persiafava_status,
 )
 from script_common import validate_database_port, validate_positive_ids
 
@@ -105,7 +107,7 @@ def fresh_status_rows(messages, results: Mapping[str, Mapping[str, Mapping[str, 
 
     for message in messages:
         provider = message.provider
-        if provider not in {"payamsms", "candoo"}:
+        if provider not in {"payamsms", "candoo", "persiafava"}:
             unsupported[provider] += 1
             continue
         if not message.lookup_id:
@@ -129,7 +131,7 @@ def fresh_status_rows(messages, results: Mapping[str, Mapping[str, Mapping[str, 
             continue
 
         # This mirrors candooSMSProvider.mapStatus: unmapped values stay pending.
-        status = candoo_map.get(str(item.get("status", "")), "pending")
+        status = persiafava_status(str(item.get("status", ""))) if provider == "persiafava" else candoo_map.get(str(item.get("status", "")), "pending")
         rows.append(
             {
                 "total_parts": 1,
@@ -231,7 +233,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     lookup_ids: dict[str, set[str]] = defaultdict(set)
     for message in messages:
-        if message.provider in {"payamsms", "candoo"} and message.lookup_id:
+        if message.provider in {"payamsms", "candoo", "persiafava"} and message.lookup_id:
             lookup_ids[message.provider].add(message.lookup_id)
 
     for provider, ids in sorted(lookup_ids.items()):
@@ -301,6 +303,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.campaign_id,
             len(results["candoo"]),
         )
+
+    if lookup_ids["persiafava"]:
+        results["persiafava"] = persiafava_statuses(session, sorted(lookup_ids["persiafava"]), args.timeout, request_delay)
 
     rows, missing_lookup, missing_result, unsupported = fresh_status_rows(
         messages, results

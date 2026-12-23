@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
+	"github.com/amirphl/Yamata-no-Orochi/app/services"
 	"github.com/amirphl/Yamata-no-Orochi/config"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
@@ -38,16 +39,17 @@ type BaleCampaignScheduler struct {
 	jobRepo   repository.CampaignStatusJobRepository
 	resRepo   repository.BaleStatusResultRepository
 	statsRepo repository.SrcLayerAllStatsRepository
-	notifier  NotificationSender
-	logger    *log.Logger
-	interval  time.Duration
+
+	adminNotifier services.AdminNotifier
+	logger        *log.Logger
+	interval      time.Duration
 
 	messageDelay time.Duration
 
-	db       *gorm.DB
-	adminCfg config.AdminConfig
-	baleCfg  config.BaleConfig
-	botCfg   config.BotConfig
+	db *gorm.DB
+
+	baleCfg config.BaleConfig
+	botCfg  config.BotConfig
 
 	botClient  BotClient
 	baleClient BaleClient
@@ -70,14 +72,13 @@ func NewBaleCampaignScheduler(
 	jobRepo repository.CampaignStatusJobRepository,
 	resRepo repository.BaleStatusResultRepository,
 	statsRepo repository.SrcLayerAllStatsRepository,
-	notifier NotificationSender,
+	adminNotifier services.AdminNotifier,
 	db *gorm.DB,
 	logger *log.Logger,
 	interval time.Duration,
 	messageDelay time.Duration,
 	baleCfg config.BaleConfig,
 	botCfg config.BotConfig,
-	adminCfg config.AdminConfig,
 	messageSendMockEnabled bool,
 	executionLimiter *CampaignExecutionLimiter,
 	batchSendConcurrency int,
@@ -93,19 +94,20 @@ func NewBaleCampaignScheduler(
 	}
 
 	s := &BaleCampaignScheduler{
-		audRepo:                         audRepo,
-		tagRepo:                         tagRepo,
-		sentRepo:                        sentRepo,
-		pcRepo:                          pcRepo,
-		jobRepo:                         jobRepo,
-		resRepo:                         resRepo,
-		statsRepo:                       statsRepo,
-		notifier:                        notifier,
-		logger:                          logger,
-		db:                              db,
-		interval:                        interval,
-		messageDelay:                    messageDelay,
-		adminCfg:                        adminCfg,
+		audRepo:   audRepo,
+		tagRepo:   tagRepo,
+		sentRepo:  sentRepo,
+		pcRepo:    pcRepo,
+		jobRepo:   jobRepo,
+		resRepo:   resRepo,
+		statsRepo: statsRepo,
+
+		adminNotifier: adminNotifier,
+		logger:        logger,
+		db:            db,
+		interval:      interval,
+		messageDelay:  messageDelay,
+
 		baleCfg:                         baleCfg,
 		botCfg:                          botCfg,
 		botClient:                       newHTTPBotClient(botCfg),
@@ -372,7 +374,7 @@ func (s *BaleCampaignScheduler) processBaleCampaign(ctx context.Context, jazzAcc
 	if len(codes) != len(phones) {
 		return fmt.Errorf("audience codes mismatch for campaign id=%d: phones=%d codes=%d", c.ID, len(phones), len(codes))
 	}
-	notifyAudienceShortfall(s.logger, s.notifier, s.adminCfg, "Bale", c.ID, requestedAudienceCount, len(ids))
+	notifyAudienceShortfall(s.logger, s.adminNotifier, "Bale", c.ID, requestedAudienceCount, len(ids))
 	s.logger.Printf("Bale scheduler: campaign id=%d audience ready: phones=%d unmatched=%d", c.ID, len(phones), len(unmatchedUID))
 
 	campaignJSON, err := json.Marshal(c)
@@ -1490,12 +1492,5 @@ func extractBaleBotID(c dto.BotGetCampaignResponse) (int64, error) {
 }
 
 func (s *BaleCampaignScheduler) notifyAdmin(message string) {
-	if s.notifier == nil {
-		return
-	}
-	go func(msg string) {
-		for _, mobile := range s.adminCfg.ActiveMobiles() {
-			_ = s.notifier.SendSMS(context.Background(), mobile, msg, nil)
-		}
-	}(message)
+	services.NotifyAdminAsync(s.logger, s.adminNotifier, message)
 }

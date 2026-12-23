@@ -38,15 +38,19 @@ Test/Execution reservations, present in committed Execution calculations, or
 explicitly excluded from the bundle. A campaign's own reservation can be
 exempted when refreshing that campaign.
 
-Score classes use `normalized_score` percentiles over the eligible selected-tag
-union: A is above p66, B is p33–p66, C is at/below p33. Profiles without a
+Score classes use the absolute `p33` and `p66` score thresholds from the
+`src_layer_all_stats` row with all three categories set to `all`: A is above
+p66, B is above p33 through p66, and C is at or below p33. If the row is
+missing, its thresholds are null or non-finite, or p33 exceeds p66, the
+thresholds fall back to the 33rd and 66th percentiles of the eligible
+selected-tag union. Duplicate global rows cause an error. Profiles without a
 score are `unscored`; restricted A/B/C queries exclude them. Selecting all
-A/B/C skips percentile classification.
+A/B/C skips score classification.
 
 | Repository call | Query purpose |
 | --- | --- |
-| `CalculateCapacity` | CTE counts tagged raw population and candidate population; restricted classes calculate p33/p66 then count matching classes. |
-| `CalculateScoreBounds` | Computes union-wide p33/p66 once for a Test sampling run. |
+| `CalculateCapacity` | CTE counts tagged raw population and candidates matching the resolved score thresholds. |
+| `CalculateScoreBounds` | Resolves score thresholds once for a Test sampling run, calculating union percentiles if needed. |
 | `SelectForTag` / `SelectIDsForTag` | Finds candidates for one tag while honoring every shared exclusion and the in-run exclusion list. |
 | `SelectCandidates` | Returns exact Execution candidates ordered `normalized_score DESC NULLS LAST, id ASC`. |
 
@@ -156,7 +160,7 @@ not become an inevitably failing worker job.
 | Campaign update | Clears old preview fields, increments generation, and removes active preview selection pointer before changed work is saved. |
 | `CampaignTargetingTestSamplingRepository.Save` | Inserts durable calculating work with ordered tags, hash, sample size, classes, and generation. |
 | `ClaimPending` | CTE/lease claim used by the Test worker scheduler. |
-| `CalculateScoreBounds` | Obtains p33/p66 once for the selected-tag union. |
+| `CalculateScoreBounds` | Resolves p33/p66 once for the sampling run. |
 | `SelectForTag` | Reads a fixed candidate set per selected tag. In-run exclusion prevents one person entering multiple tag samples; a tag is satisfied only if it produces the full count. |
 | `LockBundleForShare` + allocation fingerprint | Rechecks shared availability before preview publication. |
 | `CampaignTargetingTestSampleSelectionRepository.Save` | Persists exact ordered candidate members as immutable preview evidence. |
@@ -262,7 +266,7 @@ no replicas. It excludes replica-lag and multi-node problems.
 
 | Area | Bottleneck | Effect |
 | --- | --- | --- |
-| Capacity | Large anti-join population scans | Eligibility queries run multiple `NOT EXISTS` checks against historical selections, both reservation types, committed calculations, and exclusions; restricted classes also require percentile work. |
+| Capacity | Large anti-join population scans | Eligibility queries run multiple `NOT EXISTS` checks against historical selections, both reservation types, committed calculations, and exclusions; restricted classes require percentile work when configured thresholds are unavailable. |
 | Test sampling | One query per selected tag | Bounds are shared, but each tag runs candidate selection and the exclusion-ID array grows. Many tags/samples increase database time and parameter size. |
 | Execution | Ordered exact selection | Candidate population must be filtered and sorted by score/ID before limiting, competing with capacity and send-time work. |
 | Locks | Bundle share/update serialization | Deliberate locking preserves uniqueness, but capacity/Test workers can wait behind approval or materialization for the same bundle. |

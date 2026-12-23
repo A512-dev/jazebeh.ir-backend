@@ -27,6 +27,7 @@ func TestDevelopmentTemplateLoadsWithMissingProviderCredentials(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	t.Setenv("DB_PASSWORD", "test-password")
+	t.Setenv("BALE_PROVIDER", "")
 	t.Setenv("CAMPAIGN_REVIEW_POLICY_FILE", "./campaign-review/policy.development.json")
 	t.Setenv("CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT", "./campaign-review/system-prompt.development.txt")
 	for _, key := range []string{"SMS_API_KEY", "ATIPAY_API_KEY", "PAYAM_SMS_ROOT_ACCESS_TOKEN", "BALE_API_ACCESS_KEY", "OPENAI_API_KEY", "EXTERNAL_SHORTLINK_API_TOKEN", "CANDOO_SMS_API_KEY"} {
@@ -35,6 +36,17 @@ func TestDevelopmentTemplateLoadsWithMissingProviderCredentials(t *testing.T) {
 	cfg, err := LoadProductionConfig()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if cfg.Bale.Provider != "safir" {
+		t.Fatalf("default Bale provider = %q, want safir", cfg.Bale.Provider)
+	}
+	t.Setenv("BALE_PROVIDER", "najva")
+	override, err := LoadProductionConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if override.Bale.Provider != "najva" {
+		t.Fatalf("configured Bale provider = %q, want najva", override.Bale.Provider)
 	}
 	if !cfg.MockExternal || !cfg.Scheduler.MessageSendMockEnabled || !cfg.ExternalShortLink.Mock || !cfg.SmartTagEvaluation.OpenAI.Mock || !cfg.CampaignReview.AI.OpenAI.Mock || !cfg.Atipay.Mock {
 		t.Fatal("mock integrations not selected")

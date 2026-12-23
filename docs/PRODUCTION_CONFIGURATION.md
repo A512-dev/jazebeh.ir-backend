@@ -73,7 +73,7 @@ values after deployment.
 | Redis/cache | `CACHE_*`, `REDIS_PASSWORD` | Compose injects `redis://redis-beta:6379` for the app. |
 | Deployment | `DOMAIN`, `API_DOMAIN`, `MONITORING_DOMAIN`, `SENTRY_*_DOMAIN`, `PGADMIN_*`, `CERTBOT_EMAIL`, `GRAFANA_ADMIN_PASSWORD`, backup variables | The deployment script renders nginx from the explicit domain argument. pgAdmin credential paths refer to protected host files; they are not credential values. |
 | Business identities | `ADMIN_*`, `SYSTEM_*`, `TAX_*` | UUIDs must match the database identities and wallets. |
-| Messaging | `SMS_*`, `PAYAM_SMS_*`, `BALE_*`, `RUBIKA_*`, `SPLUS_*`, `MESSAGE_*`, `IR_HTTPS_PROXY` | The optional IR proxy applies to OTP SMS, campaign sends, test sends, and Payam/Candoo balance checks. Bale provider behavior is documented in [`bale.md`](bale.md). |
+| Messaging | `SMS_*`, `PAYAM_SMS_*`, `BALE_*`, `BALE_ADMIN_*`, `RUBIKA_*`, `SPLUS_*`, `MESSAGE_*`, `IR_HTTPS_PROXY` | The optional IR proxy applies to OTP SMS, campaign sends, test sends, and Payam/Candoo balance checks. Bale provider behavior is documented in [`bale.md`](bale.md); campaign-scheduler admin notifications are described in [Admin notifications](#admin-notifications). |
 | Payments | `ATIPAY_*`, `CRYPTO_*`, `OXA_*` | Set `CRYPTO_ENABLED=false` to disable crypto payments; only OxaPay is accepted when enabled. |
 | Bot/schedulers | `BOT_*`, `CAMPAIGN_*`, `SMART_TARGETING_*_SCHEDULER_*`, `TAG_TEST_PERFORMANCE_SCHEDULER_*`, `CLICK_RATE_SCHEDULER_*`, `BUNDLE_ACTION_FILE_SCHEDULER_*` | Production deliberately splits API-owned and campaign-execution workers. The API exclusively owns daily delivery-rate and click-integrity monitors. |
 | Smart-tag evaluation | `SMART_TAG_EVALUATION_*`, `OPENAI_API_KEY` | The API owns these jobs in the current production topology. Use `SMART_TAG_EVALUATION_OPENAI_HTTP_PROXY` for a dedicated OpenAI proxy. |
@@ -99,6 +99,45 @@ credentials are redacted from test-send logs and omitted from parser errors.
 The beta Compose file passes standard proxy variables through with empty
 defaults and supplies internal application, PostgreSQL, and Redis hosts in the
 default `NO_PROXY` bypass list.
+
+## Admin notifications
+
+The application sends admin alerts to a configured Bale group through the Bot
+API. This uses a separate bot from the `BALE_*` campaign messaging:
+
+- `BALE_ADMIN_ENABLED` (default `false`) enables the notifier. When enabled for
+  live sending, `BALE_ADMIN_BOT_TOKEN` and `BALE_ADMIN_CHAT_ID` are required.
+- `BALE_ADMIN_BASE_URL` (default `https://tapi.bale.ai`) and
+  `BALE_ADMIN_TIMEOUT` (default `10s`) bound the send.
+- `BALE_ADMIN_FORCE_LIVE` (default `false`) is a development/staging-only escape
+  hatch that sends real messages while the rest of the app remains mocked; never
+  set it in production.
+
+Campaign scheduler failures and audience-shortfall alerts are asynchronous and
+best-effort. Campaign-monitor and Payam/Candoo balance alerts wait for the Bale
+send result before updating their state. Uncertain campaign-monitor outcomes
+require manual reconciliation; failed balance alerts can be attempted on the
+next scheduled check. Each alert makes one attempt. The bot and group must
+already exist and the bot must be able to post to the group.
+
+New-ticket and customer-reply alerts use Bale asynchronously after saving.
+Signup and login send new-user admin alerts asynchronously after verification
+commits. Platform-settings and segment-price alerts also use Bale.
+Campaign submission, rejection, cancellation, and automatic approval keep
+admin SMS alongside Bale, and customer SMS remains where applicable. Automatic
+approval reuses the existing notification ledger with a separate `bale` row;
+existing claims, including failed or incomplete ones, suppress another automatic
+attempt. An accepted row means the sender returned success, including a mock
+send, not that the message was read. Disabled Bale delivery creates no Bale
+claim.
+
+Deposit receipt and invoice request alerts reach both the configured Bale group
+and deposit reviewers by SMS. Invoice requests still require a reviewer; their
+success and rate-limit cleanup depend on the synchronous reviewer SMS result,
+while Bale is best-effort. When disabled, Bale returns unavailable. Enabled mock
+delivery simulates success without a network request unless force-live is set.
+See [Bale admin notifications](bale.md#admin-notifications) for the full event
+matrix and delivery behavior.
 
 ## Production scheduler ownership
 
@@ -271,3 +310,5 @@ curl --fail https://example.com/api/v1/health
 Use [`PRODUCTION_DEPLOYMENT.md`](PRODUCTION_DEPLOYMENT.md) for deployment and
 [`../PRODUCTION_MIGRATION.md`](../PRODUCTION_MIGRATION.md) for a server
 migration or restored production database.
+
+PersiaFava campaign routing is disabled by default. Set `PERSIAFAVA_SMS_ENABLED=true`, `PERSIAFAVA_SMS_API_KEY`, and an HTTPS `PERSIAFAVA_SMS_BASE_URL` to enable it. Balance monitoring uses `PERSIAFAVA_BALANCE_MONITOR_*` settings and is disabled by default. PersiaFava request IDs are six-character base-36 values allocated by a non-reusing database sequence; do not use overlapping IDs from another system on the same account. The provider has not documented its ID retention period or request limits.

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/amirphl/Yamata-no-Orochi/config"
+	"github.com/amirphl/Yamata-no-Orochi/app/services"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 )
 
@@ -21,6 +21,7 @@ type campaignMonitorRepoStub struct {
 	claimed       []*models.CampaignMonitorEvaluation
 	completed     map[uint]int
 	failed        map[uint]int
+	ambiguous     []uint
 	duplicate     bool
 	from          time.Time
 	to            time.Time
@@ -51,7 +52,8 @@ func (r *campaignMonitorRepoStub) PendingNotifications(context.Context, string, 
 func (r *campaignMonitorRepoStub) ListAmbiguousNotifications(context.Context, string, time.Time) ([]*models.CampaignMonitorEvaluation, error) {
 	return nil, nil
 }
-func (r *campaignMonitorRepoStub) MarkAmbiguousNotification(context.Context, uint, string) error {
+func (r *campaignMonitorRepoStub) MarkAmbiguousNotification(_ context.Context, id uint, _ string) error {
+	r.ambiguous = append(r.ambiguous, id)
 	return nil
 }
 
@@ -77,17 +79,12 @@ func (r *campaignMonitorRepoStub) FailNotification(_ context.Context, id uint, a
 
 type campaignMonitorNotifierStub struct {
 	calls    int
-	mobiles  []string
 	messages []string
 	err      error
 }
 
-func (n *campaignMonitorNotifierStub) SendSMS(context.Context, string, string, *int64) error {
-	return nil
-}
-func (n *campaignMonitorNotifierStub) SendSMSBulk(_ context.Context, mobiles []string, message string, _ *int64) error {
+func (n *campaignMonitorNotifierStub) NotifyAdmin(_ context.Context, message string) error {
 	n.calls++
-	n.mobiles = mobiles
 	n.messages = append(n.messages, message)
 	return n.err
 }
@@ -110,8 +107,7 @@ func TestCampaignDeliveryMonitorBatchesWarningsAndCompletesHealthyCampaign(t *te
 		campaignMonitorTestCandidate(12, 80, 100, 80, 0),
 	}}
 	notifier := &campaignMonitorNotifierStub{}
-	s := NewCampaignDeliveryRateScheduler(repo, notifier, config.AdminConfig{}, log.New(io.Discard, "", 0), campaignMonitorTestConfig()).campaignMonitorScheduler
-	s.adminCfg = config.AdminConfig{Mobiles: []string{"09120000000", "09121111111"}}
+	s := NewCampaignDeliveryRateScheduler(notifier, repo, log.New(io.Discard, "", 0), campaignMonitorTestConfig()).campaignMonitorScheduler
 	now := time.Date(2026, 12, 11, 10, 30, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
 
@@ -120,8 +116,8 @@ func TestCampaignDeliveryMonitorBatchesWarningsAndCompletesHealthyCampaign(t *te
 	if notifier.calls != 1 || len(repo.claimed) != 2 {
 		t.Fatalf("notification calls=%d claims=%d, want one batched call and two claims", notifier.calls, len(repo.claimed))
 	}
-	if len(notifier.mobiles) != 2 || !strings.Contains(notifier.messages[0], "1 campaigns") || !strings.Contains(notifier.messages[0], "11") {
-		t.Fatalf("unexpected batched warning: mobiles=%v message=%q", notifier.mobiles, notifier.messages)
+	if !strings.Contains(notifier.messages[0], "1 campaigns") || !strings.Contains(notifier.messages[0], "11") {
+		t.Fatalf("unexpected batched warning: message=%q", notifier.messages)
 	}
 	if repo.completed[1] != 1 || repo.completed[2] != 0 {
 		t.Fatalf("completion attempts=%v, want warning=1 healthy=0", repo.completed)
@@ -135,7 +131,7 @@ func TestCampaignDeliveryMonitorBatchesWarningsAndCompletesHealthyCampaign(t *te
 
 func TestCampaignDeliveryMonitorDefersUnknownProviderStatus(t *testing.T) {
 	repo := &campaignMonitorRepoStub{candidates: []*models.CampaignMonitorCandidate{campaignMonitorTestCandidate(11, 100, 100, 0, 1)}}
-	s := NewCampaignDeliveryRateScheduler(repo, &campaignMonitorNotifierStub{}, config.AdminConfig{}, log.New(io.Discard, "", 0), campaignMonitorTestConfig()).campaignMonitorScheduler
+	s := NewCampaignDeliveryRateScheduler(nil, repo, log.New(io.Discard, "", 0), campaignMonitorTestConfig()).campaignMonitorScheduler
 	s.runOnce(context.Background())
 	if len(repo.claimed) != 0 {
 		t.Fatal("campaign with unknown provider status must not be permanently evaluated")
@@ -145,7 +141,7 @@ func TestCampaignDeliveryMonitorDefersUnknownProviderStatus(t *testing.T) {
 func TestCampaignDeliveryMonitorSkipsDuplicateClaim(t *testing.T) {
 	repo := &campaignMonitorRepoStub{candidates: []*models.CampaignMonitorCandidate{campaignMonitorTestCandidate(11, 1, 100, 1, 0)}, duplicate: true}
 	notifier := &campaignMonitorNotifierStub{}
-	s := NewCampaignDeliveryRateScheduler(repo, notifier, config.AdminConfig{Mobiles: []string{"09120000000"}}, log.New(io.Discard, "", 0), campaignMonitorTestConfig()).campaignMonitorScheduler
+	s := NewCampaignDeliveryRateScheduler(notifier, repo, log.New(io.Discard, "", 0), campaignMonitorTestConfig()).campaignMonitorScheduler
 	s.runOnce(context.Background())
 	if notifier.calls != 0 || len(repo.completed) != 0 {
 		t.Fatal("duplicate claim must not notify or complete another worker's evaluation")
@@ -155,11 +151,11 @@ func TestCampaignDeliveryMonitorSkipsDuplicateClaim(t *testing.T) {
 func TestCampaignDeliveryMonitorDoesNotRetryAmbiguousNotification(t *testing.T) {
 	repo := &campaignMonitorRepoStub{candidates: []*models.CampaignMonitorCandidate{campaignMonitorTestCandidate(11, 1, 100, 1, 0)}}
 	notifier := &campaignMonitorNotifierStub{err: errors.New("provider unavailable")}
-	s := NewCampaignDeliveryRateScheduler(repo, notifier, config.AdminConfig{Mobiles: []string{"09120000000"}}, log.New(io.Discard, "", 0), campaignMonitorTestConfig()).campaignMonitorScheduler
+	s := NewCampaignDeliveryRateScheduler(notifier, repo, log.New(io.Discard, "", 0), campaignMonitorTestConfig()).campaignMonitorScheduler
 	s.retryDelay = func(int) time.Duration { return 0 }
 	s.runOnce(context.Background())
-	if notifier.calls != 1 || len(repo.failed) != 0 {
-		t.Fatalf("ambiguous notification must remain in flight: calls=%d failures=%v", notifier.calls, repo.failed)
+	if notifier.calls != 1 || len(repo.failed) != 0 || len(repo.ambiguous) != 1 {
+		t.Fatalf("ambiguous notification must remain in flight: calls=%d failures=%v ambiguous=%v", notifier.calls, repo.failed, repo.ambiguous)
 	}
 	if len(repo.completed) != 0 {
 		t.Fatal("failed notification must not complete evaluation")
@@ -175,7 +171,7 @@ func TestCampaignClickMonitorPersistsEveryDiscrepancyAndBatchesWarning(t *testin
 		}},
 	}
 	notifier := &campaignMonitorNotifierStub{}
-	s := NewCampaignClickIntegrityScheduler(repo, notifier, config.AdminConfig{Mobiles: []string{"09120000000"}}, log.New(io.Discard, "", 0), campaignMonitorTestConfig()).campaignMonitorScheduler
+	s := NewCampaignClickIntegrityScheduler(notifier, repo, log.New(io.Discard, "", 0), campaignMonitorTestConfig()).campaignMonitorScheduler
 	s.runOnce(context.Background())
 	if len(repo.claimed) != 1 || repo.claimed[0].DiscrepancyCount != 2 || !repo.claimed[0].NotificationRequired {
 		t.Fatalf("unexpected click evaluation: %#v", repo.claimed)
@@ -203,7 +199,7 @@ func TestCampaignMonitorScheduleUsesTehranNextDailyRun(t *testing.T) {
 
 func TestCampaignDeliveryRateUsesAudienceCount(t *testing.T) {
 	repo := &campaignMonitorRepoStub{}
-	s := NewCampaignDeliveryRateScheduler(repo, nil, config.AdminConfig{}, log.New(io.Discard, "", 0), campaignMonitorTestConfig()).campaignMonitorScheduler
+	s := NewCampaignDeliveryRateScheduler(nil, repo, log.New(io.Discard, "", 0), campaignMonitorTestConfig()).campaignMonitorScheduler
 	for _, tc := range []struct {
 		sent, audience int64
 		wantWarning    bool
@@ -213,6 +209,17 @@ func TestCampaignDeliveryRateUsesAudienceCount(t *testing.T) {
 		got, _, _, err := s.evaluate(context.Background(), c, time.Now())
 		if err != nil || got.NotificationRequired != tc.wantWarning {
 			t.Fatalf("sent=%d audience=%d got=%+v err=%v", tc.sent, tc.audience, got, err)
+		}
+	}
+}
+
+func TestCampaignMonitorUnavailableNotifierDoesNotComplete(t *testing.T) {
+	for _, notifier := range []services.AdminNotifier{nil, &campaignMonitorNotifierStub{err: services.ErrBaleAdminNotifierUnavailable}} {
+		repo := &campaignMonitorRepoStub{}
+		s := NewCampaignDeliveryRateScheduler(notifier, repo, log.New(io.Discard, "", 0), campaignMonitorTestConfig()).campaignMonitorScheduler
+		s.sendNotificationBatch(context.Background(), []*models.CampaignMonitorEvaluation{{ID: 1, NotificationAttempts: 1}})
+		if len(repo.completed) != 0 || repo.failed[1] != 1 {
+			t.Fatalf("completed=%v failed=%v", repo.completed, repo.failed)
 		}
 	}
 }

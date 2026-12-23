@@ -7,17 +7,13 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/amirphl/Yamata-no-Orochi/config"
 )
 
 func TestCandooBalanceSchedulerWarnsWithProviderName(t *testing.T) {
 	client := &stubPayamBalanceClient{balance: 999_999_999}
 	notifier := &stubBalanceNotifier{}
-	s := NewCandooBalanceScheduler(
+	s := NewCandooBalanceScheduler(notifier,
 		client,
-		notifier,
-		config.AdminConfig{Mobiles: []string{"989121234567"}},
 		log.New(io.Discard, "", 0),
 		5*time.Minute,
 		100_000_000,

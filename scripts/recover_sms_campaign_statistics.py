@@ -239,6 +239,12 @@ def fetch_current_processed_campaign(cur, campaign_id: int) -> ProcessedCampaign
 
 def fetch_campaign_snapshot(cur, processed: ProcessedCampaign) -> CampaignSnapshot:
     cur.execute(
+        "SELECT DISTINCT COALESCE(provider, 'payamsms') FROM sent_sms WHERE processed_campaign_id = %s",
+        (processed.processed_campaign_id,),
+    )
+    if any(str(row[0]).strip().lower() != "payamsms" for row in cur.fetchall()):
+        raise RuntimeError("PayamSMS recovery does not support campaigns with other SMS providers")
+    cur.execute(
         """
         SELECT DISTINCT tracking_id, (phone_number <> '') AS was_submitted
         FROM sent_sms

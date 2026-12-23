@@ -47,8 +47,8 @@ func (h *LineNumberAdminHandler) SuccessResponse(c fiber.Ctx, status int, messag
 // CreateLineNumber creates a new line number or updates an existing one (admin only)
 // @Summary Create Line Number (Admin)
 // @Description Create a line number or update an existing line's mutable fields.
-// @Description usage_type is advertising or own_users; new lines default to own_users for candoo and advertising for other providers, and existing lines preserve it when omitted.
-// @Description smart_targeting_color_selection is black or white-then-pink; it defaults to white-then-pink for new lines and is preserved on existing lines when omitted. It applies only to Smart Targeting.
+// @Description usage_type is advertising or own_users; new lines default to own_users for candoo and persiafava and advertising for other providers, and existing lines preserve it when omitted.
+// @Description smart_targeting_color_selection is black or white-then-pink; it defaults to white-then-pink for new lines and is preserved on existing lines when omitted. For persiafava it also applies to standard Bundle SMS selection.
 // @Tags Admin Line Numbers
 // @Accept json
 // @Produce json

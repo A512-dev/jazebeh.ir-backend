@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/amirphl/Yamata-no-Orochi/config"
+	"github.com/amirphl/Yamata-no-Orochi/app/services"
 )
 
 type stubPayamBalanceClient struct {
@@ -25,17 +25,13 @@ func (c *stubPayamBalanceClient) FetchBalance(context.Context) (int64, error) {
 
 type stubBalanceNotifier struct {
 	calls    int
-	mobiles  []string
 	messages []string
 	err      error
 	failFor  int
 }
 
-func (n *stubBalanceNotifier) SendSMS(context.Context, string, string, *int64) error { return nil }
-
-func (n *stubBalanceNotifier) SendSMSBulk(_ context.Context, mobiles []string, message string, _ *int64) error {
+func (n *stubBalanceNotifier) NotifyAdmin(_ context.Context, message string) error {
 	n.calls++
-	n.mobiles = append([]string(nil), mobiles...)
 	n.messages = append(n.messages, message)
 	if n.calls <= n.failFor {
 		return n.err
@@ -47,10 +43,8 @@ func TestPayamBalanceSchedulerExponentiallyDelaysAndResetsWarnings(t *testing.T)
 	now := time.Date(2026, time.September, 7, 12, 0, 0, 0, time.UTC)
 	client := &stubPayamBalanceClient{balance: 999_999_999}
 	notifier := &stubBalanceNotifier{}
-	s := NewPayamBalanceScheduler(
+	s := NewPayamBalanceScheduler(notifier,
 		client,
-		notifier,
-		config.AdminConfig{Mobiles: []string{"989121234567"}},
 		log.New(io.Discard, "", 0),
 		5*time.Minute,
 		100_000_000,
@@ -91,38 +85,21 @@ func TestPayamBalanceSchedulerExponentiallyDelaysAndResetsWarnings(t *testing.T)
 
 func TestPayamBalanceSchedulerDoesNotAdvanceAlertAfterNotificationFailure(t *testing.T) {
 	client := &stubPayamBalanceClient{balance: 1}
-	notifier := &stubBalanceNotifier{err: errors.New("PayamSMS send http status 503: temporary"), failFor: 2}
-	s := NewPayamBalanceScheduler(
-		client,
-		notifier,
-		config.AdminConfig{Mobiles: []string{"989121234567"}},
-		log.New(io.Discard, "", 0),
-		time.Minute,
-		100,
-		time.Hour,
-	)
-	s.warningRetryDelay = func(int) time.Duration { return 0 }
-
-	s.runOnce(context.Background())
-	if notifier.calls != 3 || s.alertLevel != 1 || s.nextAlertAt.IsZero() {
-		t.Fatalf("calls=%d level=%d next=%s, want retry then one scheduled warning", notifier.calls, s.alertLevel, s.nextAlertAt)
-	}
-
-	notifier = &stubBalanceNotifier{err: errors.New("permanent failure"), failFor: 10}
-	s.notifier = notifier
-	s.nextAlertAt = time.Time{}
-	s.alertLevel = 0
+	notifier := &stubBalanceNotifier{err: errors.New("send failed"), failFor: 1}
+	s := NewPayamBalanceScheduler(notifier, client, log.New(io.Discard, "", 0), time.Minute, 100, time.Hour)
 	s.runOnce(context.Background())
 	if notifier.calls != 1 || s.alertLevel != 0 || !s.nextAlertAt.IsZero() {
-		t.Fatalf("failed warning advanced state: calls=%d level=%d next=%s", notifier.calls, s.alertLevel, s.nextAlertAt)
+		t.Fatalf("failure advanced state: calls=%d level=%d next=%s", notifier.calls, s.alertLevel, s.nextAlertAt)
+	}
+	s.runOnce(context.Background())
+	if notifier.calls != 2 || s.alertLevel != 1 || s.nextAlertAt.IsZero() {
+		t.Fatalf("next check did not retry: calls=%d level=%d next=%s", notifier.calls, s.alertLevel, s.nextAlertAt)
 	}
 }
 
 func TestPayamBalanceSchedulerClampsOverflowingThreshold(t *testing.T) {
-	s := NewPayamBalanceScheduler(
+	s := NewPayamBalanceScheduler(nil,
 		nil,
-		nil,
-		config.AdminConfig{},
 		log.New(io.Discard, "", 0),
 		time.Minute,
 		maxPayamBalanceThresholdTomans+1,
@@ -133,12 +110,13 @@ func TestPayamBalanceSchedulerClampsOverflowingThreshold(t *testing.T) {
 	}
 }
 
-func TestPayamBalanceSchedulerSkipsWarningWithoutAdmins(t *testing.T) {
+func TestPayamBalanceSchedulerUnavailableDoesNotAdvance(t *testing.T) {
 	client := &stubPayamBalanceClient{balance: 1}
-	notifier := &stubBalanceNotifier{}
-	s := NewPayamBalanceScheduler(client, notifier, config.AdminConfig{}, log.New(io.Discard, "", 0), time.Minute, 100, time.Hour)
-	s.runOnce(context.Background())
-	if notifier.calls != 0 || s.alertLevel != 0 {
-		t.Fatalf("warning sent or state advanced without admins: calls=%d level=%d", notifier.calls, s.alertLevel)
+	for _, notifier := range []services.AdminNotifier{nil, &stubBalanceNotifier{err: services.ErrBaleAdminNotifierUnavailable, failFor: 1}} {
+		s := NewPayamBalanceScheduler(notifier, client, log.New(io.Discard, "", 0), time.Minute, 100, time.Hour)
+		s.runOnce(context.Background())
+		if s.alertLevel != 0 || !s.nextAlertAt.IsZero() {
+			t.Fatalf("unavailable notifier advanced state: level=%d next=%s", s.alertLevel, s.nextAlertAt)
+		}
 	}
 }

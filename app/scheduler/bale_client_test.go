@@ -28,6 +28,34 @@ func TestNormalizeBaleProvider(t *testing.T) {
 	}
 }
 
+func TestSafirBatchSendsEachRecipientToSafir(t *testing.T) {
+	var phones []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v3/send_message" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		var request BaleSendMessageRequest
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		phones = append(phones, request.PhoneNumber)
+		_, _ = w.Write([]byte(`{"message_id":"123"}`))
+	}))
+	defer server.Close()
+	client := newHTTPBaleClient(config.BaleConfig{Provider: "safir", APIAccessKey: "test", LegacyDomain: server.URL})
+	reqs := []BaleSendMessageRequest{
+		{RequestID: "1", PhoneNumber: "09111111111"},
+		{RequestID: "2", PhoneNumber: "09222222222"},
+	}
+	responses, err := client.SendBatch(context.Background(), reqs)
+	if err != nil || len(responses) != 2 || len(phones) != 2 || phones[0] != reqs[0].PhoneNumber || phones[1] != reqs[1].PhoneNumber {
+		t.Fatalf("SendBatch responses=%v phones=%v err=%v", responses, phones, err)
+	}
+	if client.SupportsStatusTracking() {
+		t.Fatal("Safir must not enable status polling")
+	}
+}
+
 func TestSupportsStatusTracking(t *testing.T) {
 	t.Parallel()
 

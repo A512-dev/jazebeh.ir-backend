@@ -340,6 +340,8 @@ def load_attempts(
     attempts: list[FailedAttempt] = []
     for row in rows:
         provider = str(row["provider"] or "").lower()
+        if provider == "persiafava":
+            raise RecoveryError("PersiaFava resend is not supported; batch acceptance and replay require manual investigation")
         tracking_ids = tuple(str(x).strip() for x in row["tracking_ids"] or [])
         limit = 200 if provider == "payamsms" else 100 if provider == "candoo" else 0
         if (

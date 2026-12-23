@@ -43,6 +43,13 @@ func (f ExternalFactory) OpenAI(cfg config.SmartTagOpenAIConfig) (SmartTagOpenAI
 	return NewSmartTagOpenAIClient(cfg)
 }
 
+func (f ExternalFactory) BaleAdminNotifier(cfg config.BaleAdminConfig) *BaleAdminNotifier {
+	if f.Mock && !cfg.ForceLive {
+		return NewMockBaleAdminNotifier(cfg)
+	}
+	return NewBaleAdminNotifier(cfg)
+}
+
 func (f ExternalFactory) Crypto(name, baseURL, apiKey string, timeout time.Duration) (CryptoPaymentProvider, error) {
 	switch name {
 	case "oxapay":

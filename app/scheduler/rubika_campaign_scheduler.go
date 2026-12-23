@@ -19,6 +19,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
+	"github.com/amirphl/Yamata-no-Orochi/app/services"
 	"github.com/amirphl/Yamata-no-Orochi/config"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
@@ -34,20 +35,21 @@ const (
 )
 
 type RubikaCampaignScheduler struct {
-	audRepo      repository.AudienceProfileRepository
-	tagRepo      repository.TagRepository
-	sentRepo     repository.SentRubikaMessageRepository
-	pcRepo       repository.ProcessedCampaignRepository
-	jobRepo      repository.CampaignStatusJobRepository
-	resRepo      repository.RubikaStatusResultRepository
-	statsRepo    repository.SrcLayerAllStatsRepository
-	notifier     NotificationSender
-	logger       *log.Logger
-	interval     time.Duration
-	messageDelay time.Duration
+	audRepo   repository.AudienceProfileRepository
+	tagRepo   repository.TagRepository
+	sentRepo  repository.SentRubikaMessageRepository
+	pcRepo    repository.ProcessedCampaignRepository
+	jobRepo   repository.CampaignStatusJobRepository
+	resRepo   repository.RubikaStatusResultRepository
+	statsRepo repository.SrcLayerAllStatsRepository
 
-	db        *gorm.DB
-	adminCfg  config.AdminConfig
+	adminNotifier services.AdminNotifier
+	logger        *log.Logger
+	interval      time.Duration
+	messageDelay  time.Duration
+
+	db *gorm.DB
+
 	rubikaCfg config.RubikaConfig
 	botCfg    config.BotConfig
 
@@ -285,14 +287,13 @@ func NewRubikaCampaignScheduler(
 	jobRepo repository.CampaignStatusJobRepository,
 	resRepo repository.RubikaStatusResultRepository,
 	statsRepo repository.SrcLayerAllStatsRepository,
-	notifier NotificationSender,
+	adminNotifier services.AdminNotifier,
 	db *gorm.DB,
 	logger *log.Logger,
 	interval time.Duration,
 	messageDelay time.Duration,
 	rubikaCfg config.RubikaConfig,
 	botCfg config.BotConfig,
-	adminCfg config.AdminConfig,
 	messageSendMockEnabled bool,
 	executionLimiter *CampaignExecutionLimiter,
 	batchSendConcurrency int,
@@ -308,19 +309,20 @@ func NewRubikaCampaignScheduler(
 	}
 
 	s := &RubikaCampaignScheduler{
-		audRepo:                         audRepo,
-		tagRepo:                         tagRepo,
-		sentRepo:                        sentRepo,
-		pcRepo:                          pcRepo,
-		jobRepo:                         jobRepo,
-		resRepo:                         resRepo,
-		statsRepo:                       statsRepo,
-		notifier:                        notifier,
-		logger:                          logger,
-		db:                              db,
-		interval:                        interval,
-		messageDelay:                    messageDelay,
-		adminCfg:                        adminCfg,
+		audRepo:   audRepo,
+		tagRepo:   tagRepo,
+		sentRepo:  sentRepo,
+		pcRepo:    pcRepo,
+		jobRepo:   jobRepo,
+		resRepo:   resRepo,
+		statsRepo: statsRepo,
+
+		adminNotifier: adminNotifier,
+		logger:        logger,
+		db:            db,
+		interval:      interval,
+		messageDelay:  messageDelay,
+
 		rubikaCfg:                       rubikaCfg,
 		botCfg:                          botCfg,
 		botClient:                       newHTTPBotClient(botCfg),
@@ -578,7 +580,7 @@ func (s *RubikaCampaignScheduler) processRubikaCampaign(ctx context.Context, tok
 	if len(codes) != len(phones) {
 		return fmt.Errorf("audience codes mismatch for campaign id=%d: phones=%d codes=%d", c.ID, len(phones), len(codes))
 	}
-	notifyAudienceShortfall(s.logger, s.notifier, s.adminCfg, "Rubika", c.ID, requestedAudienceCount, len(ids))
+	notifyAudienceShortfall(s.logger, s.adminNotifier, "Rubika", c.ID, requestedAudienceCount, len(ids))
 	s.logger.Printf("Rubika scheduler: campaign id=%d audience ready: phones=%d unmatched=%d", c.ID, len(phones), len(unmatchedUID))
 
 	campaignJSON, err := json.Marshal(c)
@@ -1803,12 +1805,5 @@ func buildRubikaSendMetadataDescription(resp *RubikaMessageStatus, fallback stri
 }
 
 func (s *RubikaCampaignScheduler) notifyAdmin(message string) {
-	if s.notifier == nil {
-		return
-	}
-	go func(msg string) {
-		for _, mobile := range s.adminCfg.ActiveMobiles() {
-			_ = s.notifier.SendSMS(context.Background(), mobile, msg, nil)
-		}
-	}(message)
+	services.NotifyAdminAsync(s.logger, s.adminNotifier, message)
 }

@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/app/services"
 	"github.com/amirphl/Yamata-no-Orochi/config"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
@@ -125,7 +127,7 @@ func TestCampaignReviewApproverNotifiesEachNormalizedRecipientOnce(t *testing.T)
 	notifications := &campaignReviewApprovalTestNotifications{}
 	notifier := &campaignReviewApprovalTestNotifier{}
 	adminConfig := config.AdminConfig{Mobiles: []string{"09121234567", "09350000000"}}
-	approver := NewCampaignReviewApprover(executor, notifications, notifier, adminConfig).(*CampaignReviewApproverImpl)
+	approver := NewCampaignReviewApprover(nil, executor, notifications, notifier, adminConfig).(*CampaignReviewApproverImpl)
 	approver.now = func() time.Time { return time.Date(2026, 8, 1, 10, 0, 0, 0, time.UTC) }
 
 	review := &models.CampaignReview{ID: 7, CampaignID: campaign.ID}
@@ -167,7 +169,7 @@ func TestCampaignReviewApproverSuppressesAnExistingLedgerClaim(t *testing.T) {
 		},
 	}}
 	notifier := &campaignReviewApprovalTestNotifier{}
-	approver := NewCampaignReviewApprover(executor, notifications, notifier, config.AdminConfig{}).(*CampaignReviewApproverImpl)
+	approver := NewCampaignReviewApprover(nil, executor, notifications, notifier, config.AdminConfig{}).(*CampaignReviewApproverImpl)
 
 	if err := approver.ApproveReviewedCampaign(context.Background(), campaign, &models.CampaignReview{ID: 7, CampaignID: campaign.ID}); err != nil {
 		t.Fatalf("ApproveReviewedCampaign() error = %v", err)
@@ -183,7 +185,7 @@ func TestCampaignReviewApproverReturnsExecutorFailureWithoutNotifying(t *testing
 	executor := &campaignReviewApprovalTestExecutor{campaign: campaign, customer: customer, err: approvalErr}
 	notifications := &campaignReviewApprovalTestNotifications{}
 	notifier := &campaignReviewApprovalTestNotifier{}
-	approver := NewCampaignReviewApprover(executor, notifications, notifier, config.AdminConfig{})
+	approver := NewCampaignReviewApprover(nil, executor, notifications, notifier, config.AdminConfig{})
 
 	err := approver.ApproveReviewedCampaign(context.Background(), campaign, &models.CampaignReview{ID: 7, CampaignID: campaign.ID})
 	if !errors.Is(err, approvalErr) {
@@ -199,7 +201,7 @@ func TestCampaignReviewApproverRecordsFailedDelivery(t *testing.T) {
 	executor := &campaignReviewApprovalTestExecutor{campaign: campaign, customer: customer}
 	notifications := &campaignReviewApprovalTestNotifications{}
 	notifier := &campaignReviewApprovalTestNotifier{failures: map[string]error{"989121234567": errors.New("provider down")}}
-	approver := NewCampaignReviewApprover(executor, notifications, notifier, config.AdminConfig{}).(*CampaignReviewApproverImpl)
+	approver := NewCampaignReviewApprover(nil, executor, notifications, notifier, config.AdminConfig{}).(*CampaignReviewApproverImpl)
 
 	if err := approver.ApproveReviewedCampaign(context.Background(), campaign, &models.CampaignReview{ID: 7, CampaignID: campaign.ID}); err != nil {
 		t.Fatalf("ApproveReviewedCampaign() error = %v, want notification failure to be best-effort", err)
@@ -302,5 +304,169 @@ func TestRebuildReviewInputForApprovalPreservesTheAccountDiagnostic(t *testing.T
 	}
 	if len(rebuilt.PreparationDiagnostics) != 1 || rebuilt.PreparationDiagnostics[0].Code != campaignReviewAccountDiagnosticCode {
 		t.Fatalf("rebuilt diagnostics = %+v, want only the preserved account diagnostic", rebuilt.PreparationDiagnostics)
+	}
+}
+
+type synchronizedReviewNotifications struct {
+	mu           sync.Mutex
+	inner        campaignReviewApprovalTestNotifications
+	baleFinished chan struct{}
+}
+
+func (r *synchronizedReviewNotifications) Claim(ctx context.Context, n *models.CampaignReviewNotification) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	err := r.inner.Claim(ctx, n)
+	if n.Recipient == campaignReviewBaleRecipient && errors.Is(err, repository.ErrCampaignReviewNotificationExists) {
+		r.baleFinished <- struct{}{}
+	}
+	return err
+}
+func (r *synchronizedReviewNotifications) Update(ctx context.Context, n *models.CampaignReviewNotification) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	err := r.inner.Update(ctx, n)
+	if n.Recipient == campaignReviewBaleRecipient && (n.DeliveryState == models.CampaignReviewNotificationAccepted || n.DeliveryState == models.CampaignReviewNotificationFailed) {
+		r.baleFinished <- struct{}{}
+	}
+	return err
+}
+func (r *synchronizedReviewNotifications) ByRecipient(ctx context.Context, id uint, typ, recipient string) (*models.CampaignReviewNotification, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.inner.ByRecipient(ctx, id, typ, recipient)
+}
+func (r *synchronizedReviewNotifications) wait(t *testing.T) {
+	t.Helper()
+	select {
+	case <-r.baleFinished:
+	case <-time.After(time.Second):
+		t.Fatal("Bale ledger operation did not finish")
+	}
+}
+
+type reviewBaleTestNotifier struct {
+	calls     chan string
+	available bool
+	err       error
+}
+
+func (n *reviewBaleTestNotifier) Available() bool { return n.available }
+func (n *reviewBaleTestNotifier) NotifyAdmin(_ context.Context, msg string) error {
+	n.calls <- msg
+	return n.err
+}
+
+func TestCampaignReviewBaleAndSMSClaimsAreIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		baleErr, smsErr error
+	}{
+		{name: "success"},
+		{name: "Bale fails", baleErr: errors.New("Bale failed")},
+		{name: "Bale becomes unavailable", baleErr: services.ErrBaleAdminNotifierUnavailable},
+		{name: "SMS fails", smsErr: errors.New("SMS failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			campaign, customer := campaignReviewApprovalTestCampaign()
+			repo := &synchronizedReviewNotifications{baleFinished: make(chan struct{}, 2)}
+			bale := &reviewBaleTestNotifier{available: true, calls: make(chan string, 2), err: tc.baleErr}
+			sms := &campaignReviewApprovalTestNotifier{failures: map[string]error{"989121234567": tc.smsErr}}
+			approver := NewCampaignReviewApprover(bale, &campaignReviewApprovalTestExecutor{campaign: campaign, customer: customer}, repo, sms, config.AdminConfig{Mobiles: []string{"09350000000"}}).(*CampaignReviewApproverImpl)
+			review := &models.CampaignReview{ID: 7, CampaignID: campaign.ID}
+			if err := approver.ApproveReviewedCampaign(context.Background(), campaign, review); err != nil {
+				t.Fatal(err)
+			}
+			repo.wait(t)
+			expectAdminMessage(t, bale.calls, "Approved campaign")
+			claim, err := repo.ByRecipient(context.Background(), campaign.ID, campaignReviewAutoApprovedNotification, campaignReviewBaleRecipient)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.baleErr != nil {
+				if claim.DeliveryState != models.CampaignReviewNotificationFailed || claim.ErrorCode == nil || *claim.ErrorCode != "BALE_SEND_FAILED" {
+					t.Fatalf("Bale claim=%+v", claim)
+				}
+			} else if claim.DeliveryState != models.CampaignReviewNotificationAccepted {
+				t.Fatalf("Bale claim=%+v", claim)
+			}
+			if len(sms.calls) != 2 {
+				t.Fatalf("SMS calls=%v", sms.calls)
+			}
+			if err := approver.ApproveReviewedCampaign(context.Background(), campaign, review); err != nil {
+				t.Fatal(err)
+			}
+			repo.wait(t)
+			if len(sms.calls) != 2 || len(bale.calls) != 0 {
+				t.Fatalf("duplicate notification: SMS=%v Bale=%d", sms.calls, len(bale.calls))
+			}
+		})
+	}
+}
+
+func TestCampaignReviewBaleRunsWithoutSMSRecipients(t *testing.T) {
+	campaign, _ := campaignReviewApprovalTestCampaign()
+	repo := &synchronizedReviewNotifications{baleFinished: make(chan struct{}, 1)}
+	bale := &reviewBaleTestNotifier{available: true, calls: make(chan string, 1)}
+	approver := NewCampaignReviewApprover(bale, &campaignReviewApprovalTestExecutor{campaign: campaign}, repo, nil, config.AdminConfig{}).(*CampaignReviewApproverImpl)
+	if err := approver.ApproveReviewedCampaign(context.Background(), campaign, &models.CampaignReview{CampaignID: campaign.ID}); err != nil {
+		t.Fatal(err)
+	}
+	repo.wait(t)
+	expectAdminMessage(t, bale.calls, "Approved campaign")
+}
+
+func TestCampaignReviewExistingClaimDoesNotSuppressOtherChannel(t *testing.T) {
+	for _, existing := range []string{"bale", "989121234567"} {
+		t.Run(existing, func(t *testing.T) {
+			campaign, customer := campaignReviewApprovalTestCampaign()
+			repo := &synchronizedReviewNotifications{baleFinished: make(chan struct{}, 1)}
+			if err := repo.Claim(context.Background(), &models.CampaignReviewNotification{
+				CampaignID: campaign.ID, NotificationType: campaignReviewAutoApprovedNotification, Recipient: existing,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			bale := &reviewBaleTestNotifier{available: true, calls: make(chan string, 1)}
+			sms := &campaignReviewApprovalTestNotifier{}
+			approver := NewCampaignReviewApprover(bale, &campaignReviewApprovalTestExecutor{campaign: campaign, customer: customer}, repo, sms, config.AdminConfig{})
+			if err := approver.ApproveReviewedCampaign(context.Background(), campaign, &models.CampaignReview{CampaignID: campaign.ID}); err != nil {
+				t.Fatal(err)
+			}
+			repo.wait(t)
+			if existing == "bale" && (len(bale.calls) != 0 || len(sms.calls) != 1) {
+				t.Fatalf("existing Bale claim: Bale=%d SMS=%v", len(bale.calls), sms.calls)
+			}
+			if existing != "bale" && (len(bale.calls) != 1 || len(sms.calls) != 0) {
+				t.Fatalf("existing SMS claim: Bale=%d SMS=%v", len(bale.calls), sms.calls)
+			}
+		})
+	}
+}
+
+func TestCampaignReviewDisabledBaleDoesNotClaim(t *testing.T) {
+	campaign, _ := campaignReviewApprovalTestCampaign()
+	repo := &synchronizedReviewNotifications{baleFinished: make(chan struct{}, 1)}
+	bale := &reviewBaleTestNotifier{available: false, calls: make(chan string, 1)}
+	approver := NewCampaignReviewApprover(bale, &campaignReviewApprovalTestExecutor{campaign: campaign}, repo, nil, config.AdminConfig{}).(*CampaignReviewApproverImpl)
+	if err := approver.ApproveReviewedCampaign(context.Background(), campaign, &models.CampaignReview{CampaignID: campaign.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ByRecipient(context.Background(), campaign.ID, campaignReviewAutoApprovedNotification, campaignReviewBaleRecipient); !errors.Is(err, repository.ErrCampaignReviewNotificationNotFound) {
+		t.Fatalf("Bale claim error = %v", err)
+	}
+}
+
+func TestCampaignReviewMockBaleRecordsAccepted(t *testing.T) {
+	campaign, _ := campaignReviewApprovalTestCampaign()
+	repo := &synchronizedReviewNotifications{baleFinished: make(chan struct{}, 1)}
+	bale := services.NewMockBaleAdminNotifier(config.BaleAdminConfig{Enabled: true})
+	approver := NewCampaignReviewApprover(bale, &campaignReviewApprovalTestExecutor{campaign: campaign}, repo, nil, config.AdminConfig{})
+	if err := approver.ApproveReviewedCampaign(context.Background(), campaign, &models.CampaignReview{CampaignID: campaign.ID}); err != nil {
+		t.Fatal(err)
+	}
+	repo.wait(t)
+	claim, err := repo.ByRecipient(context.Background(), campaign.ID, campaignReviewAutoApprovedNotification, campaignReviewBaleRecipient)
+	if err != nil || claim.DeliveryState != models.CampaignReviewNotificationAccepted {
+		t.Fatalf("mock Bale claim=%+v, error=%v", claim, err)
 	}
 }

@@ -16,6 +16,7 @@ Required environment variables:
   DB_NAME, DB_USER, DB_PASSWORD
   PAYAM_SMS_SYSTEM_NAME, PAYAM_SMS_USERNAME, PAYAM_SMS_PASSWORD (when needed)
   CANDOO_SMS_API_KEY (when needed)
+  PERSIAFAVA_SMS_API_KEY (when needed)
 
 The remaining DB/provider values use the same environment names and defaults
 as the application.  Install dependencies with:
@@ -48,6 +49,7 @@ from script_common import (
 
 PAYAM_BATCH_SIZE = 200
 CANDOO_BATCH_SIZE = 100
+# TODO: add support for future providers as their APIs are implemented
 RETRYABLE_HTTP_STATUSES = frozenset((429, 500, 502, 503, 504))
 MAX_ATTEMPTS = 5
 DEFAULT_ENV_FILE = Path(__file__).resolve().parents[1] / ".env.beta"
@@ -171,7 +173,7 @@ def fetch_messages(cur, campaign_id: int, include_unjobbed: bool) -> list[Messag
         """
         SELECT j.id, j.processed_campaign_id, COALESCE(j.provider, 'payamsms'),
                j.executed_at, j.error, BTRIM(job_ids.tracking_id),
-               BTRIM(s.tracking_id), s.provider, s.provider_customer_id
+               BTRIM(s.tracking_id), s.provider, s.provider_customer_id, s.server_id
         FROM campaign_status_jobs AS j
         JOIN processed_campaigns AS pc ON pc.id = j.processed_campaign_id
         CROSS JOIN LATERAL (
@@ -199,6 +201,7 @@ def fetch_messages(cur, campaign_id: int, include_unjobbed: bool) -> list[Messag
         tracking,
         sent_provider,
         customer_id,
+        server_id,
     ) in cur.fetchall():
         tracking_id = str(tracking or job_tracking or "").strip()
         if not tracking_id:
@@ -217,12 +220,14 @@ def fetch_messages(cur, campaign_id: int, include_unjobbed: bool) -> list[Messag
             message.lookup_id = tracking_id
         elif provider == "candoo":
             message.lookup_id = str(customer_id) if customer_id else None
+        elif provider == "persiafava":
+            message.lookup_id = str(server_id).strip() if server_id else None
 
     if include_unjobbed:
         cur.execute(
             """
             SELECT s.processed_campaign_id, BTRIM(s.tracking_id), s.provider,
-                   s.provider_customer_id
+                   s.provider_customer_id, s.server_id
             FROM sent_sms AS s
             JOIN processed_campaigns AS pc ON pc.id = s.processed_campaign_id
             WHERE pc.campaign_id = %s AND BTRIM(s.tracking_id) <> ''
@@ -230,7 +235,7 @@ def fetch_messages(cur, campaign_id: int, include_unjobbed: bool) -> list[Messag
             """,
             (campaign_id,),
         )
-        for processed_id, tracking_id, provider, customer_id in cur.fetchall():
+        for processed_id, tracking_id, provider, customer_id, server_id in cur.fetchall():
             key = (int(processed_id), str(tracking_id).strip())
             if key in messages:
                 continue
@@ -239,7 +244,7 @@ def fetch_messages(cur, campaign_id: int, include_unjobbed: bool) -> list[Messag
                 key[1]
                 if provider == "payamsms"
                 else (
-                    str(customer_id) if provider == "candoo" and customer_id else None
+                    str(customer_id) if provider == "candoo" and customer_id else (str(server_id).strip() if provider == "persiafava" and server_id else None)
                 )
             )
             messages[key] = Message(
@@ -427,6 +432,37 @@ def candoo_statuses(
     return results
 
 
+def persiafava_status(code: str) -> str:
+    if code == "1":
+        return "successful"
+    if code in {"2", "3", "5", "9", "11", "12", "13", "14", "16"}:
+        return "unsuccessful"
+    return "pending"
+
+
+def persiafava_statuses(session, lookup_ids, timeout, delay, progress=None):
+    api_key = os.getenv("PERSIAFAVA_SMS_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("PERSIAFAVA_SMS_API_KEY is required for PersiaFava")
+    base = require_https_url("PERSIAFAVA_SMS_BASE_URL", "https://sms.persiafava.com/webservice/rest/").rstrip("/")
+    results = {}
+    batches = list(chunks(list(lookup_ids), 100))
+    for index, batch in enumerate(batches):
+        response = session.post(base + "/sms_deliver_tb_name_in_smsid", data=[("api_key", api_key)] + [("smsid[]", item) for item in batch], timeout=timeout, allow_redirects=False)
+        if not 200 <= response.status_code < 300:
+            raise RuntimeError(f"PersiaFava status HTTP {response.status_code}")
+        payload = response.json()
+        if not isinstance(payload, dict) or payload.get("result") is not True or not isinstance(payload.get("list"), dict):
+            raise RuntimeError("invalid PersiaFava status response")
+        items = [{"messageId": str(key), "status": str(value)} for key, value in payload["list"].items() if str(key) in batch]
+        results.update({item["messageId"]: item for item in items})
+        if progress:
+            progress(index + 1, len(batches), batch, items)
+        if index + 1 < len(batches) and delay:
+            time.sleep(delay)
+    return results
+
+
 def candoo_status_map() -> dict[str, str]:
     result: dict[str, str] = {}
     for pair in os.getenv("CANDOO_SMS_STATUS_MAP", "").split(","):
@@ -459,9 +495,9 @@ def report_rows(
                 result.get("totalUnDeliveredParts", ""),
                 result.get("totalUnKnownParts", ""),
             )
-        elif result and message.provider == "candoo":
+        elif result and message.provider in {"candoo", "persiafava"}:
             provider_code = str(result.get("status", ""))
-            internal_status = map_candoo.get(provider_code, "pending")
+            internal_status = persiafava_status(provider_code) if message.provider == "persiafava" else map_candoo.get(provider_code, "pending")
             total = 1
             delivered = 1 if internal_status == "successful" else 0
             undelivered = 1 if internal_status == "unsuccessful" else 0
@@ -538,7 +574,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     by_provider: dict[str, list[str]] = defaultdict(list)
     for message in messages:
-        if message.provider not in {"payamsms", "candoo"}:
+        if message.provider not in {"payamsms", "candoo", "persiafava"}:
             print(
                 f"Skipping tracking_id={message.tracking_id}: unsupported provider {message.provider!r}",
                 file=sys.stderr,
@@ -564,6 +600,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.timeout,
             args.request_delay,
         )
+    if by_provider.get("persiafava"):
+        provider_results["persiafava"] = persiafava_statuses(session, sorted(set(by_provider["persiafava"])), args.timeout, args.request_delay)
     rows = list(report_rows(args.campaign_id, messages, provider_results))
     write_report(args.output, args.format, rows)
     found = sum(1 for row in rows if row["provider_result_found"])

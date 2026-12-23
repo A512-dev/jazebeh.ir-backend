@@ -31,6 +31,7 @@ const (
 	PermissionLineNumberRead        PermissionKey = "line-number:read"
 	PermissionLineNumberWrite       PermissionKey = "line-number:write"
 	PermissionLineNumberReport      PermissionKey = "line-number:report"
+	PermissionLineNumberAssignment  PermissionKey = "line-number-assignment:manage"
 	PermissionTicketRead            PermissionKey = "ticket:read"
 	PermissionTicketReply           PermissionKey = "ticket:reply"
 	PermissionMediaRead             PermissionKey = "media:read"
@@ -58,6 +59,7 @@ var PermissionCatalog = map[PermissionKey]string{
 	PermissionLineNumberRead:        "View line number inventory and reports",
 	PermissionLineNumberWrite:       "Create or update line number inventory",
 	PermissionLineNumberReport:      "Export/report on line numbers",
+	PermissionLineNumberAssignment:  "Manage customer line-number assignments without modifying line-number inventory",
 	PermissionTicketRead:            "List and read support tickets",
 	PermissionTicketReply:           "Respond to support tickets",
 	PermissionMediaRead:             "Download or preview stored media",
@@ -86,6 +88,7 @@ var RolePermissions = map[Role][]PermissionKey{
 		PermissionLineNumberRead,
 		PermissionLineNumberWrite,
 		PermissionLineNumberReport,
+		PermissionLineNumberAssignment,
 		PermissionTicketRead,
 		PermissionTicketReply,
 		PermissionMediaRead,
@@ -101,12 +104,14 @@ var RolePermissions = map[Role][]PermissionKey{
 		PermissionPaymentChargeWallet,
 		PermissionPaymentRead,
 		PermissionUserList,
+		PermissionLineNumberAssignment,
 	},
 	RoleSupport: {
 		PermissionTicketRead,
 		PermissionTicketReply,
 		PermissionUserList,
 		PermissionCampaignRead,
+		PermissionLineNumberAssignment,
 	},
 	RoleContent: {
 		PermissionShortLinkManage,
@@ -114,9 +119,11 @@ var RolePermissions = map[Role][]PermissionKey{
 		PermissionMediaWrite,
 		PermissionCampaignRead,
 		PermissionPlatformSettingsRead,
+		PermissionLineNumberAssignment,
 	},
 	RoleMediaUpload: {
 		PermissionMediaWrite,
+		PermissionLineNumberAssignment,
 	},
 	RoleReadOnly: {
 		PermissionCampaignRead,
@@ -126,6 +133,7 @@ var RolePermissions = map[Role][]PermissionKey{
 		PermissionLineNumberRead,
 		PermissionPlatformSettingsRead,
 		PermissionTicketRead,
+		PermissionLineNumberAssignment,
 	},
 }
 
