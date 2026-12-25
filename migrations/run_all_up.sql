@@ -585,5 +585,8 @@
 \echo 'Running 0190_restore_sms_server_id_limit.sql...'
 \i migrations/0190_restore_sms_server_id_limit.sql
 
+\echo 'Running 0191_create_line_number_revisions.sql...'
+\i migrations/0191_create_line_number_revisions.sql
+
 \echo 'All migrations completed successfully!'
 \echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.'
