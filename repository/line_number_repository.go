@@ -75,15 +75,27 @@ func (r *LineNumberRepositoryImpl) Save(ctx context.Context, line *models.LineNu
 }
 
 // SaveBatch keeps the same snapshot invariant for callers of the generic interface.
-func (r *LineNumberRepositoryImpl) SaveBatch(ctx context.Context, lines []*models.LineNumber) error {
-	return WithTransaction(ctx, r.DB, func(txCtx context.Context) error {
-		for _, line := range lines {
-			if err := r.Save(txCtx, line); err != nil {
-				return err
+func (r *LineNumberRepositoryImpl) SaveBatch(ctx context.Context, lines []*models.LineNumber) (err error) {
+	db, own, err := r.getDBForWrite(ctx)
+	if err != nil {
+		return err
+	}
+	if own {
+		defer func() {
+			if err != nil {
+				db.Rollback()
+			} else {
+				err = db.Commit().Error
 			}
+		}()
+	}
+	txCtx := context.WithValue(ctx, TxContextKey, db)
+	for _, line := range lines {
+		if err = r.Save(txCtx, line); err != nil {
+			return err
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 func insertLineSnapshot(db *gorm.DB, id uint, revision int) error {

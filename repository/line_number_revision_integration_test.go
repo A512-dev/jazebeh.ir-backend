@@ -125,4 +125,18 @@ func TestLineNumberRevisionPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(6)
+	rollbackLine := &models.LineNumber{UUID: uuid.New(), LineNumber: "30002", Provider: models.SMSProviderPayamSMS, UsageType: models.LineNumberUsageAdvertising, SmartTargetingColorSelection: models.SmartTargetingColorBlack, PriceFactor: 1}
+	sentinel := errors.New("rollback")
+	err = WithTransaction(ctx, db, func(txCtx context.Context) error {
+		if err := repo.SaveBatch(txCtx, []*models.LineNumber{rollbackLine}); err != nil {
+			return err
+		}
+		return sentinel
+	})
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("transaction: %v", err)
+	}
+	if got, err := repo.ByValue(ctx, "30002"); err != nil || got != nil {
+		t.Fatalf("batch escaped enclosing rollback: %+v %v", got, err)
+	}
 }

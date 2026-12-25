@@ -1,10 +1,10 @@
 # 0191 Line number revisions
 
-Status: incomplete. Do not deploy the migration until revision writes and reads are implemented.
+Status: implementation complete; the full test suite has an unrelated invoice handler failure described below. Deploy migration 0191 together with the application version that writes revisions.
 
 The migration creates a snapshot table and backfills revision 1 while preserving existing line IDs and customer assignments. Existing overwritten values cannot be recovered. Rolling back deletes revision history.
 
-Next: implement transactional line creation and partial updates, revision listing, the admin endpoint and authorization, tests, Swagger generation, and Graphify refresh. Revisions should increment only for changes to price factor, provider, usage type, or smart-targeting color selection. Other changes update the current snapshot.
+Revisions increment only for changes to price factor, provider, usage type, or smart-targeting color selection. Name, priority and active-status changes update the current snapshot; past snapshots remain unchanged. Customers and campaigns use the current line.
 
 ## Batch 1 — Database and model
 
@@ -32,4 +32,8 @@ Added `GET /api/v1/admin/line-numbers/{uuid}/revisions` with UUID validation and
 
 Validation: the focused revision handler test, `go test ./app/router ./app/authorization`, and Swagger generation passed. The full `go test ./app/handlers` run failed in the unrelated existing `TestTransactionInvoiceHandlers/invalid_invoice_number` case (HTTP 200 instead of 400).
 
-Next: Batch 5, final verification, integration checks, graph refresh and review. The feature has not yet been fully validated for deployment.
+## Batch 5 — Final verification
+
+Fixed `SaveBatch` to participate in an existing transaction; the PostgreSQL integration test verifies that an enclosing rollback removes both the line and its initial snapshot. The migration down script was tested against the temporary database and retained the original line and customer assignment while dropping revision history.
+
+Validation: `go test ./repository ./business_flow ./app/router ./app/authorization` and the focused revision handler test passed. The PostgreSQL revision integration test passed. `go test ./...` passed every package except `app/handlers`, where the unrelated `TestTransactionInvoiceHandlers/invalid_invoice_number` returned HTTP 200 instead of 400. Swagger was regenerated and reviewed. `make graphify-update` refreshed the code graph. No further line-revision implementation work is pending; investigate the separate invoice test failure before relying on a fully green suite.
