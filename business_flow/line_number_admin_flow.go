@@ -3,6 +3,7 @@ package businessflow
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
@@ -92,20 +93,15 @@ func (f *AdminLineNumberFlowImpl) Create(
 		return nil, err
 	}
 	if existing != nil {
-		existing.Name = req.Name
-		existing.Provider = provider
+		patch := &models.LineNumber{ID: existing.ID, Name: req.Name, Provider: provider, PriceFactor: req.PriceFactor, Priority: req.Priority, IsActive: req.IsActive}
 		if requestedUsageType != nil {
-			existing.UsageType = *requestedUsageType
+			patch.UsageType = *requestedUsageType
 		}
 		if req.SmartTargetingColorSelection != nil {
-			existing.SmartTargetingColorSelection = selection
+			patch.SmartTargetingColorSelection = selection
 		}
-		existing.PriceFactor = req.PriceFactor
-		existing.Priority = req.Priority
-		existing.IsActive = req.IsActive
-		existing.UpdatedAt = utils.UTCNow()
 
-		if err := f.lineRepo.Update(ctx, existing); err != nil {
+		if err := f.lineRepo.Update(ctx, patch); err != nil {
 			logAdminAction(
 				ctx,
 				f.auditRepo,
@@ -122,7 +118,7 @@ func (f *AdminLineNumberFlowImpl) Create(
 			return nil, err
 		}
 
-		resp := ToLineNumberDTO(*existing)
+		resp := ToLineNumberDTO(*patch)
 		logAdminAction(
 			ctx,
 			f.auditRepo,
@@ -161,6 +157,10 @@ func (f *AdminLineNumberFlowImpl) Create(
 
 	// Save
 	if err := f.lineRepo.Save(ctx, &ln); err != nil {
+		if errors.Is(err, repository.ErrLineNumberAlreadyExists) {
+			// Another request created this value after the initial lookup.
+			return f.Create(ctx, req, metadata)
+		}
 		logAdminAction(ctx, f.auditRepo, models.AuditActionAdminLineNumberCreate, "Admin create line number", false, nil, map[string]any{
 			"line_number": value,
 		}, err)
@@ -281,9 +281,9 @@ func (f *AdminLineNumberFlowImpl) UpdatePriceFactor(
 		return nil, NewBusinessError("LINE_NUMBER_NOT_FOUND", "Line number not found", ErrLineNumberNotFound)
 	}
 
-	existing.PriceFactor = req.PriceFactor
-	existing.UpdatedAt = utils.UTCNow()
-	if err := f.lineRepo.Update(ctx, existing); err != nil {
+	patch := &models.LineNumber{ID: existing.ID, PriceFactor: req.PriceFactor}
+
+	if err := f.lineRepo.Update(ctx, patch); err != nil {
 		logAdminAction(
 			ctx,
 			f.auditRepo,
@@ -300,7 +300,7 @@ func (f *AdminLineNumberFlowImpl) UpdatePriceFactor(
 		return nil, NewBusinessError("LINE_NUMBER_UPDATE_FAILED", "Failed to update line number price factor", err)
 	}
 
-	resp := ToLineNumberDTO(*existing)
+	resp := ToLineNumberDTO(*patch)
 	logAdminAction(
 		ctx,
 		f.auditRepo,

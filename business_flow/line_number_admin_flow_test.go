@@ -18,6 +18,10 @@ type lineNumberPriceFactorRepoStub struct {
 	listActiveByCust bool
 }
 
+func (s *lineNumberPriceFactorRepoStub) ListRevisions(context.Context, string) ([]*models.LineNumberRevision, error) {
+	return nil, nil
+}
+
 func (s *lineNumberPriceFactorRepoStub) ByFilter(context.Context, models.LineNumberFilter, string, int, int) ([]*models.LineNumber, error) {
 	return s.byFilterResult, nil
 }
@@ -62,6 +66,31 @@ func (s *lineNumberPriceFactorRepoStub) ListActiveByCustomerID(_ context.Context
 }
 
 func (s *lineNumberPriceFactorRepoStub) Update(_ context.Context, line *models.LineNumber) error {
+	if s.byValueResult != nil {
+		current := s.byValueResult
+		if line.Name != nil {
+			current.Name = line.Name
+		}
+		if line.Provider != "" {
+			current.Provider = line.Provider
+		}
+		if line.UsageType != "" {
+			current.UsageType = line.UsageType
+		}
+		if line.SmartTargetingColorSelection != "" {
+			current.SmartTargetingColorSelection = line.SmartTargetingColorSelection
+		}
+		if line.PriceFactor != 0 {
+			current.PriceFactor = line.PriceFactor
+		}
+		if line.Priority != nil {
+			current.Priority = line.Priority
+		}
+		if line.IsActive != nil {
+			current.IsActive = line.IsActive
+		}
+		*line = *current
+	}
 	s.updated = line
 	return nil
 }

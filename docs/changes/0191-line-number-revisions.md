@@ -13,3 +13,11 @@ Added `models/line_number_revision.go`, migration 0191 and its rollback, and reg
 Validation: `go test ./models` passed. Applied migration 0191 to an isolated PostgreSQL 18 instance with a representative existing inactive line and customer assignment; revision 1 retained the line ID, UUID, active state, assignment and price factor. A duplicate revision insert was rejected by the unique constraint.
 
 Next: Batch 2, transactional repository operations and integration tests. The isolated test server uses a temporary cluster on port 55439.
+
+## Batch 2 — Repository transactions
+
+Added transactional initial snapshots, locked partial updates, ordered atomic batch updates and revision retrieval in the line repository. The create-or-update and price-factor flows now pass partial updates so concurrent changes do not overwrite unrelated fields. Duplicate creation is detected and the flow retries against the existing line. The line and assignment read queries continue to use the stable current row.
+
+Validation: `go test ./business_flow ./repository` passed. `TestLineNumberRevisionPostgres` passed against the isolated PostgreSQL 18 instance, covering initial creation, duplicate creation, all revision-triggering fields, precision, inactive customer reads, batch rollback, duplicate batch IDs and concurrent updates.
+
+Next: Batch 3, expose history through the admin flow and DTO, then add the HTTP endpoint and authorization. The overall feature is not ready to deploy.
