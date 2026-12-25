@@ -12,15 +12,45 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 )
 
 // LineNumberAdminHandlerInterface defines handler methods for admin line number operations
 type LineNumberAdminHandlerInterface interface {
 	CreateLineNumber(c fiber.Ctx) error
 	ListLineNumbers(c fiber.Ctx) error
+	ListLineNumberRevisions(c fiber.Ctx) error
 	UpdateLineNumbersBatch(c fiber.Ctx) error
 	UpdateLineNumberPriceFactor(c fiber.Ctx) error
 	GetLineNumbersReport(c fiber.Ctx) error
+}
+
+// ListLineNumberRevisions returns all revisions of one line, newest first.
+// @Summary List line number revisions (Admin)
+// @Tags Admin Line Numbers
+// @Produce json
+// @Param uuid path string true "Line number UUID" format(uuid)
+// @Success 200 {object} dto.APIResponse{data=[]dto.AdminLineNumberRevisionDTO}
+// @Failure 400 {object} dto.APIResponse "Invalid UUID"
+// @Failure 404 {object} dto.APIResponse "Line number not found"
+// @Failure 500 {object} dto.APIResponse "History retrieval failed"
+// @Router /api/v1/admin/line-numbers/{uuid}/revisions [get]
+func (h *LineNumberAdminHandler) ListLineNumberRevisions(c fiber.Ctx) error {
+	id, err := uuid.Parse(c.Params("uuid"))
+	if err != nil {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid line number UUID", "INVALID_UUID", nil)
+	}
+	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/admin/line-numbers/:uuid/revisions", 30*time.Second)
+	defer cancel()
+	rows, err := h.flow.ListRevisions(ctx, id.String(), businessflow.NewClientMetadata(c.IP(), c.Get("User-Agent")))
+	if businessflow.IsLineNumberNotFound(err) {
+		return h.ErrorResponse(c, fiber.StatusNotFound, "Line number not found", "LINE_NUMBER_NOT_FOUND", nil)
+	}
+	if err != nil {
+		log.Println("List line number revisions failed:", err)
+		return h.ErrorResponse(c, fiber.StatusInternalServerError, "Failed to list line number revisions", "LINE_NUMBER_HISTORY_FAILED", nil)
+	}
+	return h.SuccessResponse(c, fiber.StatusOK, "Line number revisions retrieved", rows)
 }
 
 // LineNumberAdminHandler implements admin line number endpoints

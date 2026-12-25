@@ -26,4 +26,10 @@ Added the revision response DTO and `AdminLineNumberFlow.ListRevisions`, includi
 
 Validation: `go test ./business_flow ./repository` passed, including history mapping and unknown-line tests. The PostgreSQL coverage recorded in batch 2 checks current customer access and concurrent updates.
 
-Next: Batch 4, add the HTTP endpoint, authorization, route tests and generated Swagger. The overall feature is not ready to deploy.
+## Batch 4 — Admin HTTP endpoint
+
+Added `GET /api/v1/admin/line-numbers/{uuid}/revisions` with UUID validation and 404 for unknown lines. The existing GET line-number prefix already grants `PermissionLineNumberRead` to this route; a permission test covers the concrete path. Added handler tests and generated Swagger with `make swag` using a writable Go cache. Reviewed the generated route and DTO changes.
+
+Validation: the focused revision handler test, `go test ./app/router ./app/authorization`, and Swagger generation passed. The full `go test ./app/handlers` run failed in the unrelated existing `TestTransactionInvoiceHandlers/invalid_invoice_number` case (HTTP 200 instead of 400).
+
+Next: Batch 5, final verification, integration checks, graph refresh and review. The feature has not yet been fully validated for deployment.

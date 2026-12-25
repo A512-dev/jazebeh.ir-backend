@@ -468,6 +468,7 @@ func (r *FiberRouter) SetupRoutes() {
 	adminLineNumbers.Put("/", r.lineNumberAdminHandler.UpdateLineNumbersBatch)
 	adminLineNumbers.Put("/price-factor", r.lineNumberAdminHandler.UpdateLineNumberPriceFactor)
 	adminLineNumbers.Get("/report", r.lineNumberAdminHandler.GetLineNumbersReport)
+	adminLineNumbers.Get("/:uuid/revisions", r.lineNumberAdminHandler.ListLineNumberRevisions)
 
 	// Tickets
 	tickets := api.Group("/tickets")
