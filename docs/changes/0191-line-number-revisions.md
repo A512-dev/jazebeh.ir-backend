@@ -20,4 +20,10 @@ Added transactional initial snapshots, locked partial updates, ordered atomic ba
 
 Validation: `go test ./business_flow ./repository` passed. `TestLineNumberRevisionPostgres` passed against the isolated PostgreSQL 18 instance, covering initial creation, duplicate creation, all revision-triggering fields, precision, inactive customer reads, batch rollback, duplicate batch IDs and concurrent updates.
 
-Next: Batch 3, expose history through the admin flow and DTO, then add the HTTP endpoint and authorization. The overall feature is not ready to deploy.
+## Batch 3 — Admin history flow
+
+Added the revision response DTO and `AdminLineNumberFlow.ListRevisions`, including unknown-line handling. Existing admin write flows were adapted in batch 2 to submit partial updates. Customer and campaign reads continue to use the current `line_numbers` row; the smart-targeting SQL join is unchanged.
+
+Validation: `go test ./business_flow ./repository` passed, including history mapping and unknown-line tests. The PostgreSQL coverage recorded in batch 2 checks current customer access and concurrent updates.
+
+Next: Batch 4, add the HTTP endpoint, authorization, route tests and generated Swagger. The overall feature is not ready to deploy.

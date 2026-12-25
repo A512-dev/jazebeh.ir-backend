@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
 	"github.com/amirphl/Yamata-no-Orochi/models"
@@ -18,6 +19,7 @@ import (
 type AdminLineNumberFlow interface {
 	Create(ctx context.Context, req *dto.AdminCreateLineNumberRequest, metadata *ClientMetadata) (*dto.AdminLineNumberDTO, error)
 	ListAll(ctx context.Context, metadata *ClientMetadata) ([]*dto.AdminLineNumberDTO, error)
+	ListRevisions(ctx context.Context, lineUUID string, metadata *ClientMetadata) ([]*dto.AdminLineNumberRevisionDTO, error)
 	UpdateBatch(ctx context.Context, req *dto.AdminUpdateLineNumbersRequest, metadata *ClientMetadata) error
 	UpdatePriceFactor(
 		ctx context.Context,
@@ -25,6 +27,22 @@ type AdminLineNumberFlow interface {
 		metadata *ClientMetadata,
 	) (*dto.AdminLineNumberDTO, error)
 	GetReport(ctx context.Context, metadata *ClientMetadata) ([]*dto.AdminLineNumberReportItem, error)
+}
+
+// ListRevisions lists immutable past snapshots and the current revision.
+func (f *AdminLineNumberFlowImpl) ListRevisions(ctx context.Context, lineUUID string, metadata *ClientMetadata) ([]*dto.AdminLineNumberRevisionDTO, error) {
+	rows, err := f.lineRepo.ListRevisions(ctx, lineUUID)
+	if err != nil {
+		return nil, NewBusinessError("LINE_NUMBER_HISTORY_FAILED", "Failed to list line number revisions", err)
+	}
+	if rows == nil {
+		return nil, NewBusinessError("LINE_NUMBER_NOT_FOUND", "Line number not found", ErrLineNumberNotFound)
+	}
+	result := make([]*dto.AdminLineNumberRevisionDTO, 0, len(rows))
+	for _, r := range rows {
+		result = append(result, &dto.AdminLineNumberRevisionDTO{UUID: lineUUID, Revision: r.Revision, Name: r.Name, LineNumber: r.LineNumber, Provider: string(r.Provider), UsageType: string(r.UsageType), SmartTargetingColorSelection: string(r.SmartTargetingColorSelection), PriceFactor: r.PriceFactor, Priority: r.Priority, IsActive: r.IsActive, CreatedAt: r.CreatedAt.Format(time.RFC3339Nano), UpdatedAt: r.UpdatedAt.Format(time.RFC3339Nano)})
+	}
+	return result, nil
 }
 
 type AdminLineNumberFlowImpl struct {

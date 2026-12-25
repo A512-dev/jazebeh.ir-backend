@@ -16,10 +16,24 @@ type lineNumberPriceFactorRepoStub struct {
 	saved            *models.LineNumber
 	listCustomerID   uint
 	listActiveByCust bool
+	revisions        []*models.LineNumberRevision
 }
 
 func (s *lineNumberPriceFactorRepoStub) ListRevisions(context.Context, string) ([]*models.LineNumberRevision, error) {
-	return nil, nil
+	return s.revisions, nil
+}
+
+func TestAdminLineNumberRevisionHistory(t *testing.T) {
+	repo := &lineNumberPriceFactorRepoStub{revisions: []*models.LineNumberRevision{{Revision: 2, LineNumber: "30001", PriceFactor: 2}, {Revision: 1, LineNumber: "30001", PriceFactor: 1}}}
+	flow := &AdminLineNumberFlowImpl{lineRepo: repo}
+	rows, err := flow.ListRevisions(context.Background(), "line-uuid", nil)
+	if err != nil || len(rows) != 2 || rows[0].Revision != 2 || rows[1].PriceFactor != 1 || rows[0].UUID != "line-uuid" {
+		t.Fatalf("history = %+v, %v", rows, err)
+	}
+	repo.revisions = nil
+	if _, err := flow.ListRevisions(context.Background(), "missing", nil); !IsLineNumberNotFound(err) {
+		t.Fatalf("missing history error = %v", err)
+	}
 }
 
 func (s *lineNumberPriceFactorRepoStub) ByFilter(context.Context, models.LineNumberFilter, string, int, int) ([]*models.LineNumber, error) {
