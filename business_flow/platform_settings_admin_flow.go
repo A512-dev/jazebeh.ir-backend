@@ -2,10 +2,13 @@ package businessflow
 
 import (
 	"context"
+	"log"
 	"strings"
 	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
+	"github.com/amirphl/Yamata-no-Orochi/app/services"
+	"github.com/amirphl/Yamata-no-Orochi/config"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 )
@@ -28,15 +31,24 @@ type PlatformSettingsAdminFlow interface {
 type PlatformSettingsAdminFlowImpl struct {
 	platformSettingsRepo repository.PlatformSettingsRepository
 	multimediaRepo       repository.MultimediaAssetRepository
+	customerRepo         repository.CustomerRepository
+	notifier             services.NotificationService
+	messageConfig        config.MessageConfig
 }
 
 func NewPlatformSettingsAdminFlow(
 	platformSettingsRepo repository.PlatformSettingsRepository,
 	multimediaRepo repository.MultimediaAssetRepository,
+	customerRepo repository.CustomerRepository,
+	notifier services.NotificationService,
+	messageConfig config.MessageConfig,
 ) PlatformSettingsAdminFlow {
 	return &PlatformSettingsAdminFlowImpl{
 		platformSettingsRepo: platformSettingsRepo,
 		multimediaRepo:       multimediaRepo,
+		customerRepo:         customerRepo,
+		notifier:             notifier,
+		messageConfig:        messageConfig,
 	}
 }
 
@@ -72,12 +84,44 @@ func (f *PlatformSettingsAdminFlowImpl) ChangePlatformSettingsStatusByAdmin(
 	if err := f.platformSettingsRepo.UpdateStatus(ctx, req.ID, targetStatus); err != nil {
 		return nil, NewBusinessError("PLATFORM_SETTINGS_STATUS_UPDATE_FAILED", "failed to update platform settings status", err)
 	}
+	if targetStatus == models.PlatformSettingsStatusInactive && row.Status != models.PlatformSettingsStatusInactive {
+		f.notifyDeactivation(row)
+	}
 
 	return &dto.AdminChangePlatformSettingsStatusResponse{
 		Message: "Platform settings status changed successfully",
 		ID:      req.ID,
 		Status:  string(targetStatus),
 	}, nil
+}
+
+func (f *PlatformSettingsAdminFlowImpl) notifyDeactivation(row *models.PlatformSettings) {
+	if f.notifier == nil || f.customerRepo == nil {
+		log.Printf("platform settings deactivation notification unavailable: settings_id=%d", row.ID)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	customer, err := f.customerRepo.ByID(ctx, row.CustomerID)
+	if err != nil || customer == nil {
+		log.Printf("platform settings deactivation customer lookup failed: settings_id=%d customer_id=%d error=%v", row.ID, row.CustomerID, err)
+		return
+	}
+	name := ""
+	if row.Name != nil {
+		name = strings.TrimSpace(*row.Name)
+	}
+	message := f.messageConfig.PlatformSettingsDeactivatedTemplate
+	if strings.Count(message, "{}") != 2 {
+		log.Printf("platform settings deactivation SMS not sent: MESSAGE_PLATFORM_SETTINGS_DEACTIVATED_TEMPLATE must contain two {} placeholders")
+		return
+	}
+	parts := strings.SplitN(message, "{}", 3)
+	message = parts[0] + name + parts[1] + strings.TrimSpace(row.Platform) + parts[2]
+	customerID := int64(customer.ID)
+	if err := f.notifier.SendSMS(ctx, normalizeIranMobile(customer.RepresentativeMobile), message, &customerID); err != nil {
+		log.Printf("platform settings deactivation SMS failed: settings_id=%d customer_id=%d error=%v", row.ID, row.CustomerID, err)
+	}
 }
 
 func (f *PlatformSettingsAdminFlowImpl) ListPlatformSettingsByAdmin(ctx context.Context) (*dto.AdminListPlatformSettingsResponse, error) {

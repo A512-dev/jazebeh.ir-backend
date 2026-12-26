@@ -11,6 +11,9 @@ The first script creates `.env.development` when needed and opens it in `$EDITOR
 
 Select **Yamata development** in VS Code and press Run. If an existing `.vscode/launch.json` was retained, add the configuration from `config/development.launch.json`. The API listens at `http://127.0.0.1:8080`; point the frontend there. The process owns all schedulers and creates a local bot using the configured `BOT_USERNAME` and `BOT_PASSWORD`. Use `./scripts/verify-development.sh` to check the dependencies and, when running, the health endpoint.
 
+`MESSAGE_PLATFORM_SETTINGS_DEACTIVATED_TEMPLATE` in `.env.development` controls the SMS sent when an admin deactivates a platform service. Its two `{}` placeholders are the service name and platform, in that order.
+
+
 The default browser frontend origins are `http://localhost:8081` and `http://127.0.0.1:8081`. Existing `.env.development` files are not overwritten: update `CORS_ALLOWED_ORIGINS` there if they still contain the old port. Mock payment callbacks require the owning customer's bearer token; the path and reservation invoice numbers must match. Production gateway callbacks remain unauthenticated and use real gateway verification.
 
 ## Structured invoice PDF rendering

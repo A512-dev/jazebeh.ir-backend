@@ -895,7 +895,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		db,
 		cfg.SmartTagEvaluation,
 	)
-	platformSettingsAdminFlow := businessflow.NewPlatformSettingsAdminFlow(platformSettingsRepo, multimediaRepo)
+	platformSettingsAdminFlow := businessflow.NewPlatformSettingsAdminFlow(platformSettingsRepo, multimediaRepo, customerRepo, notificationService, cfg.Message)
 	platformBasePriceFlow := businessflow.NewPlatformBasePriceFlow(platformBasePriceRepo)
 	platformBasePriceAdminFlow := businessflow.NewPlatformBasePriceAdminFlow(platformBasePriceRepo, auditRepo)
 
