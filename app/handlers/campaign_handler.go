@@ -1592,7 +1592,7 @@ func (h *CampaignHandler) ListCampaigns(c fiber.Ctx) error {
 	if limit > 100 {
 		limit = 100
 	}
-	orderby := c.Query("orderby", "newest")
+	orderby := c.Query("orderby", "schedule_time_desc")
 	campaignTitle := strings.TrimSpace(c.Query("title"))
 	if campaignTitle == "" {
 		campaignTitle = strings.TrimSpace(c.Query("campaign_title"))
