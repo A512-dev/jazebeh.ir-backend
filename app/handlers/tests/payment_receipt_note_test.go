@@ -176,6 +176,7 @@ func TestCustomerReceiptPagination(t *testing.T) {
 		status, page, size int
 	}{
 		{"?lang=FA", 200, 1, 50},
+		{"?lang=FA&page=1&page_size=3", 200, 1, 3},
 		{"?lang=FA&page=3&page_size=7", 200, 3, 7},
 		{"?page=0", 400, 0, 0},
 		{"?page=abc", 400, 0, 0},

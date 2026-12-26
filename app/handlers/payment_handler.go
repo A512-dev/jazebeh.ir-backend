@@ -739,7 +739,7 @@ func (h *PaymentHandler) ListDepositReceipts(c fiber.Ctx) error {
 	if err != nil || page <= 0 {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "page must be a positive integer", "INVALID_PAGE", nil)
 	}
-	pageSize, err := strconv.Atoi(c.Query("page_size", "20"))
+	pageSize, err := strconv.Atoi(c.Query("page_size", "50"))
 	if err != nil || pageSize <= 0 {
 		return h.ErrorResponse(c, fiber.StatusBadRequest, "page_size must be a positive integer", "INVALID_PAGE_SIZE", nil)
 	}
