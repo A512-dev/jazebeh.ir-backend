@@ -38,6 +38,7 @@ th:nth-child(7) { width: 11%; } th:nth-child(8) { width: 9%; }
 th:nth-child(9) { width: 12%; }
 .description { text-align: right; white-space: pre-wrap; }
 .gross-total { color: transparent; }
+.invoice__unit { font-size: 0.7em; white-space: nowrap; }
 .invoice__summary { display: grid; grid-template-columns: 1.15fr .85fr; gap: 2.5mm; align-items: start; break-inside: avoid; }
 .invoice__summary:has(.invoice__totals:only-child) { grid-template-columns: 1fr; }
 .invoice__bank { margin-top: 2.5mm; }

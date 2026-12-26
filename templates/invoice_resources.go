@@ -107,8 +107,20 @@ func RevisionDigest(invoice *dto.TransactionInvoiceResponse) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("encode printable invoice data: %w", err)
 	}
-	digest := sha256.Sum256(encoded)
-	return hex.EncodeToString(digest[:]), nil
+	markup, err := fs.ReadFile(resources, "transaction_invoice_fa.html")
+	if err != nil {
+		return "", fmt.Errorf("read invoice template: %w", err)
+	}
+	stylesheet, err := fs.ReadFile(resources, "transaction_invoice.css")
+	if err != nil {
+		return "", fmt.Errorf("read invoice stylesheet: %w", err)
+	}
+	hash := sha256.New()
+	hash.Write(encoded)
+	hash.Write(markup)
+	hash.Write(stylesheet)
+	digest := hash.Sum(nil)
+	return hex.EncodeToString(digest), nil
 }
 
 // Files returns the embedded private invoice resources.
@@ -213,14 +225,14 @@ func moneyField(label string, value *int64) template.HTML {
 	if value == nil {
 		return ""
 	}
-	return template.HTML(`<div class="invoice__total"><dt>` + html.EscapeString(label) + `</dt><dd>` + html.EscapeString(formatRials(*value)) + `</dd></div>`)
+	return template.HTML(`<div class="invoice__total"><dt>` + html.EscapeString(label) + `</dt><dd>` + string(rial(value)) + `</dd></div>`)
 }
 
-func rial(value *int64) string {
+func rial(value *int64) template.HTML {
 	if value == nil {
 		return ""
 	}
-	return formatRials(*value)
+	return template.HTML(html.EscapeString(formatRials(*value)) + ` <span class="invoice__unit">ریال</span>`)
 }
 
 func formatRials(tomans int64) string {
