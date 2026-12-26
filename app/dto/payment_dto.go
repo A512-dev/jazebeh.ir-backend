@@ -89,6 +89,9 @@ type GetTransactionHistoryRequest struct {
 
 // TransactionHistoryItem represents a single transaction history item
 type TransactionHistoryItem struct {
+	ReceiptMethod        bool              `json:"receipt_method"`
+	Note                 string            `json:"note"`
+	ReceiptUUID          *string           `json:"receipt_uuid"`
 	UUID                 string            `json:"uuid"`                                                      // Transaction UUID
 	Status               string            `json:"status"`                                                    // Transaction status
 	Amount               uint64            `json:"amount"`                                                    // Amount in Tomans
@@ -124,6 +127,9 @@ type AdminListTransactionsRequest struct {
 }
 
 type AdminTransactionItem struct {
+	ReceiptMethod        bool                         `json:"receipt_method"`
+	Note                 string                       `json:"note"`
+	ReceiptUUID          *string                      `json:"receipt_uuid"`
 	TransactionInvoiceID *uint                        `json:"transaction_invoice_id"`
 	UUID                 string                       `json:"uuid"`
 	CustomerID           uint                         `json:"customer_id"`
@@ -244,22 +250,25 @@ type SubmitDepositReceiptResponse struct {
 	Status      string `json:"status"`
 }
 type DepositReceiptItem struct {
-	UUID             string    `json:"uuid"`
-	CustomerID       uint      `json:"customer_id"`
-	CustomerFullName string    `json:"customer_full_name"`
-	Amount           uint64    `json:"amount"`
-	Note             string    `json:"note"`
-	Currency         string    `json:"currency"`
-	Status           string    `json:"status"`
-	StatusReason     string    `json:"status_reason,omitempty"`
-	RejectionNote    *string   `json:"rejection_note,omitempty"`
-	Lang             string    `json:"lang"`
-	FileName         string    `json:"file_name"`
-	ContentType      string    `json:"content_type"`
-	FileSize         int64     `json:"file_size"`
-	PreviewBase64    string    `json:"preview_base64,omitempty"`
-	PreviewType      string    `json:"preview_type,omitempty"`
-	CreatedAt        time.Time `json:"created_at"`
+	TransactionUUID      *string   `json:"transaction_uuid"`
+	TransactionInvoiceID *uint     `json:"transaction_invoice_id"`
+	CustomerInvoiceUUID  *string   `json:"customer_invoice_uuid"`
+	UUID                 string    `json:"uuid"`
+	CustomerID           uint      `json:"customer_id"`
+	CustomerFullName     string    `json:"customer_full_name"`
+	Amount               uint64    `json:"amount"`
+	Note                 string    `json:"note"`
+	Currency             string    `json:"currency"`
+	Status               string    `json:"status"`
+	StatusReason         string    `json:"status_reason,omitempty"`
+	RejectionNote        *string   `json:"rejection_note,omitempty"`
+	Lang                 string    `json:"lang"`
+	FileName             string    `json:"file_name"`
+	ContentType          string    `json:"content_type"`
+	FileSize             int64     `json:"file_size"`
+	PreviewBase64        string    `json:"preview_base64,omitempty"`
+	PreviewType          string    `json:"preview_type,omitempty"`
+	CreatedAt            time.Time `json:"created_at"`
 }
 
 type ListDepositReceiptsResponse struct {

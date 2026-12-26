@@ -80,6 +80,11 @@ type Transaction struct {
 	UpdatedAt time.Time      `gorm:"not null;default:CURRENT_TIMESTAMP" json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index"                              json:"deleted_at,omitempty"`
 
+	// Receipt fields are populated only by history repositories.
+	ReceiptMethod bool    `gorm:"-" json:"-"`
+	ReceiptNote   string  `gorm:"-" json:"-"`
+	ReceiptUUID   *string `gorm:"-" json:"-"`
+
 	// TransactionInvoiceID is populated by admin and customer history projections.
 	TransactionInvoiceID *uint `gorm:"->;column:transaction_invoice_id;-:migration" json:"-"`
 

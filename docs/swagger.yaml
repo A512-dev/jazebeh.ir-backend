@@ -1343,7 +1343,13 @@ definitions:
       metadata:
         additionalProperties: {}
         type: object
+      note:
+        type: string
       operation:
+        type: string
+      receipt_method:
+        type: boolean
+      receipt_uuid:
         type: string
       source:
         type: string
@@ -2532,6 +2538,8 @@ definitions:
         type: string
       customer_id:
         type: integer
+      customer_invoice_uuid:
+        type: string
       file_name:
         type: string
       file_size:
@@ -2549,6 +2557,10 @@ definitions:
       status:
         type: string
       status_reason:
+        type: string
+      transaction_invoice_id:
+        type: integer
+      transaction_uuid:
         type: string
       uuid:
         type: string
@@ -3713,8 +3725,14 @@ definitions:
         additionalProperties: {}
         description: Additional transaction metadata
         type: object
+      note:
+        type: string
       operation:
         description: Operation name for display
+        type: string
+      receipt_method:
+        type: boolean
+      receipt_uuid:
         type: string
       refund:
         description: Refund amount (when applicable)

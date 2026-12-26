@@ -304,6 +304,9 @@ func (r *TransactionRepositoryImpl) GetAdminListWithCustomer(
 	if err != nil {
 		return nil, err
 	}
+	if err := enrichTransactionReceiptLinks(db, transactions); err != nil {
+		return nil, err
+	}
 	return transactions, nil
 }
 
@@ -543,6 +546,9 @@ func (r *TransactionRepositoryImpl) GetHistoryWithMetadata(
 		return nil, 0, err
 	}
 
+	if err := enrichTransactionReceiptLinks(db, transactions); err != nil {
+		return nil, 0, err
+	}
 	return transactions, total, nil
 }
 

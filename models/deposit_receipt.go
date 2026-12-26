@@ -20,6 +20,11 @@ const (
 // DepositReceipt represents a user-submitted offline deposit (receipt upload).
 // No FK to payment entities is created; receipt_uuid can be referenced in payment metadata.
 type DepositReceipt struct {
+	// Transaction links are populated only by receipt list reads.
+	TransactionUUID      *string `gorm:"-" json:"-"`
+	TransactionInvoiceID *uint   `gorm:"-" json:"-"`
+	CustomerInvoiceUUID  *string `gorm:"-" json:"-"`
+
 	ID            uint                 `gorm:"primaryKey;autoIncrement"                                 json:"id"`
 	UUID          uuid.UUID            `gorm:"type:uuid;uniqueIndex;not null;default:gen_random_uuid()" json:"uuid"`
 	CustomerID    uint                 `gorm:"index;not null"                                           json:"customer_id"`

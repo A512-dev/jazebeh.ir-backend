@@ -113,6 +113,9 @@ func (r *depositReceiptRepository) List(
 			}
 		}
 	}
+	if err := enrichReceiptLinks(r.db.WithContext(ctx), res); err != nil {
+		return nil, err
+	}
 	return res, nil
 }
 

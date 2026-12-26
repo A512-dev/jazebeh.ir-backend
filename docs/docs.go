@@ -12388,7 +12388,16 @@ const docTemplate = `{
                     "type": "object",
                     "additionalProperties": {}
                 },
+                "note": {
+                    "type": "string"
+                },
                 "operation": {
+                    "type": "string"
+                },
+                "receipt_method": {
+                    "type": "boolean"
+                },
+                "receipt_uuid": {
                     "type": "string"
                 },
                 "source": {
@@ -14136,6 +14145,9 @@ const docTemplate = `{
                 "customer_id": {
                     "type": "integer"
                 },
+                "customer_invoice_uuid": {
+                    "type": "string"
+                },
                 "file_name": {
                     "type": "string"
                 },
@@ -14161,6 +14173,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status_reason": {
+                    "type": "string"
+                },
+                "transaction_invoice_id": {
+                    "type": "integer"
+                },
+                "transaction_uuid": {
                     "type": "string"
                 },
                 "uuid": {
@@ -15854,8 +15872,17 @@ const docTemplate = `{
                     "type": "object",
                     "additionalProperties": {}
                 },
+                "note": {
+                    "type": "string"
+                },
                 "operation": {
                     "description": "Operation name for display",
+                    "type": "string"
+                },
+                "receipt_method": {
+                    "type": "boolean"
+                },
+                "receipt_uuid": {
                     "type": "string"
                 },
                 "refund": {
