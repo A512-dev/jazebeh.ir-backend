@@ -8780,6 +8780,18 @@ const docTemplate = `{
                         "description": "Language filter (FA or EN)",
                         "name": "lang",
                         "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number (default 1, minimum 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 50, minimum 1)",
+                        "name": "page_size",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -8802,7 +8814,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Invalid language",
+                        "description": "Invalid language or pagination",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }

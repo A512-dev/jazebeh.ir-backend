@@ -9739,6 +9739,14 @@ paths:
         in: query
         name: lang
         type: string
+      - description: Page number (default 1, minimum 1)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (default 50, minimum 1)
+        in: query
+        name: page_size
+        type: integer
       produces:
       - application/json
       responses:
@@ -9752,7 +9760,7 @@ paths:
                   $ref: '#/definitions/dto.ListDepositReceiptsResponse'
               type: object
         "400":
-          description: Invalid language
+          description: Invalid language or pagination
           schema:
             $ref: '#/definitions/dto.APIResponse'
         "401":
