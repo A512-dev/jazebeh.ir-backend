@@ -673,7 +673,7 @@ func (p *PaymentFlowImpl) PaymentCallback(ctx context.Context, atipayRequest *dt
 			}
 
 			// Verification successful - proceed with balance increase
-			if err := p.updateBalances(txCtx, paymentRequest, atipayRequest); err != nil {
+			if err := p.updateBalances(txCtx, paymentRequest, atipayRequest, nil); err != nil {
 				// Failed but don't return error to avoid rollback
 				mapping.Status = models.PaymentRequestStatusFailed
 				mapping.Success = false
@@ -879,6 +879,7 @@ func (p *PaymentFlowImpl) updateBalances(
 	ctx context.Context,
 	paymentRequest *models.PaymentRequest,
 	atipayRequest *dto.AtipayRequest,
+	receiptID *uint,
 ) error {
 	_, err := getCustomer(ctx, p.customerRepo, paymentRequest.CustomerID)
 	if err != nil {
@@ -1039,6 +1040,8 @@ func (p *PaymentFlowImpl) updateBalances(
 		Description:       fmt.Sprintf("Wallet recharge (payment request %d)", paymentRequest.ID),
 		Metadata:          metadataJSON,
 	}
+	customerDepositTx.DepositReceiptID = receiptID
+	customerDepositTx.ReceiptMethod = receiptID != nil
 	if err := p.transactionRepo.Save(ctx, customerDepositTx); err != nil {
 		return err
 	}

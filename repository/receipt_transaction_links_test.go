@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/amirphl/Yamata-no-Orochi/models"
@@ -52,13 +51,6 @@ func TestReceiptTransactionLinksPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	migration, err := os.ReadFile("../migrations/0192_index_receipt_payment_links.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Exec(string(migration)).Error; err != nil {
-		t.Fatal(err)
-	}
 	receipt, correlation, transaction, uploaded := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	note := "  پرداخت\nدوم "
 	exec := func(query string, args ...any) {
@@ -72,99 +64,118 @@ func TestReceiptTransactionLinksPostgres(t *testing.T) {
 	meta := `{"source":"payment_callback_increase_customer_free_plus_credit","operation":"increase_customer_free_plus_credit","payment_request_id":12,"payment_channel":"admin_direct_charge"}`
 	exec("INSERT INTO transactions VALUES (2, ?, 42, 7, ?, 'completed','deposit',?::jsonb,NULL)", transaction, correlation, meta)
 	exec("INSERT INTO transaction_invoices VALUES (9,2,NULL)")
-	receipts := []*models.DepositReceipt{{ID: 1, Status: models.DepositReceiptStatusApproved}}
-	txs := []*models.Transaction{{ID: 2, Type: models.TransactionTypeDeposit, Status: models.TransactionStatusCompleted, Metadata: []byte(meta)}}
-	if err := enrichReceiptLinks(db, receipts); err != nil {
+	// A second unrelated receipt with two matching credits must stay unlinked.
+	ambiguousReceipt, ambiguousCorrelation := uuid.NewString(), uuid.NewString()
+	exec("INSERT INTO deposit_receipts VALUES (3, ?, 42, 'approved', '', NULL)", ambiguousReceipt)
+	exec("INSERT INTO payment_requests VALUES (13, 42, 7, ?, 'completed', jsonb_build_object('source','deposit_receipt','deposit_receipt_uuid',?::text), NULL)", ambiguousCorrelation, ambiguousReceipt)
+	exec("INSERT INTO transactions VALUES (3, ?, 42, 7, ?, 'completed','deposit',?::jsonb,NULL), (4, ?, 42, 7, ?, 'completed','deposit',?::jsonb,NULL)", uuid.NewString(), ambiguousCorrelation, `{"source":"payment_callback_increase_customer_free_plus_credit","operation":"increase_customer_free_plus_credit","payment_request_id":13}`, uuid.NewString(), ambiguousCorrelation, `{"source":"payment_callback_increase_customer_free_plus_credit","operation":"increase_customer_free_plus_credit","payment_request_id":13}`)
+	migration, err := os.ReadFile("../migrations/0193_persist_receipt_transaction_links.sql")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := enrichTransactionReceiptLinks(db, txs); err != nil {
-		t.Fatal(err)
+	exec(string(migration))
+	ctx := context.Background()
+	receiptRepo := NewDepositReceiptRepository(db)
+	transactionRepo := NewTransactionRepository(db)
+	readReceipt := func() *models.DepositReceipt {
+		t.Helper()
+		rows, err := receiptRepo.List(ctx, models.DepositReceiptFilter{}, 50, 0, "id DESC")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if r.ID == 3 && r.TransactionUUID != nil {
+				t.Fatal("ambiguous receipt linked")
+			}
+		}
+		for _, r := range rows {
+			if r.ID == 1 {
+				return r
+			}
+		}
+		t.Fatal("receipt missing")
+		return nil
 	}
-	if r := receipts[0]; r.TransactionUUID == nil || *r.TransactionUUID != transaction || r.TransactionInvoiceID == nil || *r.TransactionInvoiceID != 9 {
+	readTransaction := func() *models.Transaction {
+		t.Helper()
+		rows, total, err := transactionRepo.GetHistoryWithMetadata(ctx, 7, 42, nil, nil, nil, nil, 20, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if total != 3 || len(rows) != 3 {
+			t.Fatalf("history count=%d rows=%d", total, len(rows))
+		}
+		for _, tr := range rows {
+			if tr.ID == 3 || tr.ID == 4 {
+				if !tr.ReceiptMethod || tr.DepositReceiptID != nil || tr.ReceiptUUID != nil {
+					t.Fatal("ambiguous transaction linked")
+				}
+			}
+		}
+		for _, tr := range rows {
+			if tr.ID == 2 {
+				return tr
+			}
+		}
+		t.Fatal("transaction missing")
+		return nil
+	}
+	r := readReceipt()
+	if r.TransactionUUID == nil || *r.TransactionUUID != transaction || r.TransactionInvoiceID == nil || *r.TransactionInvoiceID != 9 {
 		t.Fatalf("receipt link: %+v", r)
 	}
-	if tr := txs[0]; !tr.ReceiptMethod || tr.ReceiptUUID == nil || *tr.ReceiptUUID != receipt || tr.ReceiptNote != note {
+	tr := readTransaction()
+	if !tr.ReceiptMethod || tr.DepositReceiptID == nil || *tr.DepositReceiptID != 1 || tr.ReceiptUUID == nil || *tr.ReceiptUUID != receipt || tr.ReceiptNote != note {
 		t.Fatalf("transaction link: %+v", tr)
 	}
-	// Exercise the reverse lookup with a larger unrelated payment population.
-	exec(`INSERT INTO payment_requests
- SELECT n, 42, 7, gen_random_uuid(), 'completed',
- jsonb_build_object('source','deposit_receipt','deposit_receipt_uuid',gen_random_uuid()::text), NULL
- FROM generate_series(100,20100) AS n`)
-	exec("ANALYZE payment_requests")
-	query := db.ToSQL(func(tx *gorm.DB) *gorm.DB {
-		return receiptLinksQuery(tx).Where("r.id IN ?", []uint{1}).Find(&[]receiptTransactionLink{})
-	})
-	var plan []string
-	if err := db.Raw("EXPLAIN (ANALYZE, BUFFERS) " + query).Scan(&plan).Error; err != nil {
-		t.Fatal(err)
+
+	// Reads no longer depend on the legacy payment request metadata.
+	exec("DELETE FROM payment_requests")
+	tr = readTransaction()
+	if tr.ReceiptUUID == nil || tr.ReceiptNote != note {
+		t.Fatal("persisted link lost")
 	}
-	t.Log(strings.Join(plan, "\n"))
-	if !strings.Contains(strings.Join(plan, "\n"), "idx_payment_requests_receipt_link") {
-		t.Fatal("reverse lookup did not use receipt index")
+	exec("UPDATE transaction_invoices SET deleted_at=now()")
+	if r = readReceipt(); r.TransactionInvoiceID != nil || r.TransactionUUID == nil {
+		t.Fatal("deleted invoice still exposed")
 	}
-	// Compare with the same query before the index, then restore the migration.
-	down, err := os.ReadFile("../migrations/0192_index_receipt_payment_links_down.sql")
+	exec("UPDATE transactions SET metadata=metadata || jsonb_build_object('customer_invoice_uuid',?::text) WHERE id=2", uploaded)
+	if r = readReceipt(); r.CustomerInvoiceUUID == nil || *r.CustomerInvoiceUUID != uploaded {
+		t.Fatal("uploaded invoice missing")
+	}
+	exec("UPDATE transactions SET metadata=metadata-'customer_invoice_uuid' WHERE id=2")
+	if r = readReceipt(); r.CustomerInvoiceUUID != nil {
+		t.Fatal("detached invoice still exposed")
+	}
+	exec("UPDATE deposit_receipts SET customer_id=43 WHERE id=1")
+	if r = readReceipt(); r.TransactionUUID != nil {
+		t.Fatal("cross-customer transaction exposed")
+	}
+	if tr = readTransaction(); tr.ReceiptUUID != nil || tr.ReceiptNote != "" {
+		t.Fatal("cross-customer receipt exposed")
+	}
+	exec("UPDATE deposit_receipts SET customer_id=42, note='' WHERE id=1")
+	if tr = readTransaction(); !tr.ReceiptMethod || tr.ReceiptUUID == nil || tr.ReceiptNote != "" {
+		t.Fatal("empty note lost receipt identity")
+	}
+	exec("UPDATE deposit_receipts SET deleted_at=now() WHERE id=1")
+	if tr = readTransaction(); !tr.ReceiptMethod || tr.ReceiptUUID != nil || tr.ReceiptNote != "" {
+		t.Fatal("deleted receipt exposed")
+	}
+	// New payments can store the link without any payment request lookup.
+	newReceipt, newTransaction := uuid.NewString(), uuid.NewString()
+	exec("INSERT INTO deposit_receipts VALUES (5, ?, 42, 'approved', 'new note', NULL)", newReceipt)
+	exec("INSERT INTO transactions (id,uuid,customer_id,wallet_id,correlation_id,status,type,metadata,receipt_method,deposit_receipt_id) VALUES (6,?,42,7,?,'completed','deposit',?::jsonb,true,5)", newTransaction, uuid.NewString(), meta)
+	rows, err := receiptRepo.List(ctx, models.DepositReceiptFilter{}, 1, 0, "id DESC")
+	if err != nil || len(rows) != 1 || rows[0].TransactionUUID == nil || *rows[0].TransactionUUID != newTransaction {
+		t.Fatalf("new receipt lookup: %v / %+v", err, rows)
+	}
+	if err := db.Exec("UPDATE transactions SET deposit_receipt_id=5 WHERE id=2").Error; err == nil {
+		t.Fatal("duplicate receipt link was accepted")
+	}
+	down, err := os.ReadFile("../migrations/0193_persist_receipt_transaction_links_down.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
 	exec(string(down))
-	var baseline []string
-	if err := db.Raw("EXPLAIN (ANALYZE, BUFFERS) " + query).Scan(&baseline).Error; err != nil {
-		t.Fatal(err)
-	}
-	t.Log("Without receipt index:\n" + strings.Join(baseline, "\n"))
-	exec(string(migration))
-	exec("UPDATE deposit_receipts SET note = ''")
-	if err := enrichTransactionReceiptLinks(db, txs); err != nil {
-		t.Fatal(err)
-	}
-	if !txs[0].ReceiptMethod || txs[0].ReceiptUUID == nil || txs[0].ReceiptNote != "" {
-		t.Fatal("empty note must retain receipt identity")
-	}
-	exec("UPDATE deposit_receipts SET note = ?", note)
-	exec("UPDATE deposit_receipts SET customer_id=43")
-	if err := enrichTransactionReceiptLinks(db, txs); err != nil {
-		t.Fatal(err)
-	}
-	if txs[0].ReceiptUUID != nil || txs[0].ReceiptNote != "" {
-		t.Fatal("cross-customer receipt was exposed")
-	}
-	exec("UPDATE deposit_receipts SET customer_id=42")
-	exec("UPDATE payment_requests SET metadata=metadata || jsonb_build_object('deposit_receipt_uuid','invalid') WHERE id=12")
-	if err := enrichTransactionReceiptLinks(db, txs); err != nil {
-		t.Fatal(err)
-	}
-	if txs[0].ReceiptUUID != nil || txs[0].ReceiptNote != "" {
-		t.Fatal("malformed receipt ID was exposed")
-	}
-	exec("UPDATE payment_requests SET metadata=metadata || jsonb_build_object('deposit_receipt_uuid',?::text) WHERE id=12", receipt)
-	exec("UPDATE transaction_invoices SET deleted_at=now()")
-	exec("UPDATE transactions SET metadata=metadata || jsonb_build_object('customer_invoice_uuid',?::text)", uploaded)
-	receipts[0] = &models.DepositReceipt{ID: 1, Status: models.DepositReceiptStatusApproved}
-	if err := enrichReceiptLinks(db, receipts); err != nil {
-		t.Fatal(err)
-	}
-	if r := receipts[0]; r.TransactionInvoiceID != nil || r.CustomerInvoiceUUID == nil || *r.CustomerInvoiceUUID != uploaded {
-		t.Fatalf("uploaded invoice link: %+v", r)
-	}
-	exec("INSERT INTO transactions SELECT 3, ?::uuid, customer_id, wallet_id, correlation_id, status, type, metadata, deleted_at FROM transactions WHERE id=2", uuid.NewString())
-	receipts[0] = &models.DepositReceipt{ID: 1, Status: models.DepositReceiptStatusApproved}
-	if err := enrichReceiptLinks(db, receipts); err != nil {
-		t.Fatal(err)
-	}
-	if err := enrichTransactionReceiptLinks(db, txs); err != nil {
-		t.Fatal(err)
-	}
-	if receipts[0].TransactionUUID != nil || txs[0].ReceiptUUID != nil || txs[0].ReceiptNote != "" || !txs[0].ReceiptMethod {
-		t.Fatal("ambiguous links must be hidden")
-	}
-	exec("DELETE FROM transactions WHERE id=3")
-	exec("UPDATE deposit_receipts SET deleted_at=now()")
-	if err := enrichTransactionReceiptLinks(db, txs); err != nil {
-		t.Fatal(err)
-	}
-	if tr := txs[0]; !tr.ReceiptMethod || tr.ReceiptUUID != nil || tr.ReceiptNote != "" {
-		t.Fatalf("deleted receipt link: %+v", tr)
-	}
 }

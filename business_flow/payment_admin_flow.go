@@ -231,7 +231,7 @@ func (p *PaymentFlowImpl) AdminChargeWallet(
 			return err
 		}
 
-		if err := p.updateBalances(txCtx, paymentRequest, callbackReq); err != nil {
+		if err := p.updateBalances(txCtx, paymentRequest, callbackReq, nil); err != nil {
 			return err
 		}
 
@@ -946,7 +946,7 @@ func (p *PaymentFlowImpl) AdminUpdateDepositReceiptStatus(
 		if err := p.updatePaymentRequest(txCtx, paymentRequest, callbackReq, mapping); err != nil {
 			return err
 		}
-		if err := p.updateBalances(txCtx, paymentRequest, callbackReq); err != nil {
+		if err := p.updateBalances(txCtx, paymentRequest, callbackReq, &receipt.ID); err != nil {
 			return err
 		}
 

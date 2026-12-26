@@ -3,6 +3,9 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0193_persist_receipt_transaction_links_down.sql...'
+\i migrations/0193_persist_receipt_transaction_links_down.sql
+
 \echo 'Running 0192_index_receipt_payment_links_down.sql...'
 \i migrations/0192_index_receipt_payment_links_down.sql
 
