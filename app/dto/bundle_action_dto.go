@@ -27,12 +27,24 @@ type BundleActionFilesResponse struct {
 	Pagination PaginationInfo         `json:"pagination"`
 }
 type BundleActionSummaryResponse struct {
-	BundleID               uint      `json:"bundle_id"`
-	HasActiveActionFiles   bool      `json:"has_active_action_files"`
-	ActionCount            int64     `json:"action_count"`
-	EligibleDeliveredCount int64     `json:"eligible_delivered_count"`
-	BundleAvgATR           *float64  `json:"bundle_avg_atr"`
-	UpdatedAt              time.Time `json:"updated_at"`
+	BundleDeliveredAudienceCount uint64    `json:"bundle_delivered_audience_count"`
+	BundleID                     uint      `json:"bundle_id"`
+	HasActiveActionFiles         bool      `json:"has_active_action_files"`
+	ActionCount                  int64     `json:"action_count"`
+	EligibleDeliveredCount       int64     `json:"eligible_delivered_count"`
+	BundleAvgATR                 *float64  `json:"bundle_avg_atr"`
+	UpdatedAt                    time.Time `json:"updated_at"`
+}
+
+// BundleListActionSummary describes the stored action metrics included in bundle reads.
+type BundleListActionSummary struct {
+	BundleDeliveredAudienceCount uint64     `json:"bundle_delivered_audience_count"`
+	BundleID                     uint       `json:"bundle_id"`
+	HasActiveActionFiles         bool       `json:"has_active_action_files"`
+	ActionCount                  int64      `json:"action_count"`
+	EligibleDeliveredCount       int64      `json:"eligible_delivered_count"`
+	BundleAvgATR                 *float64   `json:"bundle_avg_atr"`
+	UpdatedAt                    *time.Time `json:"updated_at"`
 }
 type BundleActionTagMetricItem struct {
 	TagID                         uint     `json:"tag_id"`
