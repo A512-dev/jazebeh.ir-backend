@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -55,10 +56,14 @@ func (r *CampaignRefundReconciliationRepositoryImpl) getDB(ctx context.Context) 
 // executed campaigns. A database trigger enqueues every future execution in
 // the status-change transaction, so this is a one-pass backfill rather than a
 // recurring full-table query.
-func (r *CampaignRefundReconciliationRepositoryImpl) DiscoverPending(ctx context.Context, at time.Time, batchSize int) error {
+func (r *CampaignRefundReconciliationRepositoryImpl) DiscoverPending(ctx context.Context, at time.Time, batchSize int) (err error) {
 	if batchSize <= 0 {
 		batchSize = 250
 	}
+	start := time.Now()
+	defer func() {
+		querylog.LogQuery("CampaignRefundReconciliation.DiscoverPending", time.Since(start), err, "", "")
+	}()
 	at = at.UTC()
 	return WithTransaction(ctx, r.db, func(txCtx context.Context) error {
 		db := r.getDB(txCtx)
@@ -118,7 +123,7 @@ func (r *CampaignRefundReconciliationRepositoryImpl) ClaimPending(
 		limit = 1
 	}
 	rows := make([]*models.CampaignRefundReconciliationJob, 0, limit)
-	err := r.getDB(ctx).Raw(`
+	const query = `
 WITH claimable AS (
     SELECT campaign_id
     FROM campaign_refund_reconciliation_jobs
@@ -134,7 +139,10 @@ SET state = 'processing', attempt_count = j.attempt_count + 1,
     error_code = NULL, error_message = NULL, updated_at = ?
 FROM claimable
 WHERE j.campaign_id = claimable.campaign_id
-RETURNING j.*`, eligibleBefore, at, staleBefore, limit, at, leaseExpiresAt, at).Scan(&rows).Error
+RETURNING j.*`
+	start := time.Now()
+	err := r.getDB(ctx).Raw(query, eligibleBefore, at, staleBefore, limit, at, leaseExpiresAt, at).Scan(&rows).Error
+	querylog.LogQuery("CampaignRefundReconciliation.ClaimPending", time.Since(start), err, "", query)
 	return rows, err
 }
 

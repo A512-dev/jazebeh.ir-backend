@@ -6,7 +6,9 @@ import (
 	"context"
 	"io"
 	"strings"
+	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -115,7 +117,10 @@ func (r *depositReceiptRepository) List(
 		q = q.Offset(offset)
 	}
 	var res []*models.DepositReceipt
-	if err := q.Find(&res).Error; err != nil {
+	start := time.Now()
+	err := q.Find(&res).Error
+	querylog.LogQuery("DepositReceipt.List", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	for _, rec := range res {
@@ -130,7 +135,10 @@ func (r *depositReceiptRepository) List(
 
 func (r *depositReceiptRepository) Count(ctx context.Context, f models.DepositReceiptFilter) (int64, error) {
 	var count int64
-	if err := r.filteredQuery(ctx, f).Count(&count).Error; err != nil {
+	start := time.Now()
+	err := r.filteredQuery(ctx, f).Count(&count).Error
+	querylog.LogQuery("DepositReceipt.Count", time.Since(start), err, "", "")
+	if err != nil {
 		return 0, err
 	}
 	return count, nil
