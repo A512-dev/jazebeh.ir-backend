@@ -138,15 +138,22 @@ func (r *TagTestPerformanceRepositoryImpl) DiscoverPending(ctx context.Context, 
 	return WithTransaction(ctx, r.db, func(txCtx context.Context) error {
 		db := r.getDB(txCtx)
 		var state models.TagTestPerformanceSchedulerState
-		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).First(&state, int16(1)).Error; err != nil {
+		step := time.Now()
+		err := db.Clauses(clause.Locking{Strength: "UPDATE"}).First(&state, int16(1)).Error
+		querylog.LogQuery("TagTestPerformance.DiscoverPending.LockState", time.Since(step), err, "", "")
+		if err != nil {
 			return fmt.Errorf("load tag performance scheduler state: %w", err)
 		}
 
 		var clickCutoff int64
-		if err := db.Raw("SELECT COALESCE(MAX(id), 0) FROM short_link_clicks").Scan(&clickCutoff).Error; err != nil {
+		step = time.Now()
+		err = db.Raw("SELECT COALESCE(MAX(id), 0) FROM short_link_clicks").Scan(&clickCutoff).Error
+		querylog.LogQuery("TagTestPerformance.DiscoverPending.ReadClickCursor", time.Since(step), err, "", "")
+		if err != nil {
 			return fmt.Errorf("read click cursor: %w", err)
 		}
 
+		since := state.LastSourceScanAt.Add(-tagTestDiscoveryOverlap)
 		args := []any{
 			models.TagTestPerformanceCalculationVersion,
 			at, at, at,
@@ -156,22 +163,28 @@ func (r *TagTestPerformanceRepositoryImpl) DiscoverPending(ctx context.Context, 
 			models.TagTestPerformanceCalculationVersion,
 			state.LastClickID,
 			clickCutoff,
-			state.LastSourceScanAt.Add(-tagTestDiscoveryOverlap),
+			since,
 			at,
-			state.LastSourceScanAt.Add(-tagTestDiscoveryOverlap),
-			state.LastSourceScanAt.Add(-tagTestDiscoveryOverlap),
+			since,
+			since,
 		}
-		if err := db.Exec(discoverPendingTagTestReportsSQL, args...).Error; err != nil {
+		step = time.Now()
+		err = db.Exec(discoverPendingTagTestReportsSQL, args...).Error
+		querylog.LogQuery("TagTestPerformance.DiscoverPending.EnqueueReports", time.Since(step), err, "", "")
+		if err != nil {
 			return fmt.Errorf("enqueue tag performance reports: %w", err)
 		}
 
-		if err := db.Model(&models.TagTestPerformanceSchedulerState{}).
+		step = time.Now()
+		err = db.Model(&models.TagTestPerformanceSchedulerState{}).
 			Where("id = ?", state.ID).
 			Updates(map[string]any{
 				"last_click_id":       clickCutoff,
 				"last_source_scan_at": at,
 				"updated_at":          at,
-			}).Error; err != nil {
+			}).Error
+		querylog.LogQuery("TagTestPerformance.DiscoverPending.AdvanceState", time.Since(step), err, "", "")
+		if err != nil {
 			return fmt.Errorf("advance tag performance scheduler state: %w", err)
 		}
 		return nil
@@ -320,7 +333,10 @@ WHERE campaign.id = ?
 		}
 
 		var clickCutoff int64
-		if err := db.Raw("SELECT COALESCE(MAX(id), 0) FROM short_link_clicks").Scan(&clickCutoff).Error; err != nil {
+		step := time.Now()
+		err = db.Raw("SELECT COALESCE(MAX(id), 0) FROM short_link_clicks").Scan(&clickCutoff).Error
+		querylog.LogQuery("TagTestPerformance.RecomputeCampaign.ReadClickCursor", time.Since(step), err, "", "")
+		if err != nil {
 			return fmt.Errorf("read tag performance click cutoff: %w", err)
 		}
 
