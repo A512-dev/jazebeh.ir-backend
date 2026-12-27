@@ -146,6 +146,7 @@ type QueryLogger struct {
 //	}
 //	defer logger.Close()
 //
+// This only kept for backwards compatibility
 func NewQueryLogger(filePath string) (*QueryLogger, error) {
 	// Open (or create) the log file in append mode.
 	// os.O_CREATE: Create the file if it doesn't exist
