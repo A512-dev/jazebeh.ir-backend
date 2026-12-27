@@ -1,5 +1,7 @@
 # Staging deployment
 
+Manual admin approval schedules the campaign for 15 seconds after approval. Each dispatched tracking batch gets two provider status checks, due after 15 and 30 seconds. Workers pick up due work on their next poll.
+
 Staging is a separate Ubuntu 24.04 server. Do not share its Compose containers, volumes, database, Redis, credentials or customer data with production. Point `staging.jazebeh.ir` at the server and install the existing wildcard certificate under `/etc/letsencrypt/live/`; set `STAGING_CERT_NAME` to that certificate directory name.
 
 Run `./scripts/prepare-staging-host.sh`, provide a `yamata-frontend-beta` image, and copy `config/staging.env.example` to `.env.staging`. Replace each `CHANGE_ME` value with a unique staging secret and set `PGADMIN_LISTEN_BIND_IP` to a real, non-loopback IPv4 address on the staging host; deployment rejects `127.0.0.1` and `0.0.0.0`. Provision the three pgAdmin secret files named in the env file, ensuring the deployment user can read them and the container users can read the password and htpasswd files. Keep these files and `.env.staging` private. Do not copy production data, keys or DSNs.

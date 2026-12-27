@@ -216,7 +216,7 @@ func (af *AdminAuthFlowImpl) VerifyOTP(
 		return nil, NewBusinessError("ADMIN_LOGIN_OTP_ATTEMPTS_EXCEEDED", "Admin OTP verification failed", ErrInvalidOTPCode)
 	}
 
-	if !verifyOTPCodeHash(req.OTPCode, challenge.OTPHash) {
+	if !verifyLoginCode(req.OTPCode, challenge.OTPHash) {
 		if newAttempts >= adminLoginOTPMaxAttempts {
 			_ = af.deleteAdminLoginChallenge(ctx, req.ChallengeID, challenge.AdminID)
 		}

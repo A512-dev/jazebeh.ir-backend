@@ -166,3 +166,15 @@ func TestLoginFailureKey(t *testing.T) {
 		t.Fatalf("key should have expected prefix, got: %q", key1)
 	}
 }
+
+func TestLoginCodeEnvironment(t *testing.T) {
+	hash := hashOTPCode("123456")
+	for _, env := range []string{"development", "staging", "production", ""} {
+		t.Run(env, func(t *testing.T) {
+			t.Setenv("APP_ENV", env)
+			if !verifyLoginCode("123456", hash) || verifyLoginCode("999999", hash) != (env == "development") || verifyLoginCode("", hash) {
+				t.Fatal("unexpected login code acceptance")
+			}
+		})
+	}
+}

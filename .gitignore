@@ -127,6 +127,7 @@ Thumbs.db
 *~
 
 # Build artifacts
+/bin/
 dist/
 build/
 out/

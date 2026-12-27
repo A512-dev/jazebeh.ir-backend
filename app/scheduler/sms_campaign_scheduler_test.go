@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -915,5 +916,21 @@ func TestBuildPayamSMSSendResponseRecordsFailureWithoutHTTPResponse(t *testing.T
 	}
 	if string(row.ResponseHeaders) != `{}` {
 		t.Fatalf("empty response headers should be stored as an object, got=%s", row.ResponseHeaders)
+	}
+}
+
+func TestStatusCheckOffsetsByEnvironment(t *testing.T) {
+	provider := []time.Duration{time.Minute}
+	for _, env := range []string{"development", "staging", "production", ""} {
+		t.Run(env, func(t *testing.T) {
+			t.Setenv("APP_ENV", env)
+			want := provider
+			if env == "development" || env == "staging" {
+				want = []time.Duration{15 * time.Second, 30 * time.Second}
+			}
+			if got := statusCheckOffsets(provider); !slices.Equal(got, want) {
+				t.Fatalf("got %v, want %v", got, want)
+			}
+		})
 	}
 }
