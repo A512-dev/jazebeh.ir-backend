@@ -34,12 +34,13 @@ type TagTestPerformanceRepositoryImpl struct {
 
 const tagTestDiscoveryOverlap = 5 * time.Minute
 
+// The report join is unique by campaign and EXISTS does not multiply rows.
 const discoverPendingTagTestReportsSQL = `
 INSERT INTO campaign_tag_test_reports (
     campaign_id, bundle_id, status, calculation_version, attempt_count,
     requested_at, created_at, updated_at
 )
-SELECT DISTINCT
+SELECT
     campaign.id,
     campaign.bundle_id,
     'not_prepared',
