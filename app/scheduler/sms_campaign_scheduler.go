@@ -1297,6 +1297,7 @@ func (s *SMSCampaignScheduler) scheduleStatusCheckJobs(
 	if provider == models.SMSProviderCandoo || provider == models.SMSProviderPersiaFava {
 		offsets[5] = 18 * time.Hour
 	}
+	offsets = statusCheckOffsets(offsets)
 	jobs := make([]*models.CampaignStatusJob, 0, len(offsets))
 	for _, off := range offsets {
 		jobs = append(jobs, &models.CampaignStatusJob{

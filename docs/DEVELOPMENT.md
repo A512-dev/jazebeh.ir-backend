@@ -1,4 +1,7 @@
 # Local development
+Local and CI builds write generated binaries to the Git-ignored root `bin/` directory.
+
+Manual admin approval schedules the campaign for 15 seconds after approval. Each dispatched tracking batch gets two provider status checks, due after 15 and 30 seconds. Workers pick up due work on their next poll.
 
 Install and start PostgreSQL and Redis yourself. Create a dedicated PostgreSQL database and user manually as described below, or let setup create them with `./scripts/setup-development.sh --bootstrap-postgres`. Do not use a production database. Redis may use a password; put a percent-encoded Redis URL in the configuration. On Arch Linux, Ubuntu 24.04+, and macOS 14+, run:
 
@@ -25,7 +28,7 @@ CHROMIUM_EXECUTABLE=/path/to/chromium go test ./app/services -run TestTransactio
 
 The production image installs Alpine's `chromium` package and uses `/usr/bin/chromium` as `appuser`. The API Compose service sets `HOME=/tmp` so Chromium can write its runtime files on the read-only container filesystem. Chromium's own sandbox is disabled; the container's existing isolation and `no-new-privileges` setting remain active. Browser processes consequently share the API container's access to its environment and mounted files.
 
-Setup creates the configured `MOCK_SEED_ADMIN_USERNAME` administrator once with `superadmin`; the development template sets `ADMIN_2FA_MOBILES=devadmin:989120000000` for login. Match the mapping key to `MOCK_SEED_ADMIN_USERNAME` if you change the username, and add this mapping to existing `.env.development` files if it is empty. Change `MOCK_SEED_ADMIN_PASSWORD` before the first seed if desired; retries intentionally do not rotate an existing password. `bootstrap-mock-admin.sh` remains available only for an empty mock database. Login still requires the captcha and a mock OTP from the private `data/mock-otp.jsonl` outbox. The test mobile must use the `989...` format. Do not use production credentials or data.
+Setup creates the configured `MOCK_SEED_ADMIN_USERNAME` administrator once with `superadmin`; the development template sets `ADMIN_2FA_MOBILES=devadmin:989120000000` for login. Match the mapping key to `MOCK_SEED_ADMIN_USERNAME` if you change the username, and add this mapping to existing `.env.development` files if it is empty. Change `MOCK_SEED_ADMIN_PASSWORD` before the first seed if desired; retries intentionally do not rotate an existing password. `bootstrap-mock-admin.sh` remains available only for an empty mock database. Start the usual login challenge. With `APP_ENV=development`, users and admins can enter any six-digit OTP for login. Signup and password reset require the issued code. The test mobile must use the `989...` format. Do not use production credentials or data.
 
 Demo user and campaign scripts read the newly generated signup OTP from `MOCK_OTP_OUTBOX`, waiting for asynchronous delivery. The outbox path must be accessible to the scripts. For another OTP provider, set `DEMO_OTP` to the received code. `MOCK_OTP_CODE` no longer controls OTP generation.
 

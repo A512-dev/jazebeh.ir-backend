@@ -19,6 +19,7 @@ import (
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
 	"github.com/amirphl/Yamata-no-Orochi/app/services"
+	"github.com/amirphl/Yamata-no-Orochi/config"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
@@ -67,6 +68,13 @@ const (
 
 type interleavedStatusJobRepository interface {
 	ListDueInterleavedByCampaign(ctx context.Context, platform string, now time.Time, limit int) ([]*models.CampaignStatusJob, error)
+}
+
+func statusCheckOffsets(providerOffsets []time.Duration) []time.Duration {
+	if config.IsDevelopmentOrStaging() {
+		return []time.Duration{15 * time.Second, 30 * time.Second}
+	}
+	return providerOffsets
 }
 
 func listDueStatusJobs(

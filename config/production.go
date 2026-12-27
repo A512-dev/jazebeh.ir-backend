@@ -1274,6 +1274,15 @@ func getOptionalEnvHTTPProxy(key string) *string {
 	return &value
 }
 
+func IsDevelopment() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "development")
+}
+
+func IsDevelopmentOrStaging() bool {
+	env := strings.TrimSpace(os.Getenv("APP_ENV"))
+	return strings.EqualFold(env, "development") || strings.EqualFold(env, "staging")
+}
+
 func normalizeHTTPProxyEnvironment() error {
 	for _, key := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
 		value, present := os.LookupEnv(key)

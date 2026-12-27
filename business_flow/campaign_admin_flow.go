@@ -640,7 +640,8 @@ func (s *AdminCampaignFlowImpl) approveCampaign(
 		if campaign.Status != models.CampaignStatusWaitingForApproval {
 			return ErrCampaignNotWaitingForApproval
 		}
-		if campaign.Spec.ScheduleAt == nil || campaign.Spec.ScheduleAt.Before(utils.UTCNow()) {
+		fastSchedule := input.review == nil && config.IsDevelopmentOrStaging()
+		if !fastSchedule && (campaign.Spec.ScheduleAt == nil || campaign.Spec.ScheduleAt.Before(utils.UTCNow())) {
 			return ErrScheduleTimeTooSoon
 		}
 		// Every non-Excel campaign consumes the shared Bundle audience ledger.
@@ -792,6 +793,9 @@ func (s *AdminCampaignFlowImpl) approveCampaign(
 			return err
 		}
 
+		if fastSchedule {
+			campaign.Spec.ScheduleAt = utils.ToPtr(utils.UTCNow().Add(15 * time.Second))
+		}
 		campaign.Status = models.CampaignStatusApproved
 		campaign.Comment = input.comment
 		campaign.UpdatedAt = utils.ToPtr(approvedAt)

@@ -1066,6 +1066,7 @@ func (s *SplusCampaignScheduler) scheduleStatusCheckJobs(ctx context.Context, pr
 	corrID := uuid.NewString()
 	now := utils.UTCNow()
 	offsets := []time.Duration{20 * time.Minute, 60 * time.Minute, 12 * time.Hour}
+	offsets = statusCheckOffsets(offsets)
 	jobs := make([]*models.CampaignStatusJob, 0, len(offsets))
 	for _, off := range offsets {
 		jobs = append(jobs, &models.CampaignStatusJob{
