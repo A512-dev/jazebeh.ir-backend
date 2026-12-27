@@ -25,6 +25,7 @@ type BundleFlow interface {
 
 type BundleFlowImpl struct {
 	bundleRepo         repository.BundleRepository
+	actionRepo         repository.BundleActionRepository
 	campaignRepo       repository.CampaignRepository
 	customerRepo       repository.CustomerRepository
 	auditRepo          repository.AuditLogRepository
@@ -38,10 +39,12 @@ func NewBundleFlow(
 	customerRepo repository.CustomerRepository,
 	auditRepo repository.AuditLogRepository,
 	evaluationReadRepo repository.BundleTagEvaluationReadRepository,
+	actionRepo repository.BundleActionRepository,
 	db *gorm.DB,
 ) BundleFlow {
 	return &BundleFlowImpl{
 		bundleRepo:         bundleRepo,
+		actionRepo:         actionRepo,
 		campaignRepo:       campaignRepo,
 		customerRepo:       customerRepo,
 		auditRepo:          auditRepo,
@@ -209,6 +212,9 @@ func (f *BundleFlowImpl) GetBundle(
 	if err := f.injectBundleStatistics(ctx, req.CustomerID, []*dto.BundleItem{item}); err != nil {
 		return nil, NewBusinessError("GET_BUNDLE_FAILED", "Failed to get bundle", err)
 	}
+	if err := f.injectBundleActionSummaries(ctx, []*dto.BundleItem{item}); err != nil {
+		return nil, NewBusinessError("GET_BUNDLE_FAILED", "Failed to get bundle", err)
+	}
 	if err := f.injectBundleEvaluationStatus(ctx, []*dto.BundleItem{item}); err != nil {
 		return nil, NewBusinessError("GET_BUNDLE_FAILED", "Failed to get bundle", err)
 	}
@@ -275,6 +281,9 @@ func (f *BundleFlowImpl) ListBundles(
 		items = append(items, *bundleItemFromModel(row))
 	}
 	if err := f.injectBundleStatistics(ctx, req.CustomerID, bundleItemsToPointers(items)); err != nil {
+		return nil, NewBusinessError("LIST_BUNDLES_FAILED", "Failed to list bundles", err)
+	}
+	if err := f.injectBundleActionSummaries(ctx, bundleItemsToPointers(items)); err != nil {
 		return nil, NewBusinessError("LIST_BUNDLES_FAILED", "Failed to list bundles", err)
 	}
 	if err := f.injectBundleEvaluationStatus(ctx, bundleItemsToPointers(items)); err != nil {
@@ -531,6 +540,54 @@ func (f *BundleFlowImpl) aggregateBundleStatistics(
 	}
 
 	return out, nil
+}
+
+func (f *BundleFlowImpl) injectBundleActionSummaries(ctx context.Context, items []*dto.BundleItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	ids := make([]uint, 0, len(items))
+	for _, item := range items {
+		if item != nil {
+			ids = append(ids, item.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var rows []*models.BundleActionSummary
+	if f.actionRepo != nil {
+		var err error
+		rows, err = f.actionRepo.SummariesByBundleIDs(ctx, ids)
+		if err != nil {
+			return err
+		}
+	}
+	byID := make(map[uint]*models.BundleActionSummary, len(rows))
+	for _, row := range rows {
+		if row != nil {
+			byID[row.BundleID] = row
+		}
+	}
+	for _, item := range items {
+		if item == nil {
+			continue
+		}
+		if item.Statistics == nil {
+			item.Statistics = map[string]any{}
+		}
+		delivered, _ := item.Statistics["aggregatedTotalSent"].(uint64)
+		summary := dto.BundleListActionSummary{BundleID: item.ID, BundleDeliveredAudienceCount: delivered}
+		if row := byID[item.ID]; row != nil {
+			summary.HasActiveActionFiles = row.HasActiveActionFiles
+			summary.ActionCount = row.ActionCount
+			summary.EligibleDeliveredCount = row.EligibleDeliveredCount
+			summary.BundleAvgATR = row.BundleAvgATR
+			summary.UpdatedAt = &row.UpdatedAt
+		}
+		item.Statistics["action_summary"] = summary
+	}
+	return nil
 }
 
 func (f *BundleFlowImpl) injectBundleEvaluationStatus(ctx context.Context, items []*dto.BundleItem) error {

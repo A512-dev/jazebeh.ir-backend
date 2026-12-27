@@ -16,6 +16,24 @@ type lineNumberPriceFactorRepoStub struct {
 	saved            *models.LineNumber
 	listCustomerID   uint
 	listActiveByCust bool
+	revisions        []*models.LineNumberRevision
+}
+
+func (s *lineNumberPriceFactorRepoStub) ListRevisions(context.Context, string) ([]*models.LineNumberRevision, error) {
+	return s.revisions, nil
+}
+
+func TestAdminLineNumberRevisionHistory(t *testing.T) {
+	repo := &lineNumberPriceFactorRepoStub{revisions: []*models.LineNumberRevision{{Revision: 2, LineNumber: "30001", PriceFactor: 2}, {Revision: 1, LineNumber: "30001", PriceFactor: 1}}}
+	flow := &AdminLineNumberFlowImpl{lineRepo: repo}
+	rows, err := flow.ListRevisions(context.Background(), "line-uuid", nil)
+	if err != nil || len(rows) != 2 || rows[0].Revision != 2 || rows[1].PriceFactor != 1 || rows[0].UUID != "line-uuid" {
+		t.Fatalf("history = %+v, %v", rows, err)
+	}
+	repo.revisions = nil
+	if _, err := flow.ListRevisions(context.Background(), "missing", nil); !IsLineNumberNotFound(err) {
+		t.Fatalf("missing history error = %v", err)
+	}
 }
 
 func (s *lineNumberPriceFactorRepoStub) ByFilter(context.Context, models.LineNumberFilter, string, int, int) ([]*models.LineNumber, error) {
@@ -62,6 +80,31 @@ func (s *lineNumberPriceFactorRepoStub) ListActiveByCustomerID(_ context.Context
 }
 
 func (s *lineNumberPriceFactorRepoStub) Update(_ context.Context, line *models.LineNumber) error {
+	if s.byValueResult != nil {
+		current := s.byValueResult
+		if line.Name != nil {
+			current.Name = line.Name
+		}
+		if line.Provider != "" {
+			current.Provider = line.Provider
+		}
+		if line.UsageType != "" {
+			current.UsageType = line.UsageType
+		}
+		if line.SmartTargetingColorSelection != "" {
+			current.SmartTargetingColorSelection = line.SmartTargetingColorSelection
+		}
+		if line.PriceFactor != 0 {
+			current.PriceFactor = line.PriceFactor
+		}
+		if line.Priority != nil {
+			current.Priority = line.Priority
+		}
+		if line.IsActive != nil {
+			current.IsActive = line.IsActive
+		}
+		*line = *current
+	}
 	s.updated = line
 	return nil
 }

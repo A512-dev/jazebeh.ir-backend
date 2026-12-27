@@ -209,12 +209,13 @@ func (h *BundleHandler) GetActionSummary(c fiber.Ctx) error {
 		200,
 		"Action summary retrieved",
 		dto.BundleActionSummaryResponse{
-			BundleID:               x.BundleID,
-			HasActiveActionFiles:   x.HasActiveActionFiles,
-			ActionCount:            x.ActionCount,
-			EligibleDeliveredCount: x.EligibleDeliveredCount,
-			BundleAvgATR:           x.BundleAvgATR,
-			UpdatedAt:              x.UpdatedAt,
+			BundleDeliveredAudienceCount: x.BundleDeliveredAudienceCount,
+			BundleID:                     x.BundleID,
+			HasActiveActionFiles:         x.HasActiveActionFiles,
+			ActionCount:                  x.ActionCount,
+			EligibleDeliveredCount:       x.EligibleDeliveredCount,
+			BundleAvgATR:                 x.BundleAvgATR,
+			UpdatedAt:                    x.UpdatedAt,
 		},
 	)
 }

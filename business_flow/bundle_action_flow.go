@@ -42,10 +42,21 @@ type BundleActionFlow interface {
 	Get(context.Context, uint, uint, int64) (*models.BundleActionFile, error)
 	List(context.Context, uint, uint, int, int) ([]*models.BundleActionFile, int64, error)
 	Delete(context.Context, uint, uint, int64) error
-	Summary(context.Context, uint, uint) (*models.BundleActionSummary, error)
+	Summary(context.Context, uint, uint) (*BundleActionSummaryResult, error)
 	TagMetrics(context.Context, uint, uint) ([]*models.BundleActionTagMetric, error)
 	CampaignMetric(context.Context, uint, string) (*models.BundleActionCampaignMetric, error)
 	ExecuteBundleActionFile(context.Context, int64, time.Time) error
+}
+
+// BundleActionSummaryResult combines the stored action snapshot and the current bundle delivery count.
+type BundleActionSummaryResult struct {
+	BundleID                     uint
+	HasActiveActionFiles         bool
+	ActionCount                  int64
+	EligibleDeliveredCount       int64
+	BundleAvgATR                 *float64
+	UpdatedAt                    time.Time
+	BundleDeliveredAudienceCount uint64
 }
 
 // BundleActionFlowImpl coordinates bundle action-file storage, processing, and reporting.
@@ -282,11 +293,25 @@ func (flow *BundleActionFlowImpl) Delete(ctx context.Context, customerID, bundle
 }
 
 // Summary returns aggregate action metrics for a customer's bundle.
-func (flow *BundleActionFlowImpl) Summary(ctx context.Context, customerID, bundleID uint) (*models.BundleActionSummary, error) {
+func (flow *BundleActionFlowImpl) Summary(ctx context.Context, customerID, bundleID uint) (*BundleActionSummaryResult, error) {
 	if _, err := flow.getCustomerBundle(ctx, customerID, bundleID); err != nil {
 		return nil, err
 	}
-	return flow.actionRepository.Summary(ctx, bundleID)
+	summary, err := flow.actionRepository.Summary(ctx, bundleID)
+	if err != nil {
+		return nil, err
+	}
+	campaigns, err := flow.campaignRepository.ByCustomerIDAndBundleIDs(ctx, customerID, []uint{bundleID})
+	if err != nil {
+		return nil, err
+	}
+	var delivered uint64
+	for _, campaign := range campaigns {
+		if campaign != nil {
+			delivered += bundleTotalSent(unmarshalStatisticsMap(campaign.Statistics))
+		}
+	}
+	return &BundleActionSummaryResult{BundleID: summary.BundleID, HasActiveActionFiles: summary.HasActiveActionFiles, ActionCount: summary.ActionCount, EligibleDeliveredCount: summary.EligibleDeliveredCount, BundleAvgATR: summary.BundleAvgATR, UpdatedAt: summary.UpdatedAt, BundleDeliveredAudienceCount: delivered}, nil
 }
 
 // TagMetrics returns action metrics grouped by tag for a customer's bundle.

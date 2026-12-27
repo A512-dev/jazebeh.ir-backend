@@ -314,6 +314,7 @@ type CampaignAudienceReportJobResponse struct {
 
 // AdminListCampaignsFilter holds filters for admin campaign listing
 type AdminListCampaignsFilter struct {
+	OrderBy       string     `json:"orderby,omitempty" validate:"omitempty,oneof=schedule_time_asc schedule_time_desc"`
 	CampaignTitle *string    `json:"campaign_title,omitempty" validate:"omitempty,max=255"`
 	BundleTitle   *string    `json:"bundle_title,omitempty"   validate:"omitempty,max=255"`
 	CustomerName  *string    `json:"customer_name,omitempty"  validate:"omitempty,max=255"`

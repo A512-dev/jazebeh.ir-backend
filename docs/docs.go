@@ -2292,6 +2292,68 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/admin/line-numbers/{uuid}/revisions": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin Line Numbers"
+                ],
+                "summary": "List line number revisions (Admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Line number UUID",
+                        "name": "uuid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/dto.AdminLineNumberRevisionDTO"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid UUID",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Line number not found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "History retrieval failed",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/media/upload": {
             "post": {
                 "security": [
@@ -8718,6 +8780,18 @@ const docTemplate = `{
                         "description": "Language filter (FA or EN)",
                         "name": "lang",
                         "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number (default 1, minimum 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 50, minimum 1)",
+                        "name": "page_size",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -8740,7 +8814,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Invalid language",
+                        "description": "Invalid language or pagination",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -11726,6 +11800,47 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.AdminLineNumberRevisionDTO": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "is_active": {
+                    "type": "boolean"
+                },
+                "line_number": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "price_factor": {
+                    "type": "number"
+                },
+                "priority": {
+                    "type": "integer"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "revision": {
+                    "type": "integer"
+                },
+                "smart_targeting_color_selection": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "usage_type": {
+                    "type": "string"
+                },
+                "uuid": {
+                    "type": "string"
+                }
+            }
+        },
         "dto.AdminListCampaignsResponse": {
             "type": "object",
             "properties": {
@@ -12285,7 +12400,16 @@ const docTemplate = `{
                     "type": "object",
                     "additionalProperties": {}
                 },
+                "note": {
+                    "type": "string"
+                },
                 "operation": {
+                    "type": "string"
+                },
+                "receipt_method": {
+                    "type": "boolean"
+                },
+                "receipt_uuid": {
                     "type": "string"
                 },
                 "source": {
@@ -14033,6 +14157,9 @@ const docTemplate = `{
                 "customer_id": {
                     "type": "integer"
                 },
+                "customer_invoice_uuid": {
+                    "type": "string"
+                },
                 "file_name": {
                     "type": "string"
                 },
@@ -14058,6 +14185,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status_reason": {
+                    "type": "string"
+                },
+                "transaction_invoice_id": {
+                    "type": "integer"
+                },
+                "transaction_uuid": {
                     "type": "string"
                 },
                 "uuid": {
@@ -15751,8 +15884,17 @@ const docTemplate = `{
                     "type": "object",
                     "additionalProperties": {}
                 },
+                "note": {
+                    "type": "string"
+                },
                 "operation": {
                     "description": "Operation name for display",
+                    "type": "string"
+                },
+                "receipt_method": {
+                    "type": "boolean"
+                },
+                "receipt_uuid": {
                     "type": "string"
                 },
                 "refund": {

@@ -191,19 +191,23 @@ func (s *AdminCampaignFlowImpl) ListCampaigns(
 		return nil, NewBusinessError("ADMIN_LIST_CAMPAIGNS_FAILED", "Failed to count campaigns", err)
 	}
 
-	// Sort order mirrors the in-memory logic that was previously applied after
-	// fetching, but keeps initiated and in-progress campaigns at the end:
-	// null/empty schedule_at first, then upcoming (>= NOW()) before past,
-	// upcoming sorted soonest-first, past sorted most-recent-first.
-	// yamata_try_timestamptz keeps malformed legacy values from aborting the
-	// whole listing; those values sort with other unscheduled campaigns.
+	// The default sort keeps initiated and in-progress campaigns at the end,
+	// then places missing schedules first, followed by upcoming and past schedules.
+	// Explicit schedule ordering uses NULLS LAST so campaigns with schedules lead.
+	// yamata_try_timestamptz keeps malformed legacy values from aborting listing.
 	const scheduleAtOrder = `
 		CASE WHEN campaigns.status IN ('initiated', 'in-progress') THEN 1 ELSE 0 END ASC,
 		CASE WHEN campaigns.spec->>'schedule_at' IS NULL OR campaigns.spec->>'schedule_at' = '' THEN 0 ELSE 1 END ASC,
 		CASE WHEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') >= NOW() THEN 0 ELSE 1 END ASC,
 		CASE WHEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') >= NOW() THEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') END ASC NULLS LAST,
 		CASE WHEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') < NOW() THEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') END DESC NULLS LAST`
-	rows, err := s.campaignRepo.ByFilter(ctx, cf, scheduleAtOrder, limit, offset)
+	order := scheduleAtOrder
+	if filter.OrderBy == "schedule_time_desc" {
+		order = `yamata_try_timestamptz(campaigns.spec->>'schedule_at') DESC NULLS LAST, campaigns.id ASC`
+	} else if filter.OrderBy == "schedule_time_asc" {
+		order = `yamata_try_timestamptz(campaigns.spec->>'schedule_at') ASC NULLS LAST, campaigns.id ASC`
+	}
+	rows, err := s.campaignRepo.ByFilter(ctx, cf, order, limit, offset)
 	if err != nil {
 		logAdminAction(ctx, s.auditRepo, models.AuditActionAdminCampaignList, "Admin listed campaigns", false, nil, map[string]any{
 			"status": filter.Status,

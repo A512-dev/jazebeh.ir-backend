@@ -3,6 +3,15 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0193_persist_receipt_transaction_links_down.sql...'
+\i migrations/0193_persist_receipt_transaction_links_down.sql
+
+\echo 'Running 0192_index_receipt_payment_links_down.sql...'
+\i migrations/0192_index_receipt_payment_links_down.sql
+
+\echo 'Running 0191_create_line_number_revisions_down.sql...'
+\i migrations/0191_create_line_number_revisions_down.sql
+
 \echo 'Running 0190_restore_sms_server_id_limit_down.sql...'
 \i migrations/0190_restore_sms_server_id_limit_down.sql
 

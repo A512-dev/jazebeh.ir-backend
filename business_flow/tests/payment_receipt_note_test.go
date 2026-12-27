@@ -22,6 +22,8 @@ type receiptNoteListRepository struct {
 	repository.DepositReceiptRepository
 	items         []*models.DepositReceipt
 	err           error
+	countErr      error
+	countFilter   models.DepositReceiptFilter
 	filter        models.DepositReceiptFilter
 	limit, offset int
 	order         string
@@ -32,8 +34,9 @@ func (r *receiptNoteListRepository) List(_ context.Context, filter models.Deposi
 	return r.items, r.err
 }
 
-func (r *receiptNoteListRepository) Count(_ context.Context, _ models.DepositReceiptFilter) (int64, error) {
-	return int64(len(r.items)), nil
+func (r *receiptNoteListRepository) Count(_ context.Context, filter models.DepositReceiptFilter) (int64, error) {
+	r.countFilter = filter
+	return int64(len(r.items)), r.countErr
 }
 
 type receiptNoteCustomerRepository struct {
@@ -54,7 +57,7 @@ func TestListDepositReceiptsMapsNote(t *testing.T) {
 				repo.err = errors.New("list failed")
 			}
 			flow := newReceiptNoteFlow(repo, nil)
-			result, err := flow.ListDepositReceipts(context.Background(), 42, " fa ")
+			result, err := flow.ListDepositReceipts(context.Background(), 42, " fa ", 2, 17)
 			if fail {
 				if err == nil || result != nil {
 					t.Fatalf("result=%v error=%v", result, err)
@@ -63,11 +66,14 @@ func TestListDepositReceiptsMapsNote(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if result.Pagination == nil || result.Pagination.Total != 2 || result.Pagination.Page != 2 || result.Pagination.Limit != 17 || result.Pagination.TotalPages != 1 {
+					t.Fatalf("pagination = %+v", result.Pagination)
+				}
 				if len(result.Items) != 2 || result.Items[0].Note != "  پرداخت\nدوم " || result.Items[1].Note != "" {
 					t.Fatalf("items = %+v", result.Items)
 				}
 			}
-			if repo.filter.CustomerID == nil || *repo.filter.CustomerID != 42 || repo.filter.Lang == nil || *repo.filter.Lang != "FA" || repo.limit != 50 || repo.offset != 0 || repo.order != "id DESC" {
+			if repo.filter.CustomerID == nil || *repo.filter.CustomerID != 42 || repo.filter.Lang == nil || *repo.filter.Lang != "FA" || repo.limit != 17 || repo.offset != 17 || repo.order != "id DESC" {
 				t.Fatalf("filter=%+v limit=%d offset=%d order=%q", repo.filter, repo.limit, repo.offset, repo.order)
 			}
 		})
@@ -108,5 +114,19 @@ func TestAdminListDepositReceiptsMapsNote(t *testing.T) {
 				t.Fatalf("filter=%+v limit=%d offset=%d order=%q", repo.filter, repo.limit, repo.offset, repo.order)
 			}
 		})
+	}
+}
+
+func TestCustomerReceiptCountFailure(t *testing.T) {
+	repo := &receiptNoteListRepository{countErr: errors.New("count failed")}
+	result, err := newReceiptNoteFlow(repo, nil).ListDepositReceipts(context.Background(), 42, "FA", 1, 50)
+	if err == nil || result != nil {
+		t.Fatalf("result=%v error=%v", result, err)
+	}
+	if repo.countFilter.CustomerID == nil || *repo.countFilter.CustomerID != 42 || repo.countFilter.Lang == nil || *repo.countFilter.Lang != "FA" {
+		t.Fatalf("count filter=%+v", repo.countFilter)
+	}
+	if repo.limit != 0 {
+		t.Fatal("list called after count failure")
 	}
 }

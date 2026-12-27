@@ -63,7 +63,10 @@ func TestTransactionInvoiceExclusivityPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sqlDB.Close()
-	if err := db.Exec(`CREATE TABLE transactions (id BIGSERIAL PRIMARY KEY, uuid UUID NOT NULL, customer_id BIGINT NOT NULL, wallet_id BIGINT, type TEXT, status TEXT, amount BIGINT NOT NULL, metadata JSONB, created_at TIMESTAMPTZ DEFAULT now(), updated_at TIMESTAMPTZ, deleted_at TIMESTAMPTZ)`).Error; err != nil {
+	if err := db.Exec(`CREATE TABLE transactions (id BIGSERIAL PRIMARY KEY, uuid UUID NOT NULL, customer_id BIGINT NOT NULL, wallet_id BIGINT, type TEXT, status TEXT, amount BIGINT NOT NULL, metadata JSONB, created_at TIMESTAMPTZ DEFAULT now(), updated_at TIMESTAMPTZ, deleted_at TIMESTAMPTZ, receipt_method BOOLEAN NOT NULL DEFAULT false, deposit_receipt_id BIGINT)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`CREATE TABLE deposit_receipts (id BIGINT PRIMARY KEY, uuid UUID NOT NULL, customer_id BIGINT NOT NULL, status TEXT, note TEXT, deleted_at TIMESTAMPTZ)`).Error; err != nil {
 		t.Fatal(err)
 	}
 	migration, err := os.ReadFile("../migrations/0178_create_transaction_invoices.sql")

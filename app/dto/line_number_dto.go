@@ -30,6 +30,22 @@ type AdminLineNumberDTO struct {
 	UpdatedAt                    string  `json:"updated_at"`
 }
 
+// AdminLineNumberRevisionDTO is a historical snapshot of a stable line.
+type AdminLineNumberRevisionDTO struct {
+	UUID                         string  `json:"uuid"`
+	Revision                     int     `json:"revision"`
+	Name                         *string `json:"name,omitempty"`
+	LineNumber                   string  `json:"line_number"`
+	Provider                     string  `json:"provider"`
+	UsageType                    string  `json:"usage_type"`
+	SmartTargetingColorSelection string  `json:"smart_targeting_color_selection"`
+	PriceFactor                  float64 `json:"price_factor"`
+	Priority                     *int    `json:"priority,omitempty"`
+	IsActive                     *bool   `json:"is_active"`
+	CreatedAt                    string  `json:"created_at"`
+	UpdatedAt                    string  `json:"updated_at"`
+}
+
 // AdminUpdateLineNumberItem represents one update operation for a line number
 // All IDs must exist; price_factor must be > 0; other fields optional
 type AdminUpdateLineNumberItem struct {

@@ -723,8 +723,10 @@ func (h *PaymentHandler) SubmitDepositReceipt(c fiber.Ctx) error {
 // @Tags Payments
 // @Produce json
 // @Param lang query string false "Language filter (FA or EN)"
+// @Param page query int false "Page number (default 1, minimum 1)"
+// @Param page_size query int false "Page size (default 50, minimum 1)"
 // @Success 200 {object} dto.APIResponse{data=dto.ListDepositReceiptsResponse} "Receipts retrieved"
-// @Failure 400 {object} dto.APIResponse "Invalid language"
+// @Failure 400 {object} dto.APIResponse "Invalid language or pagination"
 // @Failure 401 {object} dto.APIResponse "Unauthorized"
 // @Failure 500 {object} dto.APIResponse "Internal server error"
 // @Router /api/v1/payments/deposit-receipts [get]
@@ -733,10 +735,21 @@ func (h *PaymentHandler) ListDepositReceipts(c fiber.Ctx) error {
 	if !ok || customerID == 0 {
 		return h.ErrorResponse(c, fiber.StatusUnauthorized, "Customer ID not found in context", "MISSING_CUSTOMER_ID", nil)
 	}
+	page, err := strconv.Atoi(c.Query("page", "1"))
+	if err != nil || page <= 0 {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "page must be a positive integer", "INVALID_PAGE", nil)
+	}
+	pageSize, err := strconv.Atoi(c.Query("page_size", "50"))
+	if err != nil || pageSize <= 0 {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "page_size must be a positive integer", "INVALID_PAGE_SIZE", nil)
+	}
+	if page-1 > int(^uint(0)>>1)/pageSize {
+		return h.ErrorResponse(c, fiber.StatusBadRequest, "page is too large", "INVALID_PAGE", nil)
+	}
 	lang := c.Query("lang")
 	ctx, cancel := h.createRequestContextWithTimeout(c, "/api/v1/payments/deposit-receipts", 30*time.Second)
 	defer cancel()
-	resp, err := h.paymentFlow.ListDepositReceipts(ctx, customerID, lang)
+	resp, err := h.paymentFlow.ListDepositReceipts(ctx, customerID, lang, page, pageSize)
 	if err != nil {
 		if businessflow.IsInvalidLanguage(err) {
 			return h.ErrorResponse(c, fiber.StatusBadRequest, "Invalid language", "INVALID_LANGUAGE", nil)

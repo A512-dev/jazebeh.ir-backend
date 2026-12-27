@@ -879,7 +879,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	multimediaAdminFlow := businessflow.NewMultimediaAdminFlow(customerRepo, multimediaRepo)
 	multimediaBotFlow := businessflow.NewMultimediaBotFlow(multimediaRepo)
 	platformSettingsFlow := businessflow.NewPlatformSettingsFlow(baleAdminNotifier, platformSettingsRepo, multimediaRepo)
-	bundleFlow := businessflow.NewBundleFlow(bundleRepo, campaignRepo, customerRepo, auditRepo, bundleTagEvaluationReadRepo, db)
+	bundleFlow := businessflow.NewBundleFlow(bundleRepo, campaignRepo, customerRepo, auditRepo, bundleTagEvaluationReadRepo, bundleActionRepo, db)
 	bundleActionFlow := businessflow.NewBundleActionFlow(bundleActionRepo, bundleRepo, campaignRepo, db)
 	bundleTagEvaluationFlow := businessflow.NewBundleTagEvaluationFlow(
 		bundleRepo,
@@ -895,7 +895,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		db,
 		cfg.SmartTagEvaluation,
 	)
-	platformSettingsAdminFlow := businessflow.NewPlatformSettingsAdminFlow(platformSettingsRepo, multimediaRepo)
+	platformSettingsAdminFlow := businessflow.NewPlatformSettingsAdminFlow(platformSettingsRepo, multimediaRepo, customerRepo, notificationService, cfg.Message)
 	platformBasePriceFlow := businessflow.NewPlatformBasePriceFlow(platformBasePriceRepo)
 	platformBasePriceAdminFlow := businessflow.NewPlatformBasePriceAdminFlow(platformBasePriceRepo, auditRepo)
 

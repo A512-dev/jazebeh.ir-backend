@@ -44,7 +44,7 @@ type PaymentFlow interface {
 		req *dto.SubmitDepositReceiptRequest,
 		metadata *ClientMetadata,
 	) (*dto.SubmitDepositReceiptResponse, error)
-	ListDepositReceipts(ctx context.Context, customerID uint, lang string) (*dto.ListDepositReceiptsResponse, error)
+	ListDepositReceipts(ctx context.Context, customerID uint, lang string, page, pageSize int) (*dto.ListDepositReceiptsResponse, error)
 	PreviewProformaInvoice(ctx context.Context, customerID uint, receiptUUID string, lang string) (*dto.ProformaPreviewResponse, error)
 	PreviewProformaInvoiceByAmount(
 		ctx context.Context,
@@ -673,7 +673,7 @@ func (p *PaymentFlowImpl) PaymentCallback(ctx context.Context, atipayRequest *dt
 			}
 
 			// Verification successful - proceed with balance increase
-			if err := p.updateBalances(txCtx, paymentRequest, atipayRequest); err != nil {
+			if err := p.updateBalances(txCtx, paymentRequest, atipayRequest, nil); err != nil {
 				// Failed but don't return error to avoid rollback
 				mapping.Status = models.PaymentRequestStatusFailed
 				mapping.Success = false
@@ -879,6 +879,7 @@ func (p *PaymentFlowImpl) updateBalances(
 	ctx context.Context,
 	paymentRequest *models.PaymentRequest,
 	atipayRequest *dto.AtipayRequest,
+	receiptID *uint,
 ) error {
 	_, err := getCustomer(ctx, p.customerRepo, paymentRequest.CustomerID)
 	if err != nil {
@@ -1039,6 +1040,8 @@ func (p *PaymentFlowImpl) updateBalances(
 		Description:       fmt.Sprintf("Wallet recharge (payment request %d)", paymentRequest.ID),
 		Metadata:          metadataJSON,
 	}
+	customerDepositTx.DepositReceiptID = receiptID
+	customerDepositTx.ReceiptMethod = receiptID != nil
 	if err := p.transactionRepo.Save(ctx, customerDepositTx); err != nil {
 		return err
 	}
@@ -1547,6 +1550,9 @@ func (p *PaymentFlowImpl) convertTransactionToTransactionHistoryItem(transaction
 		// Operation:          operation,
 		// Source:             source,
 		DepositMethod: depositMethod,
+		ReceiptMethod: transaction.ReceiptMethod,
+		Note:          transaction.ReceiptNote,
+		ReceiptUUID:   transaction.ReceiptUUID,
 		DateTime:      transaction.CreatedAt,
 		// ExternalRef:         externalRef,
 		// BalanceBefore:       balanceBefore,
@@ -1862,7 +1868,7 @@ func (p *PaymentFlowImpl) notifyDepositReceiptSubmitted() {
 }
 
 // ListDepositReceipts lists receipts for a customer.
-func (p *PaymentFlowImpl) ListDepositReceipts(ctx context.Context, customerID uint, lang string) (*dto.ListDepositReceiptsResponse, error) {
+func (p *PaymentFlowImpl) ListDepositReceipts(ctx context.Context, customerID uint, lang string, page, pageSize int) (*dto.ListDepositReceiptsResponse, error) {
 	lang = strings.ToUpper(strings.TrimSpace(lang))
 	if lang != "" && lang != "EN" && lang != "FA" {
 		return nil, ErrInvalidLanguage
@@ -1871,29 +1877,43 @@ func (p *PaymentFlowImpl) ListDepositReceipts(ctx context.Context, customerID ui
 	if lang != "" {
 		f.Lang = &lang
 	}
-	items, err := p.depositReceiptRepo.List(ctx, f, 50, 0, "id DESC")
+	total, err := p.depositReceiptRepo.Count(ctx, f)
+	if err != nil {
+		return nil, NewBusinessError("DEPOSIT_RECEIPT_LIST_FAILED", "Failed to count deposit receipts", err)
+	}
+	items, err := p.depositReceiptRepo.List(ctx, f, pageSize, (page-1)*pageSize, "id DESC")
 	if err != nil {
 		return nil, NewBusinessError("DEPOSIT_RECEIPT_LIST_FAILED", "Failed to list deposit receipts", err)
 	}
-	resp := &dto.ListDepositReceiptsResponse{Items: make([]dto.DepositReceiptItem, 0, len(items))}
+	totalPages := total / int64(pageSize)
+	if total%int64(pageSize) != 0 {
+		totalPages++
+	}
+	resp := &dto.ListDepositReceiptsResponse{
+		Items:      make([]dto.DepositReceiptItem, 0, len(items)),
+		Pagination: &dto.PaginationInfo{Total: total, Page: page, Limit: pageSize, TotalPages: int(totalPages)},
+	}
 	for _, r := range items {
 		preview, previewType := buildReceiptPreview(r.FileData, r.ContentType)
 		resp.Items = append(resp.Items, dto.DepositReceiptItem{
-			UUID:          r.UUID.String(),
-			CustomerID:    r.CustomerID,
-			Amount:        r.Amount,
-			Note:          r.Note,
-			Currency:      r.Currency,
-			Status:        string(r.Status),
-			StatusReason:  r.StatusReason,
-			RejectionNote: r.RejectionNote,
-			Lang:          r.Lang,
-			FileName:      r.FileName,
-			ContentType:   r.ContentType,
-			FileSize:      r.FileSize,
-			PreviewBase64: preview,
-			PreviewType:   previewType,
-			CreatedAt:     r.CreatedAt,
+			UUID:                 r.UUID.String(),
+			TransactionUUID:      r.TransactionUUID,
+			TransactionInvoiceID: r.TransactionInvoiceID,
+			CustomerInvoiceUUID:  r.CustomerInvoiceUUID,
+			CustomerID:           r.CustomerID,
+			Amount:               r.Amount,
+			Note:                 r.Note,
+			Currency:             r.Currency,
+			Status:               string(r.Status),
+			StatusReason:         r.StatusReason,
+			RejectionNote:        r.RejectionNote,
+			Lang:                 r.Lang,
+			FileName:             r.FileName,
+			ContentType:          r.ContentType,
+			FileSize:             r.FileSize,
+			PreviewBase64:        preview,
+			PreviewType:          previewType,
+			CreatedAt:            r.CreatedAt,
 		})
 	}
 	return resp, nil

@@ -280,7 +280,8 @@ func (r *TransactionRepositoryImpl) GetAdminListWithCustomer(
 	var transactions []*models.Transaction
 
 	query := db.Model(&models.Transaction{}).
-		Select("transactions.*, active_invoice.invoice_id AS transaction_invoice_id").
+		Select("transactions.*, active_invoice.invoice_id AS transaction_invoice_id, " + transactionReceiptColumns).
+		Joins(transactionReceiptJoin).
 		Joins("LEFT JOIN (SELECT id AS invoice_id, transaction_id AS invoice_transaction_id FROM transaction_invoices WHERE deleted_at IS NULL) AS active_invoice ON active_invoice.invoice_transaction_id = transactions.id").
 		Preload("Customer").
 		Preload("Customer.AccountType")
@@ -539,6 +540,7 @@ func (r *TransactionRepositoryImpl) GetHistoryWithMetadata(
 		query = query.Offset(offset)
 	}
 
+	query = query.Select("transactions.*, ti.id AS transaction_invoice_id, " + transactionReceiptColumns).Joins(transactionReceiptJoin)
 	if err := query.Order("transactions.id DESC").Find(&transactions).Error; err != nil {
 		return nil, 0, err
 	}

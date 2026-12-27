@@ -82,6 +82,7 @@ func (h *CampaignAdminHandler) ListCampaigns(c fiber.Ctx) error {
 	bundleTitle := strings.TrimSpace(c.Query("bundle_title"))
 	customerName := strings.TrimSpace(c.Query("customer_name"))
 	status := c.Query("status")
+	orderBy := c.Query("orderby")
 	startStr := c.Query("start_date")
 	endStr := c.Query("end_date")
 
@@ -98,6 +99,9 @@ func (h *CampaignAdminHandler) ListCampaigns(c fiber.Ctx) error {
 	filter := dto.AdminListCampaignsFilter{
 		Page:  page,
 		Limit: limit,
+	}
+	if orderBy == "schedule_time_asc" || orderBy == "schedule_time_desc" {
+		filter.OrderBy = orderBy
 	}
 	if campaignTitle != "" {
 		filter.CampaignTitle = &campaignTitle

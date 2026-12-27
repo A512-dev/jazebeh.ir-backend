@@ -104,6 +104,16 @@ https://docs.oxapay.com/webhook
 - [ ] Move transaction invoice and transaction flows out of the payment flow into
   their own dedicated flows.
 - [ ] Define invoice PDF locks in `repository/` instead of the services folder.
+- [ ] Review the bidirectional transaction, deposit receipt, and invoice lookup
+  dependencies. Resolving the links repeatedly on both list paths can become
+  expensive and creates a risk of circular calls and inconsistent results as
+  the flows evolve. Evaluate storing the corresponding identifiers when a
+  receipt is approved or an invoice is attached, with a single authoritative
+  relationship, consistent updates on invoice deletion or detachment, and
+  historical backfill where needed. Measure query counts and latency.
+  Migration 0193 now persists the receipt-to-transaction link and backfills
+  historical links. Both list paths use indexed stored relationships; continue
+  reviewing broader transaction/invoice flow coupling and query latency.
 
 ### Transaction invoice PDF sandbox
 

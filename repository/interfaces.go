@@ -68,6 +68,7 @@ type LineNumberRepository interface {
 	ByID(ctx context.Context, id uint) (*models.LineNumber, error)
 	ByUUID(ctx context.Context, uuid string) (*models.LineNumber, error)
 	ByValue(ctx context.Context, value string) (*models.LineNumber, error)
+	ListRevisions(ctx context.Context, uuid string) ([]*models.LineNumberRevision, error)
 	ListActiveByCustomerID(ctx context.Context, customerID uint) ([]*models.LineNumber, error)
 	ByValueForCustomer(ctx context.Context, customerID uint, value string) (*models.LineNumber, error)
 	Update(ctx context.Context, line *models.LineNumber) error

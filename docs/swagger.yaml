@@ -946,6 +946,33 @@ definitions:
       total_sent:
         type: integer
     type: object
+  dto.AdminLineNumberRevisionDTO:
+    properties:
+      created_at:
+        type: string
+      is_active:
+        type: boolean
+      line_number:
+        type: string
+      name:
+        type: string
+      price_factor:
+        type: number
+      priority:
+        type: integer
+      provider:
+        type: string
+      revision:
+        type: integer
+      smart_targeting_color_selection:
+        type: string
+      updated_at:
+        type: string
+      usage_type:
+        type: string
+      uuid:
+        type: string
+    type: object
   dto.AdminListCampaignsResponse:
     properties:
       items:
@@ -1316,7 +1343,13 @@ definitions:
       metadata:
         additionalProperties: {}
         type: object
+      note:
+        type: string
       operation:
+        type: string
+      receipt_method:
+        type: boolean
+      receipt_uuid:
         type: string
       source:
         type: string
@@ -2505,6 +2538,8 @@ definitions:
         type: string
       customer_id:
         type: integer
+      customer_invoice_uuid:
+        type: string
       file_name:
         type: string
       file_size:
@@ -2522,6 +2557,10 @@ definitions:
       status:
         type: string
       status_reason:
+        type: string
+      transaction_invoice_id:
+        type: integer
+      transaction_uuid:
         type: string
       uuid:
         type: string
@@ -3686,8 +3725,14 @@ definitions:
         additionalProperties: {}
         description: Additional transaction metadata
         type: object
+      note:
+        type: string
       operation:
         description: Operation name for display
+        type: string
+      receipt_method:
+        type: boolean
+      receipt_uuid:
         type: string
       refund:
         description: Refund amount (when applicable)
@@ -5524,6 +5569,44 @@ paths:
           schema:
             $ref: '#/definitions/dto.APIResponse'
       summary: Batch Update Line Numbers (Admin)
+      tags:
+      - Admin Line Numbers
+  /api/v1/admin/line-numbers/{uuid}/revisions:
+    get:
+      parameters:
+      - description: Line number UUID
+        format: uuid
+        in: path
+        name: uuid
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/dto.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/dto.AdminLineNumberRevisionDTO'
+                  type: array
+              type: object
+        "400":
+          description: Invalid UUID
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "404":
+          description: Line number not found
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+        "500":
+          description: History retrieval failed
+          schema:
+            $ref: '#/definitions/dto.APIResponse'
+      summary: List line number revisions (Admin)
       tags:
       - Admin Line Numbers
   /api/v1/admin/line-numbers/price-factor:
@@ -9656,6 +9739,14 @@ paths:
         in: query
         name: lang
         type: string
+      - description: Page number (default 1, minimum 1)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (default 50, minimum 1)
+        in: query
+        name: page_size
+        type: integer
       produces:
       - application/json
       responses:
@@ -9669,7 +9760,7 @@ paths:
                   $ref: '#/definitions/dto.ListDepositReceiptsResponse'
               type: object
         "400":
-          description: Invalid language
+          description: Invalid language or pagination
           schema:
             $ref: '#/definitions/dto.APIResponse'
         "401":

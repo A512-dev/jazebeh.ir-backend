@@ -231,7 +231,7 @@ func (p *PaymentFlowImpl) AdminChargeWallet(
 			return err
 		}
 
-		if err := p.updateBalances(txCtx, paymentRequest, callbackReq); err != nil {
+		if err := p.updateBalances(txCtx, paymentRequest, callbackReq, nil); err != nil {
 			return err
 		}
 
@@ -521,22 +521,25 @@ func (p *PaymentFlowImpl) AdminListDepositReceipts(
 	for _, r := range items {
 		preview, previewType := buildReceiptPreview(r.FileData, r.ContentType)
 		resp.Items = append(resp.Items, dto.DepositReceiptItem{
-			UUID:             r.UUID.String(),
-			CustomerID:       r.CustomerID,
-			CustomerFullName: customerNamesByID[r.CustomerID],
-			Amount:           r.Amount,
-			Note:             r.Note,
-			Currency:         r.Currency,
-			Status:           string(r.Status),
-			StatusReason:     r.StatusReason,
-			RejectionNote:    r.RejectionNote,
-			Lang:             r.Lang,
-			FileName:         r.FileName,
-			ContentType:      r.ContentType,
-			FileSize:         r.FileSize,
-			PreviewBase64:    preview,
-			PreviewType:      previewType,
-			CreatedAt:        r.CreatedAt,
+			UUID:                 r.UUID.String(),
+			TransactionUUID:      r.TransactionUUID,
+			TransactionInvoiceID: r.TransactionInvoiceID,
+			CustomerInvoiceUUID:  r.CustomerInvoiceUUID,
+			CustomerID:           r.CustomerID,
+			CustomerFullName:     customerNamesByID[r.CustomerID],
+			Amount:               r.Amount,
+			Note:                 r.Note,
+			Currency:             r.Currency,
+			Status:               string(r.Status),
+			StatusReason:         r.StatusReason,
+			RejectionNote:        r.RejectionNote,
+			Lang:                 r.Lang,
+			FileName:             r.FileName,
+			ContentType:          r.ContentType,
+			FileSize:             r.FileSize,
+			PreviewBase64:        preview,
+			PreviewType:          previewType,
+			CreatedAt:            r.CreatedAt,
 		})
 	}
 	logAdminAction(
@@ -943,7 +946,7 @@ func (p *PaymentFlowImpl) AdminUpdateDepositReceiptStatus(
 		if err := p.updatePaymentRequest(txCtx, paymentRequest, callbackReq, mapping); err != nil {
 			return err
 		}
-		if err := p.updateBalances(txCtx, paymentRequest, callbackReq); err != nil {
+		if err := p.updateBalances(txCtx, paymentRequest, callbackReq, &receipt.ID); err != nil {
 			return err
 		}
 
@@ -1130,6 +1133,9 @@ func (p *PaymentFlowImpl) convertTransactionHistoryRecordToTransactionHistoryIte
 		Operation:            operation,
 		Source:               source,
 		DepositMethod:        depositMethod,
+		ReceiptMethod:        transaction.ReceiptMethod,
+		Note:                 transaction.ReceiptNote,
+		ReceiptUUID:          transaction.ReceiptUUID,
 		DateTime:             transaction.CreatedAt,
 		ExternalRef:          externalRef,
 		BalanceBefore:        balanceBefore,

@@ -18,8 +18,11 @@ import (
 
 type receiptNoteFlow struct {
 	businessflow.PaymentFlow
-	called  bool
-	request dto.SubmitDepositReceiptRequest
+	called         bool
+	request        dto.SubmitDepositReceiptRequest
+	page, pageSize int
+	customerID     uint
+	lang           string
 }
 
 func (s *receiptNoteFlow) SubmitDepositReceipt(_ context.Context, req *dto.SubmitDepositReceiptRequest, _ *businessflow.ClientMetadata) (*dto.SubmitDepositReceiptResponse, error) {
@@ -28,7 +31,8 @@ func (s *receiptNoteFlow) SubmitDepositReceipt(_ context.Context, req *dto.Submi
 	return &dto.SubmitDepositReceiptResponse{Success: true}, nil
 }
 
-func (s *receiptNoteFlow) ListDepositReceipts(_ context.Context, _ uint, _ string) (*dto.ListDepositReceiptsResponse, error) {
+func (s *receiptNoteFlow) ListDepositReceipts(_ context.Context, customerID uint, lang string, page, pageSize int) (*dto.ListDepositReceiptsResponse, error) {
+	s.called, s.customerID, s.lang, s.page, s.pageSize = true, customerID, lang, page, pageSize
 	return receiptNoteItems(), nil
 }
 
@@ -163,5 +167,43 @@ func assertReceiptNotes(t *testing.T, app *fiber.App) {
 		if got != wants[i] {
 			t.Errorf("item %d note = %q, want %q", i, got, wants[i])
 		}
+	}
+}
+
+func TestCustomerReceiptPagination(t *testing.T) {
+	for _, tc := range []struct {
+		query              string
+		status, page, size int
+	}{
+		{"?lang=FA", 200, 1, 50},
+		{"?lang=FA&page=1&page_size=3", 200, 1, 3},
+		{"?lang=FA&page=3&page_size=7", 200, 3, 7},
+		{"?page=0", 400, 0, 0},
+		{"?page=abc", 400, 0, 0},
+		{"?page_size=0", 400, 0, 0},
+		{"?page_size=-1", 400, 0, 0},
+		{"?page=9223372036854775807&page_size=2", 400, 0, 0},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			flow := &receiptNoteFlow{}
+			handler := handlers.NewPaymentHandler(flow, nil, nil, false)
+			app := fiber.New()
+			app.Get("/", func(c fiber.Ctx) error { c.Locals("customer_id", uint(42)); return handler.ListDepositReceipts(c) })
+			resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/"+tc.query, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != tc.status {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.status)
+			}
+			if tc.status == 200 {
+				if !flow.called || flow.customerID != 42 || flow.lang != "FA" || flow.page != tc.page || flow.pageSize != tc.size {
+					t.Fatalf("flow = %+v", flow)
+				}
+			} else if flow.called {
+				t.Fatal("flow called for invalid pagination")
+			}
+		})
 	}
 }

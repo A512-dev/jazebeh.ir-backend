@@ -656,6 +656,7 @@ type MessageConfig struct {
 	OTPResendVerificationCodeTemplate     string `json:"otp_resend_verification_code_template"`
 	PasswordResetVerificationCodeTemplate string `json:"password_reset_verification_code_template"`
 	CampaignRejectedTemplate              string `json:"campaign_rejected_template"`
+	PlatformSettingsDeactivatedTemplate   string `json:"platform_settings_deactivated_template"`
 	DepositReceiptSubmittedTemplate       string `json:"deposit_receipt_submitted_template"`
 	InvoiceIssueRequestTemplate           string `json:"invoice_issue_request_template"`
 }
@@ -1083,7 +1084,8 @@ func LoadProductionConfig() (*ProductionConfig, error) {
 				"MESSAGE_PASSWORD_RESET_VERIFICATION_CODE_TEMPLATE",
 				"Your password reset code is: %s. This code will expire in %v minutes.",
 			),
-			CampaignRejectedTemplate: getEnvString("MESSAGE_CAMPAIGN_REJECTED_TEMPLATE", "Your campaign has been rejected."),
+			CampaignRejectedTemplate:            getEnvString("MESSAGE_CAMPAIGN_REJECTED_TEMPLATE", "Your campaign has been rejected."),
+			PlatformSettingsDeactivatedTemplate: getEnvString("MESSAGE_PLATFORM_SETTINGS_DEACTIVATED_TEMPLATE", ""),
 			DepositReceiptSubmittedTemplate: getEnvString(
 				"MESSAGE_DEPOSIT_RECEIPT_SUBMITTED_TEMPLATE",
 				"سلام شارژی در سامانه جاذبه انجام شده است. لطفا از پنل ادمین فاکتور مربوطه را صادر و آپلود نمایید",

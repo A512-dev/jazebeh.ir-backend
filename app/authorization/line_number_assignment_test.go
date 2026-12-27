@@ -33,6 +33,7 @@ func TestLineNumberInventoryPermissionsUnchanged(t *testing.T) {
 		want   PermissionKey
 	}{
 		{method: "GET", path: "/api/v1/admin/line-numbers", want: PermissionLineNumberRead},
+		{method: "GET", path: "/api/v1/admin/line-numbers/11111111-1111-1111-1111-111111111111/revisions", want: PermissionLineNumberRead},
 		{method: "POST", path: "/api/v1/admin/line-numbers", want: PermissionLineNumberWrite},
 		{method: "PUT", path: "/api/v1/admin/line-numbers/price-factor", want: PermissionLineNumberWrite},
 		{method: "GET", path: "/api/v1/admin/line-numbers/report", want: PermissionLineNumberReport},

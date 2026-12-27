@@ -80,6 +80,13 @@ type Transaction struct {
 	UpdatedAt time.Time      `gorm:"not null;default:CURRENT_TIMESTAMP" json:"updated_at"`
 	DeletedAt gorm.DeletedAt `gorm:"index"                              json:"deleted_at,omitempty"`
 
+	// Persist the receipt identity on the depositor credit when it is created.
+	ReceiptMethod    bool  `gorm:"not null;default:false" json:"-"`
+	DepositReceiptID *uint `gorm:"column:deposit_receipt_id" json:"-"`
+	// Display fields are read from the authoritative receipt.
+	ReceiptNote string  `gorm:"->;column:receipt_note;-:migration" json:"-"`
+	ReceiptUUID *string `gorm:"->;column:receipt_uuid;-:migration" json:"-"`
+
 	// TransactionInvoiceID is populated by admin and customer history projections.
 	TransactionInvoiceID *uint `gorm:"->;column:transaction_invoice_id;-:migration" json:"-"`
 

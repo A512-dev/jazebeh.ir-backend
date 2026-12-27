@@ -4,7 +4,8 @@ package repository
 import (
 	"context"
 	"errors"
-	"strconv"
+	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -12,9 +13,12 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
+	// ErrLineNumberAlreadyExists signals a concurrent creation of the same value.
+	ErrLineNumberAlreadyExists = errors.New("line number already exists")
 	// ErrLineNumberUnavailable indicates the requested line number does not
 	// exist or is inactive.
 	ErrLineNumberUnavailable = errors.New("line number is unavailable")
@@ -26,6 +30,172 @@ var (
 // LineNumberRepositoryImpl implements LineNumberRepository interface
 type LineNumberRepositoryImpl struct {
 	*BaseRepository[models.LineNumber, models.LineNumberFilter]
+}
+
+// ListRevisions returns nil for an unknown line and revisions for a known line.
+func (r *LineNumberRepositoryImpl) ListRevisions(ctx context.Context, id string) ([]*models.LineNumberRevision, error) {
+	line, err := r.ByUUID(ctx, id)
+	if err != nil || line == nil {
+		return nil, err
+	}
+	rows := make([]*models.LineNumberRevision, 0)
+	err = r.getDB(ctx).Where("line_number_id = ?", line.ID).Order("revision DESC").Find(&rows).Error
+	return rows, err
+}
+
+// Save creates the line and its initial snapshot in the same transaction.
+func (r *LineNumberRepositoryImpl) Save(ctx context.Context, line *models.LineNumber) (err error) {
+	if line == nil {
+		return errors.New("line number payload is nil")
+	}
+	db, own, err := r.getDBForWrite(ctx)
+	if err != nil {
+		return err
+	}
+	if own {
+		defer func() {
+			if err != nil {
+				db.Rollback()
+			} else {
+				err = db.Commit().Error
+			}
+		}()
+	}
+	result := db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "line_number"}}, DoNothing: true}).Create(line)
+	if err = result.Error; err != nil {
+		return err
+	}
+	if result.RowsAffected == 0 {
+		return ErrLineNumberAlreadyExists
+	}
+	if err = db.First(line, line.ID).Error; err != nil {
+		return err
+	}
+	return insertLineSnapshot(db, line.ID, 1)
+}
+
+// SaveBatch keeps the same snapshot invariant for callers of the generic interface.
+func (r *LineNumberRepositoryImpl) SaveBatch(ctx context.Context, lines []*models.LineNumber) (err error) {
+	db, own, err := r.getDBForWrite(ctx)
+	if err != nil {
+		return err
+	}
+	if own {
+		defer func() {
+			if err != nil {
+				db.Rollback()
+			} else {
+				err = db.Commit().Error
+			}
+		}()
+	}
+	txCtx := context.WithValue(ctx, TxContextKey, db)
+	for _, line := range lines {
+		if err = r.Save(txCtx, line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func insertLineSnapshot(db *gorm.DB, id uint, revision int) error {
+	return db.Exec(`INSERT INTO line_number_revisions (line_number_id, revision, name, line_number, provider, usage_type, smart_targeting_color_selection, price_factor, priority, is_active, created_at, updated_at)
+		SELECT id, ?, name, line_number, provider, usage_type, smart_targeting_color_selection, price_factor, priority, is_active, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM line_numbers WHERE id = ?`, revision, id).Error
+}
+
+func applyLineUpdate(db *gorm.DB, patch *models.LineNumber) error {
+	if patch == nil || patch.ID == 0 {
+		return errors.New("line number ID is required")
+	}
+	var before models.LineNumber
+	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).First(&before, patch.ID).Error; err != nil {
+		return err
+	}
+	updates := map[string]any{"updated_at": utils.UTCNow()}
+	if patch.Name != nil {
+		updates["name"] = *patch.Name
+	}
+	if patch.LineNumber != "" {
+		updates["line_number"] = patch.LineNumber
+	}
+	if patch.Provider != "" {
+		updates["provider"] = patch.Provider
+	}
+	if patch.UsageType != "" {
+		updates["usage_type"] = patch.UsageType
+	}
+	if patch.SmartTargetingColorSelection != "" {
+		updates["smart_targeting_color_selection"] = patch.SmartTargetingColorSelection
+	}
+	if patch.PriceFactor != 0 {
+		updates["price_factor"] = patch.PriceFactor
+	}
+	if patch.Priority != nil {
+		updates["priority"] = *patch.Priority
+	}
+	if patch.IsActive != nil {
+		updates["is_active"] = *patch.IsActive
+	}
+	if err := db.Model(&models.LineNumber{}).Where("id = ?", patch.ID).Updates(updates).Error; err != nil {
+		return err
+	}
+	var after models.LineNumber
+	if err := db.First(&after, patch.ID).Error; err != nil {
+		return err
+	}
+	var current models.LineNumberRevision
+	if err := db.Where("line_number_id = ?", patch.ID).Order("revision DESC").First(&current).Error; err != nil {
+		return fmt.Errorf("load current line revision: %w", err)
+	}
+	if before.Provider != after.Provider || before.UsageType != after.UsageType || before.SmartTargetingColorSelection != after.SmartTargetingColorSelection || before.PriceFactor != after.PriceFactor {
+		if err := insertLineSnapshot(db, patch.ID, current.Revision+1); err != nil {
+			return err
+		}
+	} else {
+		result := db.Exec(`UPDATE line_number_revisions r SET name=l.name, line_number=l.line_number, provider=l.provider, usage_type=l.usage_type, smart_targeting_color_selection=l.smart_targeting_color_selection, price_factor=l.price_factor, priority=l.priority, is_active=l.is_active, updated_at=CURRENT_TIMESTAMP FROM line_numbers l WHERE l.id=? AND r.line_number_id=l.id AND r.revision=?`, patch.ID, current.Revision)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return errors.New("current line revision not found")
+		}
+	}
+	*patch = after
+	return nil
+}
+
+func (r *LineNumberRepositoryImpl) updateRevisions(ctx context.Context, lines []*models.LineNumber) (err error) {
+	ordered := append([]*models.LineNumber(nil), lines...)
+	seen := make(map[uint]bool, len(ordered))
+	for _, line := range ordered {
+		if line == nil || line.ID == 0 {
+			return errors.New("line number ID is required")
+		}
+		if seen[line.ID] {
+			return errors.New("duplicate line number ID")
+		}
+		seen[line.ID] = true
+	}
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].ID < ordered[j].ID })
+	db, own, err := r.getDBForWrite(ctx)
+	if err != nil {
+		return err
+	}
+	if own {
+		defer func() {
+			if err != nil {
+				db.Rollback()
+			} else {
+				err = db.Commit().Error
+			}
+		}()
+	}
+	for _, line := range ordered {
+		if err = applyLineUpdate(db, line); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // NewLineNumberRepository creates a new line number repository
@@ -227,136 +397,12 @@ func (r *LineNumberRepositoryImpl) Exists(ctx context.Context, filter models.Lin
 	return count > 0, nil
 }
 
-// Update updates mutable fields for a line number by ID
-func (r *LineNumberRepositoryImpl) Update(ctx context.Context, line *models.LineNumber) (err error) {
-	start := time.Now()
-	defer func() {
-		querylog.LogQuery("LineNumber.Update", time.Since(start), err, "", "")
-	}()
-	if line == nil {
-		return errors.New("line number payload is nil")
-	}
-	if line.ID == 0 {
-		return errors.New("line number ID is required for update")
-	}
-
-	db, shouldCommit, err := r.getDBForWrite(ctx)
-	if err != nil {
-		return err
-	}
-	if shouldCommit {
-		defer func() {
-			if err != nil {
-				db.Rollback()
-			} else {
-				err = db.Commit().Error
-			}
-		}()
-	}
-
-	updates := map[string]any{
-		"updated_at": utils.UTCNow(),
-	}
-	if line.Name != nil {
-		updates["name"] = *line.Name
-	}
-	if line.LineNumber != "" {
-		updates["line_number"] = line.LineNumber
-	}
-	if line.Provider != "" {
-		updates["provider"] = line.Provider
-	}
-	if line.UsageType != "" {
-		updates["usage_type"] = line.UsageType
-	}
-	if line.SmartTargetingColorSelection != "" {
-		updates["smart_targeting_color_selection"] = line.SmartTargetingColorSelection
-	}
-	if line.PriceFactor != 0 {
-		updates["price_factor"] = line.PriceFactor
-	}
-	if line.Priority != nil {
-		updates["priority"] = *line.Priority
-	}
-	if line.IsActive != nil {
-		updates["is_active"] = *line.IsActive
-	}
-
-	result := db.Model(&models.LineNumber{}).
-		Where("id = ?", line.ID).
-		Updates(updates)
-
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return errors.New("line number not found with ID: " + strconv.Itoa(int(line.ID)))
-	}
-	return nil
+// Update applies one partial update and maintains its revision.
+func (r *LineNumberRepositoryImpl) Update(ctx context.Context, line *models.LineNumber) error {
+	return r.updateRevisions(ctx, []*models.LineNumber{line})
 }
 
-// UpdateBatch updates multiple line numbers in a single transaction
-func (r *LineNumberRepositoryImpl) UpdateBatch(ctx context.Context, lines []*models.LineNumber) (err error) {
-	start := time.Now()
-	defer func() {
-		querylog.LogQuery("LineNumber.UpdateBatch", time.Since(start), err, "", "")
-	}()
-	if len(lines) == 0 {
-		return nil
-	}
-	db, shouldCommit, err := r.getDBForWrite(ctx)
-	if err != nil {
-		return err
-	}
-	if shouldCommit {
-		defer func() {
-			if err != nil {
-				db.Rollback()
-			} else {
-				err = db.Commit().Error
-			}
-		}()
-	}
-	for _, line := range lines {
-		if line == nil || line.ID == 0 {
-			return errors.New("invalid line payload in batch (nil or missing ID)")
-		}
-		updates := map[string]any{
-			"updated_at": utils.UTCNow(),
-		}
-		if line.Name != nil {
-			updates["name"] = *line.Name
-		}
-		if line.LineNumber != "" {
-			updates["line_number"] = line.LineNumber
-		}
-		if line.Provider != "" {
-			updates["provider"] = line.Provider
-		}
-		if line.UsageType != "" {
-			updates["usage_type"] = line.UsageType
-		}
-		if line.SmartTargetingColorSelection != "" {
-			updates["smart_targeting_color_selection"] = line.SmartTargetingColorSelection
-		}
-		if line.PriceFactor != 0 {
-			updates["price_factor"] = line.PriceFactor
-		}
-		if line.Priority != nil {
-			updates["priority"] = *line.Priority
-		}
-		if line.IsActive != nil {
-			updates["is_active"] = *line.IsActive
-		}
-		result := db.Model(&models.LineNumber{}).
-			Where("id = ?", line.ID).
-			Updates(updates)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return errors.New("line number not found with ID: " + strconv.Itoa(int(line.ID)))
-		}
-	}
-	return nil
+// UpdateBatch applies all updates atomically.
+func (r *LineNumberRepositoryImpl) UpdateBatch(ctx context.Context, lines []*models.LineNumber) error {
+	return r.updateRevisions(ctx, lines)
 }
