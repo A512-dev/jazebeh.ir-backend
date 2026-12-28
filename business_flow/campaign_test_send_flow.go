@@ -69,11 +69,10 @@ func (s *CampaignFlowImpl) SendCampaignTestMessage(
 		return nil, NewBusinessError("CAMPAIGN_TEST_SEND_CAMPAIGN_LOOKUP_FAILED", "failed to lookup campaign", err)
 	}
 	if !canTestSendCampaign(campaign.Status) {
-		return nil, NewBusinessError(
-			"CAMPAIGN_TEST_SEND_STATE_NOT_ALLOWED",
-			"campaign state does not allow test sending",
-			ErrCampaignTestStateNotAllowed,
-		)
+		if s.previewAttemptRepo != nil && strings.TrimSpace(req.IdempotencyKey) != "" {
+			return s.sendReviewedCampaignTestMessage(ctx, req, customer, campaign, campaign.Spec.Platform, metadata)
+		}
+		return nil, campaignTestStateError()
 	}
 
 	platform, err := sanitizeCampaignPlatform(utils.ToPtr(campaign.Spec.Platform))
@@ -175,6 +174,10 @@ func (s *CampaignFlowImpl) SendCampaignTestMessage(
 		Delivery:  "best_effort_attempted",
 		Warning:   warning,
 	}, nil
+}
+
+func campaignTestStateError() error {
+	return NewBusinessError("CAMPAIGN_TEST_SEND_STATE_NOT_ALLOWED", "campaign state does not allow test sending", ErrCampaignTestStateNotAllowed)
 }
 
 func canTestSendCampaign(status models.CampaignStatus) bool {
@@ -425,10 +428,11 @@ func (s *CampaignFlowImpl) deliverCampaignTestMessage(
 					return err
 				}
 				s.logTestSendProxyUsage(platform, recipient)
+				trackingID := buildProviderTestID("test-sms", campaign.CustomerID)
 				resp, err := client.SendBatch(sendCtx, lineNumber, []scheduler.SMSProviderMessage{{
 					Recipient:          recipient,
 					Body:               body,
-					TrackingID:         buildProviderTestID("test-sms", campaign.CustomerID),
+					TrackingID:         trackingID,
 					ProviderCustomerID: &customerID,
 				}})
 				if err == nil && len(resp.Items) > 0 {
@@ -438,7 +442,7 @@ func (s *CampaignFlowImpl) deliverCampaignTestMessage(
 						resp.Items,
 					)
 				}
-				return err
+				return campaignTestSMSAcknowledgement(trackingID, resp.Items, err)
 			}); err != nil {
 				return nil, err
 			}
@@ -477,10 +481,10 @@ func (s *CampaignFlowImpl) deliverCampaignTestMessage(
 				if !ok {
 					return fmt.Errorf("PersiaFava batch sender unavailable")
 				}
-				_, err = sender.SendPersiaFavaBatch(sendCtx, lineNumber, []scheduler.SMSProviderMessage{{
+				resp, err := sender.SendPersiaFavaBatch(sendCtx, lineNumber, []scheduler.SMSProviderMessage{{
 					Recipient: recipient, Body: body, TrackingID: trackingID,
 				}}, requestID)
-				return err
+				return campaignTestSMSAcknowledgement(trackingID, resp.Items, err)
 			}); err != nil {
 				return nil, err
 			}
@@ -499,10 +503,11 @@ func (s *CampaignFlowImpl) deliverCampaignTestMessage(
 				return err
 			}
 			s.logTestSendProxyUsage(platform, recipient)
+			trackingID := buildProviderTestID("test-sms", campaign.CustomerID)
 			resp, err := client.SendBatch(sendCtx, lineNumber, []scheduler.PayamSMSItem{{
 				Recipient:  recipient,
 				Body:       body,
-				TrackingID: buildProviderTestID("test-sms", campaign.CustomerID),
+				TrackingID: trackingID,
 			}})
 			if err == nil && len(resp.Items) > 0 {
 				log.Printf(
@@ -511,7 +516,7 @@ func (s *CampaignFlowImpl) deliverCampaignTestMessage(
 					formatPayamSMSResponseItems(resp.Items),
 				)
 			}
-			return err
+			return campaignTestPayamAcknowledgement(trackingID, recipient, resp.Items, err)
 		}); err != nil {
 			return nil, err
 		}
@@ -694,6 +699,43 @@ func (s *CampaignFlowImpl) deliverCampaignTestMessage(
 	default:
 		return nil, ErrCampaignPlatformInvalid
 	}
+}
+
+func campaignTestPayamAcknowledgement(trackingID, recipient string, items []scheduler.PayamSMSResponseItem, err error) error {
+	if err != nil {
+		return err
+	}
+	if len(items) != 1 || strings.TrimSpace(items[0].TrackingID) != trackingID {
+		return fmt.Errorf("PayamSMS response did not identify the submitted test message")
+	}
+	item := items[0]
+	if mobile := strings.TrimSpace(item.Mobile); mobile != "" && normalizeIranMobile(mobile) != normalizeIranMobile(recipient) {
+		return fmt.Errorf("PayamSMS response identified a different recipient")
+	}
+	if item.ErrorCode != nil && strings.TrimSpace(*item.ErrorCode) != "" {
+		return fmt.Errorf("%w: PayamSMS code %s", scheduler.ErrSMSSubmissionRejected, *item.ErrorCode)
+	}
+	if item.ServerID == nil || strings.TrimSpace(*item.ServerID) == "" {
+		return fmt.Errorf("PayamSMS response omitted the test message server ID")
+	}
+	return nil
+}
+
+func campaignTestSMSAcknowledgement(trackingID string, items []scheduler.SMSProviderSendItem, err error) error {
+	if err != nil {
+		return err
+	}
+	if len(items) != 1 || items[0].TrackingID != trackingID {
+		return fmt.Errorf("SMS response did not identify the submitted test message")
+	}
+	item := items[0]
+	if item.InternalStatus == models.SMSSendStatusUnsuccessful {
+		return scheduler.ErrSMSSubmissionRejected
+	}
+	if item.ProviderMessageID == nil || strings.TrimSpace(*item.ProviderMessageID) == "" || item.ErrorCode != nil {
+		return fmt.Errorf("SMS response did not confirm acceptance of the test message")
+	}
+	return nil
 }
 
 // formatPayamSMSResponseItems deliberately dereferences the optional provider
