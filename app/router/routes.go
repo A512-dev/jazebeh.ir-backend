@@ -670,6 +670,7 @@ func (r *FiberRouter) setupMiddleware() {
 			"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS",
 		},
 		AllowHeaders: []string{
+			"Idempotency-Key",
 			"Origin",
 			"Content-Type",
 			"Accept",
