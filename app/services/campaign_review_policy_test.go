@@ -174,3 +174,17 @@ func TestUnavailableCampaignReviewAIReviewerReturnsTechnicalError(t *testing.T) 
 		t.Fatalf("unavailable reviewer = %+v, %v", result, err)
 	}
 }
+
+func TestExplicitMockReviewTransportWithLiveFactory(t *testing.T) {
+	cfg := enabledCampaignReviewAIConfig()
+	cfg.Transport = "mock"
+	t.Setenv(cfg.OpenAI.APIKeyEnv, "")
+	reviewer, err := NewCampaignReviewAIReviewerFromConfig(cfg, ExternalFactory{Mock: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := reviewer.(*CampaignReviewOpenAIReviewer).client
+	if _, ok := client.(mockSmartTagOpenAIClient); !ok {
+		t.Fatalf("mock transport constructed %T", client)
+	}
+}
