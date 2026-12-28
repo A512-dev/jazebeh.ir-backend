@@ -99,7 +99,7 @@ func TestDevelopmentTemplateLoadsWithMissingProviderCredentials(t *testing.T) {
 		{"missing policy", "CAMPAIGN_REVIEW_POLICY_FILE", "/missing/policy", "POLICY_CONFIGURATION_INVALID"},
 		{"missing prompt", "CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT", "/missing/prompt", "AI_CONFIGURATION_INVALID"},
 		{"missing model", "CAMPAIGN_REVIEW_OPENAI_MODEL", "", "AI_CONFIGURATION_INVALID"},
-		{"invalid timeout", "CAMPAIGN_REVIEW_TEST_TIMEOUT", "not-a-duration", "AI_CONFIGURATION_INVALID"},
+		{"invalid timeout", "CAMPAIGN_REVIEW_TEST_TIMEOUT", "not-a-duration", CampaignReviewPreviewTimeoutInvalid},
 		{"disabled ai", "CAMPAIGN_REVIEW_AI_ENABLED", "false", "AI_DISABLED"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -107,6 +107,9 @@ func TestDevelopmentTemplateLoadsWithMissingProviderCredentials(t *testing.T) {
 			loaded, err := LoadProductionConfig()
 			if err != nil {
 				t.Fatalf("review configuration stopped startup: %v", err)
+			}
+			if tc.code == CampaignReviewPreviewTimeoutInvalid && (len(loaded.CampaignReview.Diagnostics) != 1 || loaded.CampaignReview.EffectiveTestTimeout() != 120*time.Second) {
+				t.Fatalf("invalid preview timeout affected shared settings: %+v", loaded.CampaignReview.Diagnostics)
 			}
 			for _, d := range loaded.CampaignReview.Diagnostics {
 				if d.Code == tc.code {
