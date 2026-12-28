@@ -1,6 +1,7 @@
 package businessflow
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/scheduler"
@@ -54,6 +55,31 @@ func TestCampaignTestShortLinkAllocationRequiresExactlyPositionZero(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			if _, err := campaignTestShortLinkAllocation(rows); err == nil {
 				t.Fatal("expected corrupt allocation error")
+			}
+		})
+	}
+}
+
+func TestPayamTestSMSRequiresPositiveAcknowledgement(t *testing.T) {
+	id, code := "server-id", "4007"
+	ok := scheduler.PayamSMSResponseItem{TrackingID: "track", Mobile: "09121234567", ServerID: &id}
+	for _, tc := range []struct {
+		name               string
+		items              []scheduler.PayamSMSResponseItem
+		accepted, rejected bool
+	}{
+		{"accepted", []scheduler.PayamSMSResponseItem{ok}, true, false},
+		{"provider rejection", []scheduler.PayamSMSResponseItem{{TrackingID: "track", ServerID: &id, ErrorCode: &code}}, false, true},
+		{"missing", nil, false, false},
+		{"duplicate", []scheduler.PayamSMSResponseItem{ok, ok}, false, false},
+		{"missing server ID", []scheduler.PayamSMSResponseItem{{TrackingID: "track"}}, false, false},
+		{"wrong tracking ID", []scheduler.PayamSMSResponseItem{{TrackingID: "another", ServerID: &id}}, false, false},
+		{"wrong recipient", []scheduler.PayamSMSResponseItem{{TrackingID: "track", Mobile: "09120000000", ServerID: &id}}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := campaignTestPayamAcknowledgement("track", "+989121234567", tc.items, nil)
+			if (err == nil) != tc.accepted || errors.Is(err, scheduler.ErrSMSSubmissionRejected) != tc.rejected {
+				t.Fatalf("unexpected acknowledgement: %v", err)
 			}
 		})
 	}
