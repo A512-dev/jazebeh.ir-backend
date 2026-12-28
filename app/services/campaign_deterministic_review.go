@@ -240,8 +240,8 @@ func (r deterministicReviewRules) evaluateR06() string {
 			} else {
 				s = "matched"
 			}
-		} else {
-			s = reviewRuleStatus(!reviewTrackingValid(*r.input.DestinationTemplate))
+		} else if r.policyUsable && len(r.policy.Tracking.AllowedComponents) > 0 {
+			s = reviewRuleStatus(!reviewTrackingValid(*r.input.DestinationTemplate, r.policy.Tracking.AllowedComponents))
 		}
 	} else if r.input.ReviewType == "preview" {
 		s = "not_applicable"
@@ -347,7 +347,7 @@ func (r deterministicReviewRules) evaluateS05() string {
 	return reviewRuleStatus(*r.input.PartCount == 3)
 }
 
-func reviewTrackingValid(raw string) bool {
+func reviewTrackingValid(raw string, allowed []string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" {
 		return false
@@ -365,10 +365,10 @@ func reviewTrackingValid(raw string) bool {
 	}
 	rest = rest[slash:]
 	pieces := strings.SplitN(rest, "?", 2)
-	if strings.Contains(pieces[0], "{uid}") {
+	if reviewContains(allowed, "path") && strings.Contains(pieces[0], "{uid}") {
 		return true
 	}
-	if len(pieces) == 2 {
+	if len(pieces) == 2 && reviewContains(allowed, "query_value") {
 		for _, pair := range strings.Split(pieces[1], "&") {
 			kv := strings.SplitN(pair, "=", 2)
 			if len(kv) == 2 && strings.Contains(kv[1], "{uid}") {
