@@ -217,8 +217,8 @@ func (s *AdminCampaignFlowImpl) ApproveCampaignForReview(
 	}
 	campaign, customer, err := s.approveCampaign(ctx, campaignApprovalInput{
 		campaignID: review.CampaignID,
-		source:     "campaign_review_auto_approve",
-		operation:  "approve_campaign_budget_consume",
+		source:     models.CampaignApprovalReviewSource,
+		operation:  models.CampaignApprovalDebitOperation,
 		review:     review,
 		at:         at.UTC(),
 	})
@@ -252,6 +252,7 @@ func rebuildReviewInputForApproval(
 	fresh := campaignReviewCampaignFacts(campaign)
 	fresh.ReviewType = snapshot.ReviewType
 	fresh.PolicyVersion = snapshot.PolicyVersion
+	fresh.DestinationPolicyBrands = snapshot.DestinationPolicyBrands
 	fresh.LinePriceFactor = snapshot.LinePriceFactor
 	fresh.SegmentFactor = snapshot.SegmentFactor
 	fresh.AccountUUID = snapshot.AccountUUID
@@ -332,21 +333,22 @@ func (s *AdminCampaignFlowImpl) resolveReviewForApproval(
 	return nil
 }
 
-// supersedeOpenReview records that an administrator resolved the campaign
+// supersedeOpenReview records that a caller resolved the campaign
 // outside the automatic path. The campaign lock is already held, and locking
 // the review row keeps the write ordered with the review pipeline.
-func (s *AdminCampaignFlowImpl) supersedeOpenReview(
+func supersedeOpenReview(
 	ctx context.Context,
+	repo repository.CampaignReviewRepository,
 	campaign *models.Campaign,
 	at time.Time,
 ) error {
-	if s == nil || s.reviewRepo == nil {
+	if repo == nil {
 		return nil
 	}
-	if err := s.reviewRepo.LockForUpdate(ctx, campaign.ID); err != nil {
+	if err := repo.LockForUpdate(ctx, campaign.ID); err != nil {
 		return err
 	}
-	stored, err := s.reviewRepo.ByCampaignID(ctx, campaign.ID)
+	stored, err := repo.ByCampaignID(ctx, campaign.ID)
 	if err != nil {
 		if errors.Is(err, repository.ErrCampaignReviewNotFound) {
 			return nil
@@ -359,5 +361,5 @@ func (s *AdminCampaignFlowImpl) supersedeOpenReview(
 	if err := stored.MarkSuperseded(at); err != nil {
 		return err
 	}
-	return s.reviewRepo.Update(ctx, stored)
+	return repo.Update(ctx, stored)
 }
