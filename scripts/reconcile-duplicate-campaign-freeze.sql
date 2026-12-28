@@ -17,6 +17,8 @@ DECLARE
     before_balances jsonb;
     after_balances jsonb;
     corrected_at timestamptz;
+    restore_free bigint;
+    restore_credit bigint;
 BEGIN
     SELECT * INTO STRICT args FROM freeze_repair_input;
     SELECT * INTO STRICT c FROM campaigns WHERE uuid = args.campaign_uuid FOR UPDATE;
@@ -45,18 +47,25 @@ BEGIN
         RAISE EXCEPTION 'Expected exactly two matching completed campaign freezes';
     END IF;
     IF original.balance_after IS DISTINCT FROM duplicate.balance_before OR EXISTS (
-        SELECT 1 FROM transactions t WHERE t.id IN (original.id, duplicate.id) AND (
-            (t.balance_before->>'free')::bigint - (t.balance_after->>'free')::bigint IS DISTINCT FROM t.amount
+        SELECT 1 FROM transactions t
+        CROSS JOIN LATERAL (SELECT
+            (t.balance_before->>'free')::bigint - (t.balance_after->>'free')::bigint AS free_used,
+            (t.balance_before->>'credit')::bigint - (t.balance_after->>'credit')::bigint AS credit_used
+        ) funding
+        WHERE t.id IN (original.id, duplicate.id) AND (
+            funding.free_used < 0 OR funding.credit_used < 0
+            OR funding.free_used + funding.credit_used IS DISTINCT FROM t.amount
             OR (t.balance_after->>'frozen')::bigint - (t.balance_before->>'frozen')::bigint IS DISTINCT FROM t.amount
-            OR (t.balance_before - 'free' - 'frozen') <> (t.balance_after - 'free' - 'frozen')
+            OR (t.balance_before - 'free' - 'credit' - 'frozen') <> (t.balance_after - 'free' - 'credit' - 'frozen')
             OR (SELECT count(*) FROM balance_snapshots s WHERE s.wallet_id = t.wallet_id
                 AND s.correlation_id = t.correlation_id AND s.customer_id = c.customer_id AND s.deleted_at IS NULL
                 AND s.metadata->>'campaign_id' = c.id::text AND s.reason = 'campaign_budget_reserved_waiting_for_approval'
                 AND s.free_balance = (t.balance_after->>'free')::bigint
+                AND s.credit_balance = (t.balance_after->>'credit')::bigint
                 AND s.frozen_balance = (t.balance_after->>'frozen')::bigint) <> 1
         )
     ) THEN
-        RAISE EXCEPTION 'Expected consecutive, snapshot-backed freezes funded entirely from free balance';
+        RAISE EXCEPTION 'Expected consecutive, snapshot-backed freezes with verified free and credit funding';
     END IF;
 
     SELECT * INTO STRICT current_balance FROM balance_snapshots
@@ -70,9 +79,13 @@ BEGIN
         'credit', current_balance.credit_balance, 'locked', current_balance.locked_balance,
         'spent_on_campaign', current_balance.spent_on_campaign, 'agency_share_with_tax', current_balance.agency_share_with_tax,
         'total', current_balance.total_balance);
-    current_balance.free_balance := current_balance.free_balance + duplicate.amount;
+    restore_free := (duplicate.balance_before->>'free')::bigint - (duplicate.balance_after->>'free')::bigint;
+    restore_credit := (duplicate.balance_before->>'credit')::bigint - (duplicate.balance_after->>'credit')::bigint;
+    current_balance.free_balance := current_balance.free_balance + restore_free;
+    current_balance.credit_balance := current_balance.credit_balance + restore_credit;
     current_balance.frozen_balance := current_balance.frozen_balance - duplicate.amount;
-    after_balances := before_balances || jsonb_build_object('free', current_balance.free_balance, 'frozen', current_balance.frozen_balance);
+    after_balances := before_balances || jsonb_build_object('free', current_balance.free_balance,
+        'credit', current_balance.credit_balance, 'frozen', current_balance.frozen_balance);
     audit := jsonb_build_object('source', 'campaign_freeze_reconciliation', 'operation', 'reverse_duplicate_freeze',
         'campaign_id', c.id, 'retained_transaction_id', original.id, 'reversed_transaction_id', duplicate.id,
         'reversed_correlation_id', duplicate.correlation_id);
