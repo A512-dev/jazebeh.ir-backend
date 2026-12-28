@@ -16,6 +16,7 @@ import (
 )
 
 var (
+	ErrCampaignReviewNotPending = errors.New("campaign is no longer waiting for approval")
 	// ErrCampaignReviewNotFound reports that the campaign has no persisted
 	// review. It is distinct from a review whose stages are unconfigured: that
 	// review exists and carries an explicit unconfigured decision.
@@ -94,7 +95,26 @@ func (r *campaignReviewRepository) Create(ctx context.Context, review *models.Ca
 		return errors.New("campaign review is nil")
 	}
 	start := time.Now()
-	err := r.getDB(ctx).Create(review).Error
+	// Campaign resolution takes the same campaign lock before superseding its review.
+	// Keep the status check and insertion together even for a standalone caller.
+	err := r.getDB(ctx).Transaction(func(tx *gorm.DB) error {
+		var status models.CampaignStatus
+		row := tx.Raw("SELECT status FROM campaigns WHERE id = ? FOR UPDATE", review.CampaignID).Row()
+		if err := row.Scan(&status); err != nil {
+			return err
+		}
+		if status != models.CampaignStatusWaitingForApproval {
+			var exists bool
+			if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM campaign_reviews WHERE campaign_id = ?)", review.CampaignID).Scan(&exists).Error; err != nil {
+				return err
+			}
+			if exists {
+				return ErrCampaignReviewAlreadyExists
+			}
+			return ErrCampaignReviewNotPending
+		}
+		return tx.Create(review).Error
+	})
 	querylog.LogQuery("CampaignReview.Create", time.Since(start), err, "", "")
 	if err != nil {
 		if isCampaignReviewDuplicateError(err) {
@@ -130,18 +150,17 @@ func (r *campaignReviewRepository) Update(ctx context.Context, review *models.Ca
 	// it, so a pipeline update that was already in flight cannot reopen an
 	// approved or superseded review.
 	start := time.Now()
-	result := r.getDB(ctx).
-		Model(&models.CampaignReview{}).
-		Where("campaign_id = ?", review.CampaignID).
-		Where(
-			"(progress NOT IN ? OR progress = ?)",
-			[]models.CampaignReviewProgress{
-				models.CampaignReviewProgressApproved,
-				models.CampaignReviewProgressSuperseded,
-			},
-			review.Progress,
-		).
-		Updates(campaignReviewUpdateValues(review, now))
+	query := r.getDB(ctx).Model(&models.CampaignReview{}).Where("campaign_id = ?", review.CampaignID)
+	// Manual handoff (including crash recovery) can only be superseded by an administrator.
+	switch review.Progress {
+	case models.CampaignReviewProgressSuperseded:
+		query = query.Where("progress IN ?", []models.CampaignReviewProgress{models.CampaignReviewProgressProcessing, models.CampaignReviewProgressManualReview, models.CampaignReviewProgressSuperseded})
+	case models.CampaignReviewProgressApproved:
+		query = query.Where("progress IN ?", []models.CampaignReviewProgress{models.CampaignReviewProgressProcessing, models.CampaignReviewProgressApproved})
+	default:
+		query = query.Where("progress = ?", models.CampaignReviewProgressProcessing)
+	}
+	result := query.Updates(campaignReviewUpdateValues(review, now))
 	querylog.LogQuery("CampaignReview.Update", time.Since(start), result.Error, "", "")
 	if result.Error != nil {
 		return fmt.Errorf("update campaign review for campaign %d: %w", review.CampaignID, result.Error)
