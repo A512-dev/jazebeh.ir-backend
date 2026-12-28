@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/lib/pq"
+	"gorm.io/gorm"
 )
 
 func TestLatestCampaignFinalizationsQueryIsBoundedAndUsesCompletedFreezes(t *testing.T) {
@@ -46,5 +48,21 @@ func TestLatestCampaignFinalizationsEmptyPageDoesNotQuery(t *testing.T) {
 	rows, err := repo.LatestCampaignFinalizations(context.Background(), nil)
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("rows=%v err=%v", rows, err)
+	}
+}
+
+func TestCampaignApprovalDebitQueryIncludesBothSources(t *testing.T) {
+	db := newAudienceProfileDryRunDB(t)
+	filter := models.CampaignApprovalDebitFilter(17, 23)
+	query := (&TransactionRepositoryImpl{}).applyFilter(db.Model(&models.Transaction{}), filter)
+	sql := db.ToSQL(func(*gorm.DB) *gorm.DB { return query.Find(&[]models.Transaction{}) })
+	for _, predicate := range []string{
+		"customer_id = 17", "(metadata->>'campaign_id')::bigint = 23",
+		"metadata->>'source' IN ('admin_campaign_approve','campaign_review_auto_approve')",
+		"metadata->>'operation' = 'approve_campaign_budget_consume'", "type = 'fee'", "status = 'completed'",
+	} {
+		if !strings.Contains(sql, predicate) {
+			t.Errorf("missing %q in %s", predicate, sql)
+		}
 	}
 }
