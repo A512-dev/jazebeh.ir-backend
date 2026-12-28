@@ -4,10 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
+	"github.com/amirphl/Yamata-no-Orochi/config"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	"github.com/google/uuid"
@@ -426,7 +431,7 @@ func TestCampaignTestPreviewReviewFailureAndInvalidResultNeverDeliver(t *testing
 			attempt := previewTestPendingCampaignTestAttempt(campaign, "review-failure")
 			repo := &fakeCampaignTestPreviewRepo{attempt: attempt}
 			flow := &previewTestReviewFlow{outcome: tc.outcome, err: tc.reviewErr}
-			subject := &CampaignFlowImpl{previewAttemptRepo: repo, reviewFlow: flow}
+			subject := &CampaignFlowImpl{previewAttemptRepo: repo, previewReviewFlow: flow}
 
 			response, err := subject.runClaimedCampaignTestPreview(
 				context.Background(), attempt, campaign.CustomerID, attempt.IdempotencyKey, &campaign,
@@ -467,7 +472,7 @@ func TestCampaignTestPreviewApprovedReviewSendsExactlyOnce(t *testing.T) {
 	subject := &CampaignFlowImpl{
 		campaignRepo:       campaignRepo,
 		previewAttemptRepo: repo,
-		reviewFlow:         flow,
+		previewReviewFlow:  flow,
 		lineNumberRepo: &previewTestLineNumberRepo{line: &models.LineNumber{
 			LineNumber:  lineNumber,
 			Provider:    models.SMSProviderPayamSMS,
@@ -618,6 +623,7 @@ type fakeCampaignTestPreviewRepo struct {
 	completeReview      int
 	failedReview        int
 	reviewCode          string
+	claimDeliveryErr    error
 	claimDelivery       int
 	recordedDelivery    []models.CampaignReviewPreviewDeliveryState
 	deliveryCodes       []string
@@ -641,7 +647,7 @@ func TestCampaignTestPreviewDoesNotDeliverWhenCampaignChangesDuringReview(t *tes
 	subject := &CampaignFlowImpl{
 		campaignRepo:       campaignRepo,
 		previewAttemptRepo: repo,
-		reviewFlow:         flow,
+		previewReviewFlow:  flow,
 		mockExternal:       true,
 	}
 
@@ -745,6 +751,12 @@ func (f *fakeCampaignTestPreviewRepo) InvalidateReview(_ context.Context, _ uint
 
 func (f *fakeCampaignTestPreviewRepo) ClaimDelivery(context.Context, uint64) error {
 	f.claimDelivery++
+	if f.claimDeliveryErr != nil {
+		if f.claimDelivery > 1 {
+			panic("recursive delivery claim")
+		}
+		return f.claimDeliveryErr
+	}
 	if f.attempt != nil {
 		f.attempt.DeliveryState = models.CampaignReviewPreviewDeliveryClaimed
 	}
@@ -798,6 +810,10 @@ type previewTestReviewFlow struct {
 	err         error
 	calls       int
 	afterReview func()
+}
+
+func (f *previewTestReviewFlow) PrepareFinalizedCampaignReview(context.Context, *models.Campaign, uint64) (PreparedCampaignReview, error) {
+	return nil, errors.New("unexpected finalized campaign review")
 }
 
 func (f *previewTestReviewFlow) ReviewFinalizedCampaign(
@@ -952,5 +968,139 @@ func TestCampaignTestPreviewBlockedDeliveryIsStable(t *testing.T) {
 		previewErr.ReviewID != attempt.ID ||
 		previewErr.FinalResult != models.CampaignReviewFinalResultSuspicious {
 		t.Fatalf("blocked delivery error = %+v", previewErr)
+	}
+}
+
+func TestReviewedCandooDeliveryReplaysProviderOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		want   models.CampaignReviewPreviewDeliveryState
+		code   string
+	}{
+		{"rejected", 200, `[{"customerId":5,"status":"REJECTED","statusCode":-4}]`, models.CampaignReviewPreviewDeliveryFailed, campaignTestPreviewDeliveryFailCode},
+		{"missing acknowledgement", 200, "[]", models.CampaignReviewPreviewDeliveryUncertain, campaignTestPreviewDeliveryUnsafeCode},
+		{"rate limited", 429, "", models.CampaignReviewPreviewDeliveryFailed, campaignTestPreviewDeliveryFailCode},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(tc.status)
+				fmt.Fprint(w, tc.body)
+			}))
+			defer server.Close()
+			campaign := previewTestCampaign()
+			line := "50001234"
+			campaign.Spec.LineNumber = &line
+			fp, err := campaignTestPreviewFingerprint(&campaign, "989121234567")
+			if err != nil {
+				t.Fatal(err)
+			}
+			attempt := previewTestAttempt(t, campaign, fp)
+			attempt.DeliveryState = models.CampaignReviewPreviewDeliveryNotStarted
+			repo := &fakeCampaignTestPreviewRepo{attempt: attempt}
+			subject := &CampaignFlowImpl{
+				campaignRepo: &previewTestCampaignRepo{campaign: &campaign}, previewAttemptRepo: repo,
+				lineNumberRepo:  &previewTestLineNumberRepo{line: &models.LineNumber{LineNumber: line, Provider: models.SMSProviderCandoo, PriceFactor: 1, IsActive: previewTestBoolPtr(true)}},
+				candooSMSConfig: config.CandooSMSConfig{Enabled: true, APIKey: "test", BaseURL: server.URL, HTTPMaxAttempts: 3, StatusCodeMap: map[string]string{"100": "successful"}},
+			}
+			for i := 0; i < 2; i++ {
+				resp, err := subject.resolveExistingCampaignTestPreviewAttempt(context.Background(), attempt, &campaign, models.CampaignPlatformSMS, "+989121234567", fp, nil)
+				if resp != nil || previewTestError(t, err).Code != tc.code {
+					t.Fatalf("request %d: response=%v err=%v", i, resp, err)
+				}
+			}
+			if calls.Load() != 1 || repo.claimDelivery != 1 || len(repo.recordedDelivery) != 1 || repo.recordedDelivery[0] != tc.want {
+				t.Fatalf("provider calls=%d claims=%d states=%v", calls.Load(), repo.claimDelivery, repo.recordedDelivery)
+			}
+		})
+	}
+}
+
+func TestFailedPreviewDeliveryClaimReturnsWithoutReclaiming(t *testing.T) {
+	c := previewTestCampaign()
+	fp, err := campaignTestPreviewFingerprint(&c, "989121234567")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := previewTestAttempt(t, c, fp)
+	a.DeliveryState = models.CampaignReviewPreviewDeliveryNotStarted
+	repo := &fakeCampaignTestPreviewRepo{attempt: a, claimDeliveryErr: errors.New("write unavailable")}
+	subject := CampaignFlowImpl{campaignRepo: &previewTestCampaignRepo{campaign: &c}, previewAttemptRepo: repo}
+	resp, err := subject.resolveExistingCampaignTestPreviewAttempt(context.Background(), a, &c, models.CampaignPlatformBale, "+989121234567", fp, nil)
+	if resp != nil || previewTestError(t, err).Code != campaignTestPreviewUnavailableCode || repo.claimDelivery != 1 || len(repo.recordedDelivery) != 0 || a.DeliveryState != models.CampaignReviewPreviewDeliveryNotStarted {
+		t.Fatalf("claims=%d state=%s err=%v", repo.claimDelivery, a.DeliveryState, err)
+	}
+}
+
+func TestInvalidPreviewTimeoutPreservesReplayAndBlocksNewDelivery(t *testing.T) {
+	c := previewTestCampaign()
+	fp, err := campaignTestPreviewFingerprint(&c, "989121234567")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &fakeCampaignTestPreviewRepo{}
+	subject := CampaignFlowImpl{}
+	subject.SetCampaignReviewPreviewGate(config.CampaignReviewConfig{TestEnabled: true, Diagnostics: []config.CampaignReviewDiagnostic{{Code: config.CampaignReviewPreviewTimeoutInvalid}}}, repo)
+	send := func() (*dto.SendCampaignTestMessageResponse, error) {
+		return subject.sendReviewedCampaignTestMessage(context.Background(), &dto.SendCampaignTestMessageRequest{IdempotencyKey: "key-1", TargetPhoneNumber: "+989121234567"}, models.Customer{ID: c.CustomerID}, c, models.CampaignPlatformSMS, nil)
+	}
+	if _, err := send(); previewTestError(t, err).Code != campaignTestPreviewUnavailableCode || repo.claim != 0 {
+		t.Fatalf("new preview: claims=%d err=%v", repo.claim, err)
+	}
+	repo.attempt = previewTestAttempt(t, c, fp)
+	if resp, err := send(); err != nil || !resp.Duplicate || resp.Delivery != "accepted" {
+		t.Fatalf("replay: %+v %v", resp, err)
+	}
+	repo.attempt.DeliveryState = models.CampaignReviewPreviewDeliveryNotStarted
+	if _, err := send(); previewTestError(t, err).Code != campaignTestPreviewUnavailableCode || repo.claimDelivery != 0 {
+		t.Fatalf("existing approval: claims=%d err=%v", repo.claimDelivery, err)
+	}
+}
+
+func TestPublicPreviewReplaysAcceptedReceiptAfterFinalization(t *testing.T) {
+	c := previewTestCampaign()
+	method := models.CampaignAudienceTargetingSmart
+	c.Phase = models.CampaignPhaseTest
+	c.Spec.AudienceTargetingMethod = &method
+	fp, err := campaignTestPreviewFingerprint(&c, "989121234567")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := previewTestAttempt(t, c, fp)
+	a.InputSnapshot = campaignTestPreviewInputSnapshot(context.Background(), &c, a.Recipient)
+	repo := &fakeCampaignTestPreviewRepo{attempt: a}
+	flow := &CampaignFlowImpl{
+		customerRepo:         &campaignTestSendCustomerRepository{customer: &models.Customer{ID: c.CustomerID, IsActive: previewTestBoolPtr(true)}},
+		campaignRepo:         &campaignTestSendCampaignRepository{campaign: &c},
+		previewReviewEnabled: true, previewAttemptRepo: repo,
+	}
+	req := &dto.SendCampaignTestMessageRequest{UUID: c.UUID.String(), CustomerID: c.CustomerID, TargetPhoneNumber: a.Recipient, IdempotencyKey: a.IdempotencyKey}
+	c.Status = models.CampaignStatusWaitingForApproval
+	applyFinalizedCampaignCost(&c, &dto.CalculateCampaignCostResponse{TotalCost: 1000})
+	send := func() (*dto.SendCampaignTestMessageResponse, error) {
+		return flow.SendCampaignTestMessage(context.Background(), req, nil)
+	}
+	if got, err := send(); err != nil || !got.Duplicate || got.ReviewID != a.ID || got.Delivery != "accepted" {
+		t.Fatalf("receipt=%+v err=%v", got, err)
+	}
+	req.TargetPhoneNumber = "989121234568"
+	if _, err := send(); !errors.Is(err, ErrCampaignTestIdempotencyConflict) {
+		t.Fatalf("different recipient: %v", err)
+	}
+	req.TargetPhoneNumber = a.Recipient
+	a.DeliveryState = models.CampaignReviewPreviewDeliveryNotStarted
+	c.Spec.Budget = nil
+	if _, err := send(); !errors.Is(err, ErrCampaignTestStateNotAllowed) {
+		t.Fatalf("unclaimed delivery: %v", err)
+	}
+	repo.attempt = nil
+	if _, err := send(); !errors.Is(err, ErrCampaignTestStateNotAllowed) {
+		t.Fatalf("new key: %v", err)
+	}
+	if repo.claim != 0 || repo.claimDelivery != 0 {
+		t.Fatal("finalized campaign claimed new work")
 	}
 }
