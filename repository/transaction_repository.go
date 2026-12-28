@@ -610,6 +610,9 @@ func (r *TransactionRepositoryImpl) applyFilter(query *gorm.DB, filter models.Tr
 	if filter.Source != nil {
 		query = query.Where("metadata->>'source' = ?", *filter.Source)
 	}
+	if len(filter.Sources) > 0 {
+		query = query.Where("metadata->>'source' IN ?", filter.Sources)
+	}
 	if filter.Operation != nil {
 		query = query.Where("metadata->>'operation' = ?", *filter.Operation)
 	}
