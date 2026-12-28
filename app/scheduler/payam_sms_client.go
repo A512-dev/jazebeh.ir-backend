@@ -181,6 +181,9 @@ func (c *httpPayamSMSClient) SendBatch(ctx context.Context, sender string, items
 	for attempt := 0; ; attempt++ {
 		out, err = c.sendBatchOnce(ctx, sender, items, token)
 		out.AttemptCount = attempt + 1
+		if singleSMSSubmission(ctx) {
+			return out, err
+		}
 		if isPayamUnauthorizedError(err) && !unauthorizedRetryUsed && (payamRetryMaxAttempts <= 0 || attempt+1 < payamRetryMaxAttempts) {
 			refreshedToken, refreshErr := c.refreshTokenAfterUnauthorized(ctx, token)
 			if refreshErr != nil {
@@ -245,7 +248,7 @@ func (c *httpPayamSMSClient) sendBatchOnce(
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
-	resp, err := c.client.Do(req)
+	resp, err := doSMSSubmission(c.client, req)
 	if err != nil {
 		return PayamSMSSendResult{}, err
 	}
