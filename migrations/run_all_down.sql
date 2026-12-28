@@ -3,6 +3,9 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0195_unique_completed_campaign_budget_freeze_down.sql...'
+\i migrations/0195_unique_completed_campaign_budget_freeze_down.sql
+
 \echo 'Running 0194_reconcile_resolved_campaign_reviews_down.sql...'
 \i migrations/0194_reconcile_resolved_campaign_reviews_down.sql
 

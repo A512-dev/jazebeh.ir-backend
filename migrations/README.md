@@ -20,9 +20,10 @@ Orochi. The current schema head is:
 0192_index_receipt_payment_links.sql
 0193_persist_receipt_transaction_links.sql
 0194_reconcile_resolved_campaign_reviews.sql
+0195_unique_completed_campaign_budget_freeze.sql
 ```
 
-There are 197 numbered up files and 193 numbered down files. Both aggregate
+There are 198 numbered up files and 194 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -44,15 +45,15 @@ number—is the migration identity:
 - `0188_create_customer_line_numbers`
 - `0188_external_short_link_click_dead_letters`
 
-New changes should use the next unused ordinal (`0195` after the current head),
+New changes should use the next unused ordinal (`0196` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 197 up files.
-[`run_all_down.sql`](run_all_down.sql) includes all 193 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 198 up files.
+[`run_all_down.sql`](run_all_down.sql) includes all 194 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.

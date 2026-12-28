@@ -2,6 +2,7 @@ package businessflow
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -302,5 +303,24 @@ func TestCalculatePartsDoesNotCapLongSMS(t *testing.T) {
 
 	if got := flow.calculateParts(utils.ToPtr(strings.Repeat("a", 390)), nil, nil, models.CampaignPlatformSMS); got != 6 {
 		t.Fatalf("calculateParts(396-character SMS) = %d, want 6", got)
+	}
+}
+
+func TestValidateLockedCampaignForUpdate(t *testing.T) {
+	for _, tc := range []struct {
+		status          models.CampaignStatus
+		requestCustomer uint
+		want            error
+	}{
+		{models.CampaignStatusInitiated, 1, nil},
+		{models.CampaignStatusInProgress, 1, nil},
+		{models.CampaignStatusWaitingForApproval, 1, ErrCampaignUpdateNotAllowed},
+		{models.CampaignStatusApproved, 1, ErrCampaignUpdateNotAllowed},
+		{models.CampaignStatusWaitingForApproval, 2, ErrCampaignAccessDenied},
+	} {
+		campaign := &models.Campaign{CustomerID: 1, Status: tc.status}
+		if err := validateLockedCampaignForUpdate(campaign, tc.requestCustomer); !errors.Is(err, tc.want) {
+			t.Errorf("locked status %s, customer %d: got %v, want %v", tc.status, tc.requestCustomer, err, tc.want)
+		}
 	}
 }

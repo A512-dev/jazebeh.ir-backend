@@ -566,8 +566,8 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 		if lockedCampaign == nil {
 			return ErrCampaignNotFound
 		}
-		if lockedCampaign.CustomerID != req.CustomerID {
-			return ErrCampaignAccessDenied
+		if err := validateLockedCampaignForUpdate(lockedCampaign, req.CustomerID); err != nil {
+			return err
 		}
 		samplingConfigurationChanged, err := smartTargetingTestSamplingConfigurationChanged(
 			txCtx,
@@ -4402,6 +4402,17 @@ func applyCampaignSpecUpdate(spec *models.CampaignSpec, req *dto.UpdateCampaignR
 		}
 	}
 	ensureCampaignSpecDefaults(spec)
+	return nil
+}
+
+// A request may have passed the initial status check before another request finalized the campaign.
+func validateLockedCampaignForUpdate(campaign *models.Campaign, customerID uint) error {
+	if campaign.CustomerID != customerID {
+		return ErrCampaignAccessDenied
+	}
+	if !campaign.IsEditable() {
+		return ErrCampaignUpdateNotAllowed
+	}
 	return nil
 }
 

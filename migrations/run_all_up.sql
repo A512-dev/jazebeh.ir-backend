@@ -597,5 +597,8 @@
 \echo 'Running 0194_reconcile_resolved_campaign_reviews.sql...'
 \i migrations/0194_reconcile_resolved_campaign_reviews.sql
 
+\echo 'Running 0195_unique_completed_campaign_budget_freeze.sql...'
+\i migrations/0195_unique_completed_campaign_budget_freeze.sql
+
 \echo 'All migrations completed successfully!'
 \echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.'
