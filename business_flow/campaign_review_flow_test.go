@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/services"
+	"github.com/amirphl/Yamata-no-Orochi/config"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
@@ -547,7 +548,7 @@ func TestCampaignReviewFlowFreezesTheReviewedInput(t *testing.T) {
 	engine := &campaignReviewTestRatingEngine{result: models.CampaignReviewAlgorithmicResult{Decision: models.ReviewUnconfigured}}
 	reviewer := &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()}
 	flow, reviewRepo, _ := newCampaignReviewTestFlow(campaign, engine, reviewer)
-	flow.SetReviewFactSources("policy-v1", nil)
+	flow.SetReviewFactSources(&config.CampaignReviewPolicy{Version: "policy-v1"}, nil)
 
 	if _, err := flow.ReviewFinalizedCampaign(context.Background(), campaign, 4321); err != nil {
 		t.Fatalf("ReviewFinalizedCampaign() error = %v", err)
@@ -685,6 +686,7 @@ func newCampaignReviewTestFlow(
 		engine,
 		reviewer,
 	).(*CampaignReviewFlowImpl)
+	flow.brandDomains = map[string][]string{"acme": {"example.com"}}
 	return flow, reviewRepo, campaignRepo
 }
 
@@ -917,7 +919,7 @@ func TestReviewInputKeepsAvailablePricingFacts(t *testing.T) {
 	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
 	flow, _, _ := newCampaignReviewTestFlow(campaign, nil, nil)
 	line, segment := 1.5, 1.0
-	flow.SetReviewFactSources("policy-v1", func(context.Context, uint) (*float64, *float64) { return &line, &segment })
+	flow.SetReviewFactSources(&config.CampaignReviewPolicy{Version: "policy-v1"}, func(context.Context, uint) (*float64, *float64) { return &line, &segment })
 	input, err := flow.reviewInput(context.Background(), campaign, 10)
 	if err != nil {
 		t.Fatal(err)
@@ -1202,5 +1204,27 @@ func TestCampaignReviewFlowDoesNotOverwriteAnAdministratorApproval(t *testing.T)
 	}
 	if review.Progress != approved {
 		t.Fatalf("Progress = %q, want the administrator's %s", review.Progress, approved)
+	}
+}
+
+func TestPrepareFinalizedReviewFreezesPolicyBeforeEvaluation(t *testing.T) {
+	campaign := campaignReviewTestCampaign(models.CampaignStatusWaitingForApproval)
+	engine := &campaignReviewTestRatingEngine{result: campaignReviewTestCodePass()}
+	flow, repo, _ := newCampaignReviewTestFlow(campaign, engine, &campaignReviewTestAIReviewer{result: campaignReviewTestAIPass()})
+	flow.SetReviewFactSources(&config.CampaignReviewPolicy{Version: "test", BrandDomains: map[string][]string{"acme": {"example.com"}, "unrelated": {"other.example"}}}, nil)
+	run, err := flow.PrepareFinalizedCampaignReview(context.Background(), campaign, 1500)
+	if err != nil || run == nil || repo.created == nil || engine.calls != 0 {
+		t.Fatalf("preparation: stored=%v calls=%d err=%v", repo.created != nil, engine.calls, err)
+	}
+	var snapshot models.CampaignReviewInput
+	if err := json.Unmarshal(repo.created.InputSnapshot, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.DestinationPolicyBrands) != 1 || snapshot.DestinationPolicyBrands[0] != "acme" {
+		t.Fatalf("frozen policy brands: %v", snapshot.DestinationPolicyBrands)
+	}
+	_, err = run(context.Background())
+	if err != nil || engine.calls != 1 {
+		t.Fatalf("post-commit work: calls=%d err=%v", engine.calls, err)
 	}
 }
