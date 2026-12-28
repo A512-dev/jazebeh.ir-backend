@@ -45,7 +45,7 @@ func getValidationErrorMessage(err validator.FieldError) string {
 		return err.Field() + " must be at least " + err.Param() + " characters"
 	case "max":
 		return err.Field() + " must be at most " + err.Param() + " characters"
-	case "max_payment_amount":
+	case "max_payment_amount", "max_deposit_receipt_amount":
 		return err.Field() + " must be at most " + err.Param() + " tomans"
 	case "len":
 		return err.Field() + " must be exactly " + err.Param() + " characters"

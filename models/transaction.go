@@ -141,10 +141,29 @@ type TransactionFilter struct {
 	CreatedBefore     *time.Time         `json:"created_before,omitempty"`
 
 	// source and operation filter
-	Source    *string `json:"source,omitempty"`
-	Operation *string `json:"operation,omitempty"`
+	Sources   []string `json:"-"`
+	Source    *string  `json:"source,omitempty"`
+	Operation *string  `json:"operation,omitempty"`
 
 	// campaign filter
 	CampaignID  *uint  `json:"campaign_id,omitempty"`
 	CampaignIDs []uint `json:"campaign_ids,omitempty"`
+}
+
+const (
+	CampaignApprovalAdminSource    = "admin_campaign_approve"
+	CampaignApprovalReviewSource   = "campaign_review_auto_approve"
+	CampaignApprovalDebitOperation = "approve_campaign_budget_consume"
+)
+
+// CampaignApprovalDebitFilter selects all completed approval fees so callers
+// can distinguish a missing debit from duplicate manual or automatic debits.
+func CampaignApprovalDebitFilter(customerID, campaignID uint) TransactionFilter {
+	operation := CampaignApprovalDebitOperation
+	fee, completed := TransactionTypeFee, TransactionStatusCompleted
+	return TransactionFilter{
+		CustomerID: &customerID, CampaignID: &campaignID,
+		Sources:   []string{CampaignApprovalAdminSource, CampaignApprovalReviewSource},
+		Operation: &operation, Type: &fee, Status: &completed,
+	}
 }

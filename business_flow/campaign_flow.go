@@ -129,7 +129,10 @@ type CampaignFlowImpl struct {
 	capacityCalculationRepo repository.CampaignTargetingCapacityRepository
 	samplingCalculationRepo repository.CampaignTargetingTestSamplingRepository
 	audienceSpecRepo        repository.AudienceSpecRepository
+	previewReviewFlow       CampaignReviewPreviewFlow
 	reviewFlow              CampaignReviewFlow
+	reviewRepo              repository.CampaignReviewRepository
+	previewTimeoutInvalid   bool
 	previewReviewEnabled    bool
 	previewAttemptRepo      repository.CampaignReviewPreviewAttemptRepository
 	notifier                services.NotificationService
@@ -722,6 +725,7 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 		campaign.Spec.Platform,
 	)
 
+	var runReview PreparedCampaignReview
 	// Phase 2: atomic financial operations only — keep this transaction as
 	// short as possible (no network calls, no heavy computation).
 	err = repository.WithTransaction(ctx, s.db, func(txCtx context.Context) error {
@@ -923,6 +927,12 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 		if err := s.transactionRepo.Save(txCtx, freezeTx); err != nil {
 			return err
 		}
+		if s.reviewFlow != nil {
+			runReview, err = s.reviewFlow.PrepareFinalizedCampaignReview(txCtx, &campaign, cost.TotalCost)
+			if err != nil {
+				return err
+			}
+		}
 		if executionCalculationID != 0 {
 			if err := repository.NewCampaignTargetingExecutionCalculationRepository(s.db).MarkCommitted(txCtx, executionCalculationID, campaign.ID, utils.UTCNow()); err != nil {
 				return err
@@ -955,9 +965,7 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 	// reserved, so the review runs off the request path: a stage may call an
 	// external provider, and a review failure must never turn a successful
 	// finalization into an error response.
-	s.dispatchFinalizedCampaignReview(campaign, cost.TotalCost)
-
-	s.notifyCampaignPendingApproval(&campaign)
+	go s.notifyAfterFinalization(campaign, runReview)
 
 	// Log successful update
 	msg := fmt.Sprintf("Campaign updated successfully: %d", campaign.ID)
@@ -1482,14 +1490,7 @@ func (s *CampaignFlowImpl) CancelCampaign(
 				return ErrScheduleTimeTooSoon
 			}
 
-			debitTxs, err := s.transactionRepo.ByFilter(txCtx, models.TransactionFilter{
-				CustomerID: &campaign.CustomerID,
-				CampaignID: &campaign.ID,
-				Source:     utils.ToPtr("admin_campaign_approve"),
-				Operation:  utils.ToPtr("approve_campaign_budget_consume"),
-				Type:       utils.ToPtr(models.TransactionTypeFee),
-				Status:     utils.ToPtr(models.TransactionStatusCompleted),
-			}, "id DESC", 0, 0)
+			debitTxs, err := s.transactionRepo.ByFilter(txCtx, models.CampaignApprovalDebitFilter(campaign.CustomerID, campaign.ID), "id DESC", 0, 0)
 			if err != nil {
 				return err
 			}
@@ -1615,6 +1616,9 @@ func (s *CampaignFlowImpl) CancelCampaign(
 			return err
 		}
 
+		if err := supersedeOpenReview(txCtx, s.reviewRepo, campaign, utils.UTCNow()); err != nil {
+			return err
+		}
 		campaign.Status = models.CampaignStatusCancelled
 		if req.Comment != nil && strings.TrimSpace(*req.Comment) != "" {
 			comment := strings.TrimSpace(*req.Comment)
@@ -4723,14 +4727,7 @@ func (s *CampaignFlowImpl) reconcileUndeliveredCampaignRefunds(
 			return repository.ErrCampaignRefundReconciliationNoop
 		}
 
-		debitTxs, err := s.transactionRepo.ByFilter(txCtx, models.TransactionFilter{
-			CustomerID: &campaign.CustomerID,
-			CampaignID: &campaign.ID,
-			Source:     utils.ToPtr("admin_campaign_approve"),
-			Operation:  utils.ToPtr("approve_campaign_budget_consume"),
-			Type:       utils.ToPtr(models.TransactionTypeFee),
-			Status:     utils.ToPtr(models.TransactionStatusCompleted),
-		}, "id DESC", 0, 0)
+		debitTxs, err := s.transactionRepo.ByFilter(txCtx, models.CampaignApprovalDebitFilter(campaign.CustomerID, campaign.ID), "id DESC", 0, 0)
 		if err != nil {
 			return err
 		}
@@ -5712,12 +5709,26 @@ type campaignFinalizationMetadataContextKey struct{}
 // cannot keep the review goroutine alive forever.
 const campaignReviewFinalizationTimeout = 2 * time.Minute
 
-// SetCampaignReviewFlow wires the review pipeline that runs after a campaign is
-// finalized. It must be called before the flow is used. Without it,
-// finalization keeps its previous behaviour: the customer sees the campaign
-// waiting for approval and no review row is created.
-func (s *CampaignFlowImpl) SetCampaignReviewFlow(flow CampaignReviewFlow) {
-	s.reviewFlow = flow
+// CampaignReviewRecoveryCutoffs allow the bounded stage, detached delivery and
+// persistence contexts to finish before classifying a worker as interrupted.
+func CampaignReviewRecoveryCutoffs(now time.Time, previewTimeout time.Duration) (time.Time, time.Time) {
+	regular := now.Add(-campaignReviewFinalizationTimeout - time.Minute)
+	preview := now.Add(-max(previewTimeout, campaignReviewFinalizationTimeout) - asyncCampaignTestSendTimeout - campaignTestPreviewTimeout)
+	return regular, preview
+}
+
+func (s *CampaignFlowImpl) SetCampaignReviewRepository(repo repository.CampaignReviewRepository) {
+	s.reviewRepo = repo
+}
+
+// SetCampaignReviewFlow supplies the preview reviewer and enables finalized
+// review dispatch only when the regular review gate is enabled.
+func (s *CampaignFlowImpl) SetCampaignReviewFlow(flow CampaignReviewFlow, finalizedEnabled bool) {
+	s.previewReviewFlow, _ = flow.(CampaignReviewPreviewFlow)
+	s.reviewFlow = nil
+	if finalizedEnabled {
+		s.reviewFlow = flow
+	}
 }
 
 // SetCampaignReviewPreviewGate enables automatic review of campaign test
@@ -5727,30 +5738,41 @@ func (s *CampaignFlowImpl) SetCampaignReviewFlow(flow CampaignReviewFlow) {
 // so a test send never changes campaign status, approval progress, or the
 // notification outbox.
 func (s *CampaignFlowImpl) SetCampaignReviewPreviewGate(
-	enabled bool,
+	cfg config.CampaignReviewConfig,
 	repo repository.CampaignReviewPreviewAttemptRepository,
 ) {
-	s.previewReviewEnabled = enabled
+	s.previewReviewEnabled = cfg.TestEnabled
+	s.previewTimeoutInvalid = cfg.PreviewTimeoutInvalid()
 	s.previewAttemptRepo = repo
 }
 
-// dispatchFinalizedCampaignReview records the review of the campaign that this
-// request just finalized. It returns immediately: the campaign is already
-// persisted as waiting for approval with its budget reserved, so finalization
-// never waits for a stage and never fails because of one. The review row is
-// unique per campaign, so a concurrent or repeated dispatch reuses the existing
-// review instead of scoring the campaign twice.
-func (s *CampaignFlowImpl) dispatchFinalizedCampaignReview(campaign models.Campaign, totalCost uint64) {
-	if s == nil || s.reviewFlow == nil {
-		return
-	}
-	go func() {
+// notifyAfterFinalization runs after commit. Automatic approval sends its own
+// notification. A pending alert is useful only if the campaign still needs action.
+func (s *CampaignFlowImpl) notifyAfterFinalization(campaign models.Campaign, run PreparedCampaignReview) {
+	if run != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), campaignReviewFinalizationTimeout)
-		defer cancel()
-		if _, err := s.reviewFlow.ReviewFinalizedCampaign(ctx, &campaign, totalCost); err != nil {
+		review, err := run(ctx)
+		cancel()
+		if err != nil {
 			log.Printf("campaign review failed for campaign %d: %v", campaign.ID, err)
 		}
-	}()
+		if review != nil && review.Progress.Terminal() || errors.Is(err, ErrCampaignReviewApprovalInProgress) {
+			return
+		}
+		// A manual decision or an approval commit with a lost response may have
+		// resolved the campaign while the review was running.
+		readCtx, cancelRead := context.WithTimeout(context.Background(), 5*time.Second)
+		current, err := s.campaignRepo.ByID(readCtx, campaign.ID)
+		cancelRead()
+		if err != nil {
+			log.Printf("campaign pending notification status lookup failed for campaign %d: %v", campaign.ID, err)
+			return
+		}
+		if current == nil || current.Status != models.CampaignStatusWaitingForApproval {
+			return
+		}
+	}
+	s.notifyCampaignPendingApproval(&campaign)
 }
 
 // ReviewBilledFactors reads the actual finalization reservation, never a later

@@ -355,7 +355,7 @@ func TestCampaignReviewDiagnosticsDetectInvalidTimeoutAndDisabledAI(t *testing.T
 	for _, d := range diagnostics {
 		codes[d.Code] = true
 	}
-	if !codes["AI_DISABLED"] || !codes["AI_CONFIGURATION_INVALID"] {
+	if !codes["AI_DISABLED"] || !codes[CampaignReviewPreviewTimeoutInvalid] || codes["AI_CONFIGURATION_INVALID"] {
 		t.Fatalf("missing diagnostics: %+v", diagnostics)
 	}
 }

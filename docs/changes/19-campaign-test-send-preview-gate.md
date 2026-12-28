@@ -27,8 +27,8 @@ milestone history remains in
   attempt. If inputs changed during review, the completed review is invalidated
   with a technical diagnostic and the preview is not sent; retries cannot
   revive that attempt.
-- A provider failure before contact records `failed`; a failure after provider
-  code is entered records `uncertain`. Neither state is retried automatically.
+- A failure before contact or a definitive provider rejection records `failed`.
+  An ambiguous response after contact records `uncertain`. Both outcomes replay for the same key.
 - Duplicate requests replay the stored outcome. A key reused with a changed
   campaign, recipient or campaign specification returns an idempotency
   conflict.

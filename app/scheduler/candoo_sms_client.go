@@ -158,6 +158,7 @@ func (c *candooSMSProvider) SendBatch(ctx context.Context, sender string, items 
 	result, err := c.sendBatchWithRetry(ctx, requests, itemByCustomerID)
 	if err != nil && isCandooDefinitiveSendError(err) {
 		result.Items = candooDefinitiveSendFailures(itemByCustomerID, err)
+		err = fmt.Errorf("%w: %w", ErrSMSSubmissionRejected, err)
 	}
 	result.Items = append(preflight, result.Items...)
 	return result, err
@@ -202,6 +203,9 @@ func (c *candooSMSProvider) sendBatchWithRetry(
 	if maxAttempts <= 0 {
 		maxAttempts = 3
 	}
+	if singleSMSSubmission(ctx) {
+		maxAttempts = 1
+	}
 	var last SMSProviderSendResult
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if err := c.limiter.Wait(ctx); err != nil {
@@ -235,7 +239,7 @@ func (c *candooSMSProvider) sendBatchOnce(
 	}
 	req.Header.Set("x-api-key", c.cfg.APIKey)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.client.Do(req)
+	resp, err := doSMSSubmission(c.client, req)
 	if err != nil {
 		return SMSProviderSendResult{}, err
 	}

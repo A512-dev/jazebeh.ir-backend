@@ -27,7 +27,7 @@ func reviewScoringFindings(mentioned, destinationBrands []string, unknown bool, 
 }
 
 func reviewScoringInput(destination *string) models.CampaignReviewInput {
-	return models.CampaignReviewInput{ReviewType: "regular", DestinationTemplate: destination}
+	return models.CampaignReviewInput{DestinationPolicyBrands: []string{"acme"}, ReviewType: "regular", DestinationTemplate: destination}
 }
 
 func TestScoreCampaignReviewFindingsAssignsS03S04(t *testing.T) {
@@ -98,4 +98,15 @@ func assertScoringCriterion(t *testing.T, criteria []models.CampaignReviewCriter
 		return
 	}
 	t.Fatalf("criterion %s missing from %+v", code, criteria)
+}
+
+func TestS04RequiresPolicyVerificationOfReportedBrand(t *testing.T) {
+	dest := "https://other.example/{uid}"
+	in := reviewScoringInput(&dest)
+	f := reviewScoringFindings([]string{"Acme"}, []string{"Acme"}, false, "")
+	for _, brands := range [][]string{nil, {"another brand"}} {
+		in.DestinationPolicyBrands = brands
+		score := ScoreCampaignReviewFindings(in, f)
+		assertScoringCriterion(t, score.Criteria, "S04", "matched", 2)
+	}
 }

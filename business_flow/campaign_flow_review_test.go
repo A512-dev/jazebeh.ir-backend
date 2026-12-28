@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/amirphl/Yamata-no-Orochi/config"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/google/uuid"
 )
@@ -45,6 +46,12 @@ func (f *fakeCampaignReviewFlow) ReviewFinalizedCampaign(
 	return &models.CampaignReview{}, nil
 }
 
+func (f *fakeCampaignReviewFlow) PrepareFinalizedCampaignReview(_ context.Context, campaign *models.Campaign, cost uint64) (PreparedCampaignReview, error) {
+	return func(ctx context.Context) (*models.CampaignReview, error) {
+		return f.ReviewFinalizedCampaign(ctx, campaign, cost)
+	}, nil
+}
+
 func (f *fakeCampaignReviewFlow) await(t *testing.T) finalizedReviewCall {
 	t.Helper()
 	select {
@@ -68,10 +75,12 @@ func finalizedCampaignFixture() models.Campaign {
 func TestDispatchFinalizedCampaignReviewRunsPipeline(t *testing.T) {
 	flow := newFakeCampaignReviewFlow(nil)
 	subject := &CampaignFlowImpl{}
-	subject.SetCampaignReviewFlow(flow)
+	subject.SetCampaignReviewFlow(flow, true)
 
 	campaign := finalizedCampaignFixture()
-	subject.dispatchFinalizedCampaignReview(campaign, 1_500_000)
+	run, _ := subject.reviewFlow.PrepareFinalizedCampaignReview(context.Background(), &campaign, 1_500_000)
+	subject.campaignRepo = &previewTestCampaignRepo{campaign: &campaign}
+	go subject.notifyAfterFinalization(campaign, run)
 
 	call := flow.await(t)
 	if call.campaign == nil {
@@ -99,11 +108,14 @@ func TestDispatchFinalizedCampaignReviewSwallowsStageFailure(t *testing.T) {
 
 	flow := newFakeCampaignReviewFlow(errors.New("provider exploded"))
 	subject := &CampaignFlowImpl{}
-	subject.SetCampaignReviewFlow(flow)
+	subject.SetCampaignReviewFlow(flow, true)
 
 	// A failed review must stay invisible to finalization: the campaign is
 	// already persisted and the administrator still resolves it manually.
-	subject.dispatchFinalizedCampaignReview(finalizedCampaignFixture(), 900_000)
+	campaign := finalizedCampaignFixture()
+	run, _ := subject.reviewFlow.PrepareFinalizedCampaignReview(context.Background(), &campaign, 900_000)
+	subject.campaignRepo = &previewTestCampaignRepo{campaign: &campaign}
+	go subject.notifyAfterFinalization(campaign, run)
 
 	flow.await(t)
 	if !waitForLogContaining(logs, "campaign review failed for campaign 42", 2*time.Second) {
@@ -112,11 +124,8 @@ func TestDispatchFinalizedCampaignReviewSwallowsStageFailure(t *testing.T) {
 }
 
 func TestDispatchFinalizedCampaignReviewWithoutPipelineIsNoop(t *testing.T) {
-	subject := &CampaignFlowImpl{}
-	subject.dispatchFinalizedCampaignReview(finalizedCampaignFixture(), 100_000)
-
-	var unconfigured *CampaignFlowImpl
-	unconfigured.dispatchFinalizedCampaignReview(finalizedCampaignFixture(), 100_000)
+	subject := CampaignFlowImpl{}
+	subject.notifyAfterFinalization(finalizedCampaignFixture(), nil)
 }
 
 // lockedBuffer collects log output from a background goroutine. Log writes and
@@ -149,5 +158,53 @@ func waitForLogContaining(logs *lockedBuffer, substring string, timeout time.Dur
 			return false
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestPreviewOnlyConfigurationLeavesFinalizedReviewDisabled(t *testing.T) {
+	flow := &previewTestReviewFlow{}
+	subject := &CampaignFlowImpl{}
+	subject.SetCampaignReviewFlow(flow, false)
+	subject.SetCampaignReviewPreviewGate(config.CampaignReviewConfig{TestEnabled: true}, &fakeCampaignTestPreviewRepo{})
+	if subject.reviewFlow != nil {
+		t.Fatal("preview-only configuration installed a finalized reviewer")
+	}
+	campaign := finalizedCampaignFixture()
+	_, err := subject.reviewCampaignTestPreview(context.Background(), &campaign, campaignTestPreviewPreparation{Body: "test"})
+	if err != nil || flow.calls != 1 {
+		t.Fatalf("preview calls = %d, err = %v", flow.calls, err)
+	}
+}
+
+func TestFinalizedReviewSendsPendingAlertOnlyWhileAwaitingApproval(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		progress models.CampaignReviewProgress
+		status   models.CampaignStatus
+		pending  bool
+	}{
+		{"auto-approved", models.CampaignReviewProgressApproved, models.CampaignStatusApproved, false},
+		{"manual handoff", models.CampaignReviewProgressManualReview, models.CampaignStatusWaitingForApproval, true},
+		{"resolved during review", models.CampaignReviewProgressManualReview, models.CampaignStatusRejected, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := finalizedCampaignFixture()
+			current := c
+			current.Status = tc.status
+			bale := &businessAdminNotifier{calls: make(chan string, 1)}
+			s := &CampaignFlowImpl{campaignRepo: &previewTestCampaignRepo{campaign: &current}, adminNotifier: bale}
+			s.notifyAfterFinalization(c, func(context.Context) (*models.CampaignReview, error) {
+				return &models.CampaignReview{Progress: tc.progress}, nil
+			})
+			if tc.pending {
+				expectAdminMessage(t, bale.calls, "pending approval")
+				return
+			}
+			select {
+			case msg := <-bale.calls:
+				t.Fatalf("unexpected notification %q", msg)
+			case <-time.After(50 * time.Millisecond):
+			}
+		})
 	}
 }

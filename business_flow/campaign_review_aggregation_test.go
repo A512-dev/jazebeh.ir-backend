@@ -12,7 +12,7 @@ import (
 func campaignReviewAggregationInput() models.CampaignReviewInput {
 	destination := "https://shop.example/customer/{uid}"
 	return models.CampaignReviewInput{
-		CampaignID:          41,
+		DestinationPolicyBrands: []string{"acme"}, CampaignID: 41,
 		ReviewType:          "regular",
 		DestinationTemplate: &destination,
 	}

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
+	"github.com/amirphl/Yamata-no-Orochi/app/scheduler"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/repository"
 )
@@ -125,29 +126,35 @@ func campaignTestPreviewFingerprint(campaign *models.Campaign, normalizedRecipie
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func campaignTestPreviewInputSnapshot(campaign *models.Campaign, recipient string) []byte {
+func campaignTestPreviewInputSnapshot(ctx context.Context, campaign *models.Campaign, recipient string) []byte {
 	if campaign == nil {
 		return nil
 	}
+	// A replica with a shorter local timeout must respect the claiming request's deadline.
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		deadline = time.Now().Add(campaignReviewFinalizationTimeout)
+	}
 	encoded, err := json.Marshal(map[string]any{
-		"campaign_id":      campaign.ID,
-		"campaign_uuid":    campaign.UUID.String(),
-		"recipient":        recipient,
-		"platform":         campaign.Spec.Platform,
-		"title":            campaign.Spec.Title,
-		"content":          campaign.Spec.Content,
-		"ad_link":          campaign.Spec.AdLink,
-		"short_link_host":  campaign.Spec.ShortLinkDomain,
-		"line_number":      campaign.Spec.LineNumber,
-		"media_uuid":       campaign.Spec.MediaUUID,
-		"level1":           campaign.Spec.Level1,
-		"level2s":          campaign.Spec.Level2s,
-		"level3s":          campaign.Spec.Level3s,
-		"tags":             campaign.Spec.Tags,
-		"audience_grades":  campaign.Spec.AudienceGrades,
-		"targeting_method": campaign.Spec.AudienceTargetingMethod,
-		"schedule_at":      campaign.Spec.ScheduleAt,
-		"budget":           campaign.Spec.Budget,
+		"recovery_not_before_unix": deadline.Add(asyncCampaignTestSendTimeout + campaignTestPreviewTimeout).Unix(),
+		"campaign_id":              campaign.ID,
+		"campaign_uuid":            campaign.UUID.String(),
+		"recipient":                recipient,
+		"platform":                 campaign.Spec.Platform,
+		"title":                    campaign.Spec.Title,
+		"content":                  campaign.Spec.Content,
+		"ad_link":                  campaign.Spec.AdLink,
+		"short_link_host":          campaign.Spec.ShortLinkDomain,
+		"line_number":              campaign.Spec.LineNumber,
+		"media_uuid":               campaign.Spec.MediaUUID,
+		"level1":                   campaign.Spec.Level1,
+		"level2s":                  campaign.Spec.Level2s,
+		"level3s":                  campaign.Spec.Level3s,
+		"tags":                     campaign.Spec.Tags,
+		"audience_grades":          campaign.Spec.AudienceGrades,
+		"targeting_method":         campaign.Spec.AudienceTargetingMethod,
+		"schedule_at":              campaign.Spec.ScheduleAt,
+		"budget":                   campaign.Spec.Budget,
 	})
 	if err != nil {
 		return nil
@@ -251,6 +258,12 @@ func (s *CampaignFlowImpl) sendReviewedCampaignTestMessage(
 		)
 	}
 
+	if !canTestSendCampaign(campaign.Status) {
+		return nil, campaignTestStateError()
+	}
+	if s.previewTimeoutInvalid {
+		return nil, campaignTestPreviewTimeoutError(nil)
+	}
 	// The cooldown stays in front of the claim for new keys so a rejected
 	// request does not leave a terminal attempt behind. If a concurrent
 	// request won the same key while the cooldown was checked, it is adopted
@@ -290,7 +303,7 @@ func (s *CampaignFlowImpl) sendReviewedCampaignTestMessage(
 		IdempotencyKey:   key,
 		InputFingerprint: fingerprint,
 		Recipient:        normalizedRecipient,
-		InputSnapshot:    campaignTestPreviewInputSnapshot(&campaign, normalizedRecipient),
+		InputSnapshot:    campaignTestPreviewInputSnapshot(ctx, &campaign, normalizedRecipient),
 		PreparationState: models.CampaignReviewPreviewPreparationPending,
 		ReviewState:      models.CampaignReviewPreviewReviewPending,
 		DeliveryState:    models.CampaignReviewPreviewDeliveryNotStarted,
@@ -481,11 +494,10 @@ func (s *CampaignFlowImpl) reviewCampaignTestPreview(
 	campaign *models.Campaign,
 	preparation campaignTestPreviewPreparation,
 ) (models.CampaignReviewFinalOutcome, error) {
-	flow, ok := s.reviewFlow.(CampaignReviewPreviewFlow)
-	if !ok || flow == nil {
+	if s.previewReviewFlow == nil {
 		return models.CampaignReviewFinalOutcome{}, ErrCampaignReviewUnavailable
 	}
-	return flow.ReviewPreview(
+	return s.previewReviewFlow.ReviewPreview(
 		ctx,
 		campaign,
 		preparation.Body,
@@ -556,15 +568,35 @@ func (s *CampaignFlowImpl) resolveExistingCampaignTestPreviewAttempt(
 			ErrCampaignTestRecipientMissing,
 		)
 	}
-	if attempt.CampaignID != campaign.ID ||
-		attempt.Recipient != normalizedRecipient ||
-		attempt.InputFingerprint != fingerprint {
+	sendable := canTestSendCampaign(campaign.Status)
+	matches := attempt.InputFingerprint == fingerprint
+	// Finalization replaces the smart test budget with its calculated price.
+	// Compare the original budget while still checking every other spec field.
+	if !matches && !sendable && attempt.DeliveryState == models.CampaignReviewPreviewDeliveryAccepted &&
+		campaign.Spec.UsesSmartTargeting() && campaign.Phase == models.CampaignPhaseTest {
+		var snapshot struct {
+			Budget json.RawMessage `json:"budget"`
+		}
+		if json.Unmarshal(attempt.InputSnapshot, &snapshot) == nil && len(snapshot.Budget) > 0 {
+			original := *campaign
+			original.Spec.Budget = nil
+			if json.Unmarshal(snapshot.Budget, &original.Spec.Budget) == nil {
+				hash, err := campaignTestPreviewFingerprint(&original, normalizedRecipient)
+				matches = err == nil && hash == attempt.InputFingerprint
+			}
+		}
+	}
+	if attempt.CampaignID != campaign.ID || attempt.Recipient != normalizedRecipient || !matches {
 		return nil, campaignTestPreviewAttemptError(
 			attempt,
 			campaignTestPreviewKeyConflictCode,
 			"Idempotency-Key was already used for a different test message",
 			ErrCampaignTestIdempotencyConflict,
 		)
+	}
+
+	if !sendable && attempt.DeliveryState != models.CampaignReviewPreviewDeliveryAccepted {
+		return nil, campaignTestStateError()
 	}
 
 	switch attempt.PreparationState {
@@ -698,8 +730,11 @@ func campaignTestPreviewBlockedError(
 }
 
 // deliverCampaignTestPreviewAttempt claims the single-use delivery gate and
-// records the provider outcome before returning. A provider error after the
-// call started is uncertain, not a failure, so a retry can never send twice.
+// records the acknowledged, rejected or uncertain outcome before returning.
+func campaignTestPreviewTimeoutError(attempt *models.CampaignReviewPreviewAttempt) error {
+	return campaignTestPreviewAttemptError(attempt, campaignTestPreviewUnavailableCode, "campaign test review timeout is invalid; the message was not sent", ErrCampaignReviewUnavailable)
+}
+
 func (s *CampaignFlowImpl) deliverCampaignTestPreviewAttempt(
 	ctx context.Context,
 	attempt *models.CampaignReviewPreviewAttempt,
@@ -709,6 +744,9 @@ func (s *CampaignFlowImpl) deliverCampaignTestPreviewAttempt(
 	preparation campaignTestPreviewPreparation,
 	metadata *ClientMetadata,
 ) (*dto.SendCampaignTestMessageResponse, error) {
+	if s.previewTimeoutInvalid {
+		return nil, campaignTestPreviewTimeoutError(attempt)
+	}
 	if attempt == nil || campaign == nil {
 		return nil, campaignTestPreviewAttemptError(
 			attempt,
@@ -778,18 +816,14 @@ func (s *CampaignFlowImpl) deliverCampaignTestPreviewAttempt(
 	err = s.previewAttemptRepo.ClaimDelivery(claimCtx, attempt.ID)
 	claimCancel()
 	if err != nil {
-		return s.resolveCampaignTestPreviewTransitionError(
-			ctx,
-			attempt.ID,
-			attempt.CustomerID,
-			attempt.IdempotencyKey,
-			campaign,
-			platform,
-			recipient,
-			attempt.InputFingerprint,
-			metadata,
-			err,
-		)
+		lookupCtx, cancel := campaignTestPreviewContext(ctx)
+		defer cancel()
+		stored, lookupErr := s.previewAttemptRepo.ByIdempotencyKey(lookupCtx, attempt.CustomerID, attempt.IdempotencyKey)
+		if lookupErr != nil || stored == nil || stored.DeliveryState == models.CampaignReviewPreviewDeliveryNotStarted {
+			return nil, campaignTestPreviewAttemptError(attempt, campaignTestPreviewUnavailableCode,
+				"campaign test delivery could not be claimed; retry with the same key", errors.Join(err, lookupErr))
+		}
+		return s.resolveExistingCampaignTestPreviewAttempt(ctx, stored, campaign, platform, recipient, attempt.InputFingerprint, metadata)
 	}
 
 	contacted := false
@@ -800,6 +834,7 @@ func (s *CampaignFlowImpl) deliverCampaignTestPreviewAttempt(
 		send func(context.Context) error,
 	) (entered bool, sendErr error) {
 		if platform == models.CampaignPlatformSMS {
+			sendCtx = scheduler.WithSingleSMSSubmission(sendCtx)
 			if _, err := s.fetchAssignedLineNumber(sendCtx, campaign.CustomerID, campaign.Spec.LineNumber); err != nil {
 				return false, err
 			}
@@ -858,8 +893,8 @@ func previewPriceFactorEqual(a, b *float64) bool {
 }
 
 // failCampaignTestPreviewDelivery records whether provider code was entered.
-// An error before contact is a definite failure; anything after contact is
-// uncertain because the provider may already have accepted the message.
+// A definitive rejection is a failure even after contact. Other errors after
+// contact leave delivery uncertain because the provider may have accepted it.
 func (s *CampaignFlowImpl) failCampaignTestPreviewDelivery(
 	ctx context.Context,
 	attempt *models.CampaignReviewPreviewAttempt,
@@ -876,7 +911,7 @@ func (s *CampaignFlowImpl) failCampaignTestPreviewDelivery(
 	errorCode := campaignTestPreviewDeliveryFailCode
 	message := "campaign test delivery failed; the same request will not be sent again"
 	baseErr := hardErr
-	if contacted {
+	if contacted && !errors.Is(hardErr, scheduler.ErrSMSSubmissionRejected) {
 		deliveryState = models.CampaignReviewPreviewDeliveryUncertain
 		technicalCode = "DELIVERY_UNCERTAIN"
 		errorCode = campaignTestPreviewDeliveryUnsafeCode

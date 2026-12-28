@@ -44,7 +44,7 @@ func TestReviewTrackingPlaceholder(t *testing.T) {
 		{"https://example.com/%7Buid%7D", false}, {"https://example.com/?uid=123", false},
 	} {
 		t.Run(tc.value, func(t *testing.T) {
-			if got := reviewTrackingValid(tc.value); got != tc.want {
+			if got := reviewTrackingValid(tc.value, []string{"path", "query_value"}); got != tc.want {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
@@ -210,7 +210,7 @@ func TestReviewEvaluatesAllDeterministicRulesAfterMatch(t *testing.T) {
 	count := uint64(100001)
 	parts := 4
 	input := models.CampaignReviewInput{ReviewType: "regular", AccountUUID: "outside", Platform: models.CampaignPlatformSMS, TargetingMethod: "excel", RenderedBody: &body, DestinationTemplate: &dest, LinePriceFactor: &factor, SegmentFactor: &factor, NumAudience: &count, PartCount: &parts}
-	policy := &config.CampaignReviewPolicy{Version: "v1", Profile: config.CampaignReviewProfileDevelopment, RegularExemptAccountUUIDs: []string{}, Coefficient15ExemptAccountUUIDs: []string{}, AuthorizedShortenerHosts: []string{"jzbe.ir"}, Phrases: []string{"سپاه"}}
+	policy := &config.CampaignReviewPolicy{Version: "v1", Profile: config.CampaignReviewProfileDevelopment, Tracking: config.CampaignReviewTrackingPolicy{AllowedComponents: []string{"path", "query_value"}}, RegularExemptAccountUUIDs: []string{}, Coefficient15ExemptAccountUUIDs: []string{}, AuthorizedShortenerHosts: []string{"jzbe.ir"}, Phrases: []string{"سپاه"}}
 	result, _ := NewDeterministicCampaignRatingEngine(policy).Evaluate(context.Background(), input)
 	got := map[string]string{}
 	for _, c := range result.Criteria {
@@ -300,7 +300,7 @@ func TestReviewUnusablePolicyCannotPass(t *testing.T) {
 	input := models.CampaignReviewInput{ReviewType: "regular", PolicyVersion: "v1", AccountUUID: "exempt", Platform: models.CampaignPlatformSMS, TargetingMethod: models.CampaignAudienceTargetingSmart, ScheduleAt: &at, NumAudience: &count, PartCount: &parts, LinePriceFactor: &factor, SegmentFactor: &factor, RenderedBody: &body, DestinationTemplate: &destination}
 	for _, tc := range []struct{ name, version, profile string }{{"missing version", "", config.CampaignReviewProfileDevelopment}, {"template", "v1", config.CampaignReviewProfileTemplate}} {
 		t.Run(tc.name, func(t *testing.T) {
-			policy := &config.CampaignReviewPolicy{Version: tc.version, Profile: tc.profile, RegularExemptAccountUUIDs: []string{"exempt"}, Coefficient15ExemptAccountUUIDs: []string{}, AuthorizedShortenerHosts: []string{"jzbe.ir"}, Phrases: []string{}}
+			policy := &config.CampaignReviewPolicy{Version: tc.version, Profile: tc.profile, Tracking: config.CampaignReviewTrackingPolicy{AllowedComponents: []string{"path", "query_value"}}, RegularExemptAccountUUIDs: []string{"exempt"}, Coefficient15ExemptAccountUUIDs: []string{}, AuthorizedShortenerHosts: []string{"jzbe.ir"}, Phrases: []string{}}
 			result, _ := NewDeterministicCampaignRatingEngine(policy).Evaluate(context.Background(), input)
 			if result.Decision == models.ReviewPass || result.DeterministicComplete {
 				t.Fatalf("unusable policy passed: %+v", result)
@@ -317,7 +317,7 @@ func TestReviewPolicyVersionMustMatchFrozenInput(t *testing.T) {
 	body := "https://jzbe.ir/a"
 	destination := "https://example.com/{uid}"
 	input := models.CampaignReviewInput{ReviewType: "regular", AccountUUID: "exempt", Platform: models.CampaignPlatformSMS, TargetingMethod: models.CampaignAudienceTargetingSmart, ScheduleAt: &at, NumAudience: &count, PartCount: &parts, LinePriceFactor: &factor, SegmentFactor: &factor, RenderedBody: &body, DestinationTemplate: &destination}
-	policy := &config.CampaignReviewPolicy{Version: "v1", Profile: config.CampaignReviewProfileDevelopment, RegularExemptAccountUUIDs: []string{"exempt"}, Coefficient15ExemptAccountUUIDs: []string{}, AuthorizedShortenerHosts: []string{"jzbe.ir"}, Phrases: []string{"unrelated phrase"}}
+	policy := &config.CampaignReviewPolicy{Version: "v1", Profile: config.CampaignReviewProfileDevelopment, Tracking: config.CampaignReviewTrackingPolicy{AllowedComponents: []string{"path", "query_value"}}, RegularExemptAccountUUIDs: []string{"exempt"}, Coefficient15ExemptAccountUUIDs: []string{}, AuthorizedShortenerHosts: []string{"jzbe.ir"}, Phrases: []string{"unrelated phrase"}}
 	for _, tc := range []struct {
 		version string
 		want    models.ReviewDecision
@@ -404,7 +404,7 @@ func TestPreviewAppliesDestinationAndRetainedRules(t *testing.T) {
 	factor := 1.5
 	parts := 4
 	input := models.CampaignReviewInput{ReviewType: "preview", PolicyVersion: "v1", AccountUUID: "other", Platform: models.CampaignPlatformSMS, RenderedBody: &body, DestinationTemplate: &destination, LinePriceFactor: &factor, SegmentFactor: &factor, PartCount: &parts}
-	policy := &config.CampaignReviewPolicy{Version: "v1", Profile: config.CampaignReviewProfileDevelopment, Coefficient15ExemptAccountUUIDs: []string{}, AuthorizedShortenerHosts: []string{"jzbe.ir"}, Phrases: []string{"سپاه"}}
+	policy := &config.CampaignReviewPolicy{Version: "v1", Profile: config.CampaignReviewProfileDevelopment, Tracking: config.CampaignReviewTrackingPolicy{AllowedComponents: []string{"path", "query_value"}}, Coefficient15ExemptAccountUUIDs: []string{}, AuthorizedShortenerHosts: []string{"jzbe.ir"}, Phrases: []string{"سپاه"}}
 	result, _ := NewDeterministicCampaignRatingEngine(policy).Evaluate(context.Background(), input)
 	got := map[string]string{}
 	for _, c := range result.Criteria {
@@ -422,5 +422,18 @@ func TestPreviewAppliesDestinationAndRetainedRules(t *testing.T) {
 	}
 	if result.AIEligible {
 		t.Fatal("matched preview must skip AI")
+	}
+}
+
+func TestR06UsesOnlyAllowedTrackingComponents(t *testing.T) {
+	for _, tc := range []struct{ allowed, link, want string }{
+		{"path", "https://example.com/{uid}", "clear"}, {"path", "https://example.com/?ref={uid}", "matched"},
+		{"query_value", "https://example.com/{uid}", "matched"}, {"query_value", "https://example.com/?ref={uid}", "clear"},
+		{"query_value", "https://example.com/?{uid}=x", "matched"}, {"path", "https://example.com/%7Buid%7D", "matched"},
+	} {
+		r := deterministicReviewRules{input: models.CampaignReviewInput{DestinationTemplate: &tc.link}, policyUsable: true, policy: &config.CampaignReviewPolicy{Tracking: config.CampaignReviewTrackingPolicy{AllowedComponents: []string{tc.allowed}}}}
+		if got := r.evaluateR06(); got != tc.want {
+			t.Errorf("%s %s: %s", tc.allowed, tc.link, got)
+		}
 	}
 }

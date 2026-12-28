@@ -587,8 +587,8 @@ func (s *AdminCampaignFlowImpl) ApproveCampaign(
 	campaign, customer, err := s.approveCampaign(ctx, campaignApprovalInput{
 		campaignID: req.CampaignID,
 		comment:    req.Comment,
-		source:     "admin_campaign_approve",
-		operation:  "approve_campaign_budget_consume",
+		source:     models.CampaignApprovalAdminSource,
+		operation:  models.CampaignApprovalDebitOperation,
 	})
 	if err != nil {
 		logAdminAction(ctx, s.auditRepo, models.AuditActionAdminCampaignApproved, "Admin approved campaign", false, nil, map[string]any{
@@ -793,7 +793,7 @@ func (s *AdminCampaignFlowImpl) approveCampaign(
 			if err := s.resolveReviewForApproval(txCtx, campaign, input.review, approvedAt, amount); err != nil {
 				return err
 			}
-		} else if err := s.supersedeOpenReview(txCtx, campaign, approvedAt); err != nil {
+		} else if err := supersedeOpenReview(txCtx, s.reviewRepo, campaign, approvedAt); err != nil {
 			return err
 		}
 
@@ -1086,7 +1086,7 @@ func (s *AdminCampaignFlowImpl) RejectCampaign(
 			return err
 		}
 
-		if err := s.supersedeOpenReview(txCtx, campaign, utils.UTCNow()); err != nil {
+		if err := supersedeOpenReview(txCtx, s.reviewRepo, campaign, utils.UTCNow()); err != nil {
 			return err
 		}
 		campaign.Status = models.CampaignStatusRejected
@@ -1358,14 +1358,7 @@ func (s *AdminCampaignFlowImpl) CancelCampaign(
 			}
 		} else {
 			// Find the debit (fee) transaction created when campaign was approved.
-			debitTxs, err := s.transactionRepo.ByFilter(txCtx, models.TransactionFilter{
-				CustomerID: &campaign.CustomerID,
-				CampaignID: &campaign.ID,
-				Source:     utils.ToPtr("admin_campaign_approve"),
-				Operation:  utils.ToPtr("approve_campaign_budget_consume"),
-				Type:       utils.ToPtr(models.TransactionTypeFee),
-				Status:     utils.ToPtr(models.TransactionStatusCompleted),
-			}, "id DESC", 0, 0)
+			debitTxs, err := s.transactionRepo.ByFilter(txCtx, models.CampaignApprovalDebitFilter(campaign.CustomerID, campaign.ID), "id DESC", 0, 0)
 			if err != nil {
 				return err
 			}
@@ -1442,6 +1435,9 @@ func (s *AdminCampaignFlowImpl) CancelCampaign(
 			}
 		}
 
+		if err := supersedeOpenReview(txCtx, s.reviewRepo, campaign, utils.UTCNow()); err != nil {
+			return err
+		}
 		campaign.Status = models.CampaignStatusCancelledByAdmin
 		campaign.Comment = &req.Comment
 		campaign.UpdatedAt = utils.ToPtr(utils.UTCNow())

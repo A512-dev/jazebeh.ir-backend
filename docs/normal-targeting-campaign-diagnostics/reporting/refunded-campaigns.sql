@@ -87,7 +87,7 @@ LEFT JOIN LATERAL (
       AND charge.created_at <= r.created_at
       AND (
           (charge.type = 'fee'
-           AND charge.metadata ->> 'source' = 'admin_campaign_approve'
+           AND charge.metadata ->> 'source' IN ('admin_campaign_approve', 'campaign_review_auto_approve')
            AND charge.metadata ->> 'operation' = 'approve_campaign_budget_consume')
           OR
           (charge.type = 'freeze'

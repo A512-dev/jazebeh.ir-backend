@@ -9,6 +9,25 @@ import (
 	"unicode/utf8"
 )
 
+const CampaignReviewPreviewTimeoutInvalid = "PREVIEW_TIMEOUT_INVALID"
+
+func (c CampaignReviewConfig) PreviewTimeoutInvalid() bool {
+	for _, d := range c.Diagnostics {
+		if d.Code == CampaignReviewPreviewTimeoutInvalid {
+			return true
+		}
+	}
+	return false
+}
+
+// EffectiveTestTimeout keeps replay and recovery available when new previews are disabled.
+func (c CampaignReviewConfig) EffectiveTestTimeout() time.Duration {
+	if c.PreviewTimeoutInvalid() {
+		return 120 * time.Second
+	}
+	return c.TestTimeout
+}
+
 // CampaignReviewDiagnostic is safe to log and persist; it contains no file
 // contents, paths, credentials, or provider responses.
 type CampaignReviewDiagnostic struct {
@@ -81,7 +100,7 @@ func campaignReviewDiagnostics(cfg *ProductionConfig, promptErr, policyErr error
 		}
 	}
 	if review.TestEnabled && (review.TestTimeout <= 0 || invalidReviewDuration("CAMPAIGN_REVIEW_TEST_TIMEOUT") || (review.AI.OpenAI.Timeout > 0 && cfg.SMS.Timeout > 0 && review.TestTimeout <= review.AI.OpenAI.Timeout+cfg.SMS.Timeout) || (cfg.Server.WriteTimeout > 0 && review.TestTimeout >= cfg.Server.WriteTimeout)) {
-		add("AI_CONFIGURATION_INVALID", "CAMPAIGN_REVIEW_TEST_TIMEOUT must exceed the AI and SMS timeouts and remain below the server write timeout")
+		add(CampaignReviewPreviewTimeoutInvalid, "CAMPAIGN_REVIEW_TEST_TIMEOUT must exceed the AI and SMS timeouts and remain below the server write timeout")
 	}
 	return result
 }

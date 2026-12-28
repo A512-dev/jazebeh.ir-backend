@@ -145,36 +145,37 @@ const CampaignReviewUnknownText = "\ufff0"
 // approval verify that the campaign it reviewed is still the campaign it is
 // being asked to approve.
 type CampaignReviewInput struct {
-	PreparationDiagnostics []CampaignReviewStageError `json:"preparation_diagnostics,omitempty"`
-	ReviewType             string                     `json:"review_type,omitempty"`
-	AccountUUID            string                     `json:"account_uuid,omitempty"`
-	PartialRenderedBody    *string                    `json:"partial_rendered_body,omitempty"`
-	RenderedBody           *string                    `json:"rendered_body,omitempty"`
-	DestinationTemplate    *string                    `json:"destination_template,omitempty"`
-	ShortenerHost          *string                    `json:"shortener_host,omitempty"`
-	LinePriceFactor        *float64                   `json:"line_price_factor,omitempty"`
-	SegmentFactor          *float64                   `json:"segment_factor,omitempty"`
-	PartCount              *int                       `json:"part_count,omitempty"`
-	PolicyVersion          string                     `json:"policy_version,omitempty"`
-	CampaignID             uint                       `json:"campaign_id"`
-	CampaignUUID           string                     `json:"campaign_uuid"`
-	CustomerID             uint                       `json:"customer_id"`
-	BundleID               *uint                      `json:"bundle_id,omitempty"`
-	Platform               string                     `json:"platform"`
-	Phase                  CampaignPhase              `json:"phase"`
-	TargetingMethod        string                     `json:"targeting_method"`
-	Title                  string                     `json:"title"`
-	Content                string                     `json:"content"`
-	AdLink                 *string                    `json:"ad_link,omitempty"`
-	Level1                 *string                    `json:"level1,omitempty"`
-	Level2s                []string                   `json:"level2s,omitempty"`
-	Level3s                []string                   `json:"level3s,omitempty"`
-	Tags                   []string                   `json:"tags,omitempty"`
-	ScheduleAt             *time.Time                 `json:"schedule_at,omitempty"`
-	NumAudience            *uint64                    `json:"num_audience,omitempty"`
-	Budget                 *uint64                    `json:"budget,omitempty"`
-	TotalCost              uint64                     `json:"total_cost"`
-	AccountType            string                     `json:"account_type,omitempty"`
+	DestinationPolicyBrands []string                   `json:"destination_policy_brands,omitempty"`
+	PreparationDiagnostics  []CampaignReviewStageError `json:"preparation_diagnostics,omitempty"`
+	ReviewType              string                     `json:"review_type,omitempty"`
+	AccountUUID             string                     `json:"account_uuid,omitempty"`
+	PartialRenderedBody     *string                    `json:"partial_rendered_body,omitempty"`
+	RenderedBody            *string                    `json:"rendered_body,omitempty"`
+	DestinationTemplate     *string                    `json:"destination_template,omitempty"`
+	ShortenerHost           *string                    `json:"shortener_host,omitempty"`
+	LinePriceFactor         *float64                   `json:"line_price_factor,omitempty"`
+	SegmentFactor           *float64                   `json:"segment_factor,omitempty"`
+	PartCount               *int                       `json:"part_count,omitempty"`
+	PolicyVersion           string                     `json:"policy_version,omitempty"`
+	CampaignID              uint                       `json:"campaign_id"`
+	CampaignUUID            string                     `json:"campaign_uuid"`
+	CustomerID              uint                       `json:"customer_id"`
+	BundleID                *uint                      `json:"bundle_id,omitempty"`
+	Platform                string                     `json:"platform"`
+	Phase                   CampaignPhase              `json:"phase"`
+	TargetingMethod         string                     `json:"targeting_method"`
+	Title                   string                     `json:"title"`
+	Content                 string                     `json:"content"`
+	AdLink                  *string                    `json:"ad_link,omitempty"`
+	Level1                  *string                    `json:"level1,omitempty"`
+	Level2s                 []string                   `json:"level2s,omitempty"`
+	Level3s                 []string                   `json:"level3s,omitempty"`
+	Tags                    []string                   `json:"tags,omitempty"`
+	ScheduleAt              *time.Time                 `json:"schedule_at,omitempty"`
+	NumAudience             *uint64                    `json:"num_audience,omitempty"`
+	Budget                  *uint64                    `json:"budget,omitempty"`
+	TotalCost               uint64                     `json:"total_cost"`
+	AccountType             string                     `json:"account_type,omitempty"`
 }
 
 // CampaignReviewCriterion records one rule outcome without treating missing
@@ -776,7 +777,13 @@ func (r *CampaignReview) MarkSuperseded(at time.Time) error {
 	if r.Progress == CampaignReviewProgressSuperseded {
 		return nil
 	}
-	return r.complete(CampaignReviewProgressSuperseded, at)
+	if err := r.complete(CampaignReviewProgressSuperseded, at); err != nil {
+		return err
+	}
+	if r.ApprovalProgress != nil && *r.ApprovalProgress == CampaignReviewApprovalInProgress {
+		r.ApprovalProgress = nil
+	}
+	return nil
 }
 
 func (r *CampaignReview) complete(progress CampaignReviewProgress, at time.Time) error {

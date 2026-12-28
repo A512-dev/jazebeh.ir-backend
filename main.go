@@ -689,18 +689,15 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	)
 	if reviewFlow, ok := campaignReviewFlow.(*businessflow.CampaignReviewFlowImpl); ok {
 		reviewFlow.SetConfigurationDiagnostics(cfg.CampaignReview.Diagnostics)
-		version := ""
-		if cfg.CampaignReview.Policy != nil {
-			version = cfg.CampaignReview.Policy.Version
-		}
 		if flow, ok := campaignFlow.(*businessflow.CampaignFlowImpl); ok {
-			reviewFlow.SetReviewFactSources(version, flow.ReviewBilledFactors)
+			reviewFlow.SetReviewFactSources(cfg.CampaignReview.Policy, flow.ReviewBilledFactors)
 		}
 	}
 	if flow, ok := campaignFlow.(*businessflow.CampaignFlowImpl); ok {
 		flow.SetMockExternalServices(cfg.MockExternal, mockShortLinkDomain)
-		flow.SetCampaignReviewFlow(campaignReviewFlow)
-		flow.SetCampaignReviewPreviewGate(cfg.CampaignReview.TestEnabled, campaignReviewPreviewRepo)
+		flow.SetCampaignReviewFlow(campaignReviewFlow, cfg.CampaignReview.Enabled)
+		flow.SetCampaignReviewRepository(campaignReviewRepo)
+		flow.SetCampaignReviewPreviewGate(cfg.CampaignReview, campaignReviewPreviewRepo)
 	}
 	smartTargetingFlow := businessflow.NewSmartTargetingFlow(
 		campaignRepo,
@@ -831,7 +828,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	)
 	if flow, ok := adminCampaignFlow.(*businessflow.AdminCampaignFlowImpl); ok {
 		flow.SetCampaignReviewRepository(campaignReviewRepo)
-		if reviewFlow, ok := campaignReviewFlow.(*businessflow.CampaignReviewFlowImpl); ok {
+		if reviewFlow, ok := campaignReviewFlow.(*businessflow.CampaignReviewFlowImpl); ok && cfg.CampaignReview.Enabled {
 			reviewFlow.SetApprover(businessflow.NewCampaignReviewApprover(
 				baleAdminNotifier,
 				flow,
@@ -956,9 +953,13 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		smartTargetingCapacityFlow,
 		bundleActionFlow,
 		campaignAudienceReportJobFlow,
-		cfg.CampaignReview.TestTimeout,
+		cfg.CampaignReview.EffectiveTestTimeout(),
 	)
 	transactionInvoicePDFFlow := businessflow.NewTransactionInvoicePDFFlow(transactionInvoicePDFRepo, transactionInvoicePDFRuntime.Store(), transactionInvoicePDFRuntime.Renderer(), transactionInvoiceFlow)
+	stopFuncs = append(stopFuncs, scheduler.StartCampaignReviewRecovery(context.Background(), func(ctx context.Context, now time.Time) error {
+		regularBefore, previewBefore := businessflow.CampaignReviewRecoveryCutoffs(now, cfg.CampaignReview.EffectiveTestTimeout())
+		return repository.RecoverInterruptedCampaignReviews(ctx, db, regularBefore, previewBefore)
+	}))
 	stopFuncs = append(stopFuncs, scheduler.StartTransactionInvoicePDFCleanup(context.Background(), transactionInvoicePDFFlow))
 	paymentHandler := handlers.NewPaymentHandler(
 		paymentFlow,

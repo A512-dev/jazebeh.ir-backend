@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -16,6 +17,32 @@ const (
 	defaultSMSProviderName = models.SMSProviderPayamSMS
 	payamSMSBatchSize      = 200
 )
+
+// ErrSMSSubmissionRejected identifies a definitive negative acknowledgement.
+var ErrSMSSubmissionRejected = errors.New("SMS submission rejected")
+
+type singleSMSSubmissionKey struct{}
+
+// WithSingleSMSSubmission limits provider send requests for one claimed preview.
+// Token acquisition and status reads retain their own retry policies.
+func WithSingleSMSSubmission(ctx context.Context) context.Context {
+	return context.WithValue(ctx, singleSMSSubmissionKey{}, true)
+}
+
+func singleSMSSubmission(ctx context.Context) bool {
+	return ctx.Value(singleSMSSubmissionKey{}) == true
+}
+
+func doSMSSubmission(client *http.Client, req *http.Request) (*http.Response, error) {
+	if singleSMSSubmission(req.Context()) {
+		// 307 and 308 redirects can replay a POST with its original body.
+		oneShot := *client
+		oneShot.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		req.GetBody = nil
+		return oneShot.Do(req)
+	}
+	return client.Do(req)
+}
 
 // SMSProvider decouples the scheduler from an individual SMS gateway. The
 // scheduler owns durable tracking IDs; providers own protocol-specific IDs and

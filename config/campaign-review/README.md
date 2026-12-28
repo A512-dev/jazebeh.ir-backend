@@ -43,7 +43,7 @@ CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT=/etc/yamata/campaign-review/system-prompt.txt
 | `CAMPAIGN_REVIEW_ENABLED` | Runs automatic review for finalized campaigns. Enabled by default in development/staging; disabled by default in production. |
 | `CAMPAIGN_REVIEW_TEST_ENABLED` | Enables the guarded test/preview path. Enabled by default in development/staging; disabled by default in production. |
 | `CAMPAIGN_REVIEW_POLICY_FILE` | Manifest path. Required whenever either enforcement gate is enabled. |
-| `CAMPAIGN_REVIEW_TEST_TIMEOUT` | Total preview timeout. Must exceed the AI plus SMS timeouts, because the endpoint passes it through to both stages. |
+| `CAMPAIGN_REVIEW_TEST_TIMEOUT` | Total preview timeout. Must exceed the AI plus SMS timeouts, and stay below the server write timeout. An invalid value blocks new preview deliveries and leaves finalized review available. |
 | `CAMPAIGN_REVIEW_AI_SYSTEM_PROMPT` | Path to the prompt text. Required when AI is enabled against live services or either enforcement gate is on; an optional startup falls back to that literal filename and treats a missing file as unconfigured. |
 | `CAMPAIGN_REVIEW_AI_TRANSPORT` | `mock` or `live`; defaults to mock in development/staging and live in production. Staging live mode affects campaign review only and requires a separately restricted egress proxy. |
 | `CAMPAIGN_REVIEW_CONFIG_DIR` | Host-only Compose variable for the bundle source; defaults to `/etc/yamata/campaign-review`. Compose creates the host directory if it is missing, then mounts it read-only at that same container path. An empty bundle produces configuration diagnostics when review is enabled. |
@@ -91,7 +91,7 @@ so keep the manifest, phrase file and prompt together when copying a bundle.
 | `tracking.allowed_components` | Where the placeholder may appear: `path` or `query_value`. Hostname and fragment occurrences, plain `uid` text and fixed identifiers do not qualify. |
 | `prohibited_phrases.file` | Path to the phrase file, relative to the manifest directory. |
 | `prohibited_phrases.version` | Identity of the installed phrase list. `REPLACE_ME` is rejected outside the template profile. |
-| `brand_domains` | Normalized brand name to an array of verified hostnames. An empty map means no relationship can be confirmed, so a destination yields no positive brand relationship (S04 mismatch). |
+| `brand_domains` | Normalized brand name to an array of exact destination hostnames. S04 clears a reported relationship only when the mentioned brand is mapped to that host. Subdomains require their own entries. An empty map means no relationship can be confirmed, so a destination yields no positive brand relationship (S04 mismatch). |
 
 ## Prohibited phrase file format
 

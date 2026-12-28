@@ -118,19 +118,25 @@ func ScoreCampaignReviewFindings(
 	}
 	score.Criteria = append(score.Criteria, s03)
 
+	var verified []string
+	for _, brand := range findings.Brands.DestinationBrands {
+		if reviewContains(input.DestinationPolicyBrands, strings.TrimSpace(brand)) && reviewContains(mentioned, brand) {
+			verified = append(verified, brand)
+		}
+	}
 	s04 := models.CampaignReviewCriterion{
 		Code:        "S04",
 		Source:      CampaignReviewCriterionSourceCode,
 		Status:      CampaignReviewCriterionStatusClear,
 		Description: campaignReviewAICriterionDescription("S04"),
-		Evidence:    strings.Join(findings.Brands.DestinationBrands, ", "),
+		Evidence:    strings.Join(verified, ", "),
 	}
 	hasDestination := input.DestinationTemplate != nil && strings.TrimSpace(*input.DestinationTemplate) != ""
 	switch {
 	case !hasDestination:
 		s04.Status = CampaignReviewCriterionStatusNotApplicable
 		s04.Evidence = ""
-	case len(findings.Brands.DestinationBrands) > 0:
+	case len(verified) > 0:
 		// At least one mentioned brand is verified for the destination.
 	case findings.Brands.RelationshipUnknown:
 		s04.Status = CampaignReviewCriterionStatusMatched

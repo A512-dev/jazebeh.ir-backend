@@ -525,3 +525,34 @@ func payamTestResponse(req *http.Request, statusCode int, body string) *http.Res
 		Request:    req,
 	}
 }
+
+func TestPayamClaimedPreviewMakesOneSubmission(t *testing.T) {
+	for _, outcome := range []string{"response lost", "unauthorized", "redirect"} {
+		t.Run(outcome, func(t *testing.T) {
+			submits := 0
+			client := newHTTPPayamSMSClientWithClient(config.PayamSMSConfig{TokenURL: "https://example.test/token", RootAccessToken: "test"}, &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path == "/token" {
+					return payamTestResponse(req, 200, `{"access_token":"test"}`), nil
+				}
+				submits++
+				if submits > 1 {
+					return nil, errors.New("unexpected second submission")
+				}
+				switch outcome {
+				case "response lost":
+					return nil, errors.New("connection reset by peer")
+				case "unauthorized":
+					return payamTestResponse(req, 401, ""), nil
+				default:
+					resp := payamTestResponse(req, 307, "")
+					resp.Header.Set("Location", "/other")
+					return resp, nil
+				}
+			})})
+			result, err := client.SendBatch(WithSingleSMSSubmission(context.Background()), "sender", []PayamSMSItem{{TrackingID: "track"}})
+			if err == nil || submits != 1 || result.AttemptCount != 1 {
+				t.Fatalf("submissions=%d attempts=%d error=%v", submits, result.AttemptCount, err)
+			}
+		})
+	}
+}

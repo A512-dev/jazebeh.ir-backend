@@ -3,6 +3,7 @@ package router
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -21,12 +22,15 @@ func TestDevelopmentCORSPreflight(t *testing.T) {
 		req := httptest.NewRequest(http.MethodOptions, "/api/v1/example", nil)
 		req.Header.Set("Origin", tc.origin)
 		req.Header.Set("Access-Control-Request-Method", "POST")
-		req.Header.Set("Access-Control-Request-Headers", "authorization,content-type")
+		req.Header.Set("Access-Control-Request-Headers", "authorization,content-type,idempotency-key")
 		resp, err := r.app.Test(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		_ = resp.Body.Close()
+		if tc.allowed && !strings.Contains(strings.ToLower(resp.Header.Get("Access-Control-Allow-Headers")), "idempotency-key") {
+			t.Errorf("preflight disallowed Idempotency-Key for %s", tc.origin)
+		}
 		if got := resp.Header.Get("Access-Control-Allow-Origin"); (got == tc.origin) != tc.allowed {
 			t.Errorf("origin %s: allow origin %q", tc.origin, got)
 		}

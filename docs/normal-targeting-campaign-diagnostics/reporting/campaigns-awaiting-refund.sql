@@ -40,7 +40,7 @@ latest_charge AS (
         metadata
     FROM campaign_charges
     WHERE (type = 'fee'
-           AND source = 'admin_campaign_approve'
+           AND source IN ('admin_campaign_approve', 'campaign_review_auto_approve')
            AND operation = 'approve_campaign_budget_consume')
        OR (type = 'freeze'
            AND source = 'campaign_update'
