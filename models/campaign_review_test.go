@@ -948,3 +948,15 @@ func TestCampaignReviewInputMatchesCampaign(t *testing.T) {
 func reviewDecisionPtr(decision ReviewDecision) *ReviewDecision {
 	return &decision
 }
+
+func TestSupersededReviewReleasesApprovalClaim(t *testing.T) {
+	now := time.Now().UTC()
+	progress := CampaignReviewApprovalInProgress
+	r := CampaignReview{Progress: CampaignReviewProgressProcessing, ApprovalProgress: &progress}
+	if err := r.MarkSuperseded(now); err != nil {
+		t.Fatal(err)
+	}
+	if r.Progress != CampaignReviewProgressSuperseded || r.ApprovalProgress != nil || r.CompletedAt == nil {
+		t.Fatalf("superseded review retains open work: %+v", r)
+	}
+}
