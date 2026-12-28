@@ -101,7 +101,7 @@ func (p *persiaFavaSMSProvider) request(ctx context.Context, path string, values
 		return nil, nil, 0, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := p.client.Do(req)
+	resp, err := doSMSSubmission(p.client, req)
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -156,15 +156,18 @@ func (p *persiaFavaSMSProvider) SendPersiaFavaBatch(ctx context.Context, sender 
 		return out, err
 	}
 	var response struct {
-		Result bool     `json:"result"`
+		Result *bool    `json:"result"`
 		List   []string `json:"list"`
 		Error  string   `json:"error"`
 	}
 	if err = json.Unmarshal(body, &response); err != nil {
 		return out, errors.New("invalid PersiaFava send response")
 	}
-	if !response.Result {
-		return out, fmt.Errorf("PersiaFava send rejected: %s", safePersiaFavaError(response.Error))
+	if response.Result == nil {
+		return out, errors.New("missing PersiaFava send result")
+	}
+	if !*response.Result {
+		return out, fmt.Errorf("%w: PersiaFava: %s", ErrSMSSubmissionRejected, safePersiaFavaError(response.Error))
 	}
 	if len(response.List) != len(items) {
 		return out, errors.New("PersiaFava send response count mismatch; outcome uncertain")
