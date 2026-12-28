@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -42,6 +43,9 @@ type CampaignReviewApprover interface {
 	ApproveReviewedCampaign(ctx context.Context, campaign *models.Campaign, review *models.CampaignReview) error
 }
 
+// PreparedCampaignReview evaluates a persisted snapshot after finalization commits.
+type PreparedCampaignReview func(context.Context) (*models.CampaignReview, error)
+
 // CampaignReviewFlow runs the staged review of a finalized campaign. It creates
 // the campaign's single review row, runs the algorithmic stage, runs the AI
 // stage only when the code stage permits it, aggregates the code-owned final
@@ -49,6 +53,7 @@ type CampaignReviewApprover interface {
 // approved, complete result ends in manual review; the flow never approves a
 // campaign on its own.
 type CampaignReviewFlow interface {
+	PrepareFinalizedCampaignReview(context.Context, *models.Campaign, uint64) (PreparedCampaignReview, error)
 	// ReviewFinalizedCampaign evaluates a campaign that is waiting for
 	// approval. totalCost is the frozen budget the finalization reserved,
 	// because campaigns persist the audience and budget but not the finalized
@@ -69,13 +74,17 @@ type CampaignReviewFlowImpl struct {
 	aiReviewer    services.CampaignReviewAIReviewer
 	approver      CampaignReviewApprover
 	diagnostics   []config.CampaignReviewDiagnostic
+	brandDomains  map[string][]string
 	policyVersion string
 	priceFacts    func(context.Context, uint) (*float64, *float64)
 }
 
 // SetReviewFactSources configures immutable policy identity and access to billed factors.
-func (s *CampaignReviewFlowImpl) SetReviewFactSources(version string, prices func(context.Context, uint) (*float64, *float64)) {
-	s.policyVersion = version
+func (s *CampaignReviewFlowImpl) SetReviewFactSources(policy *config.CampaignReviewPolicy, prices func(context.Context, uint) (*float64, *float64)) {
+	if policy != nil {
+		s.policyVersion = policy.Version
+		s.brandDomains = policy.BrandDomains
+	}
 	s.priceFacts = prices
 }
 
@@ -133,6 +142,19 @@ func (s *CampaignReviewFlowImpl) ReviewFinalizedCampaign(
 	campaign *models.Campaign,
 	totalCost uint64,
 ) (*models.CampaignReview, error) {
+	run, err := s.PrepareFinalizedCampaignReview(ctx, campaign, totalCost)
+	if errors.Is(err, repository.ErrCampaignReviewAlreadyExists) {
+		return s.reviewRepo.ByCampaignID(ctx, campaign.ID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return run(ctx)
+}
+
+// PrepareFinalizedCampaignReview persists the frozen review in the caller's
+// transaction. Only the successful creator receives work to run after commit.
+func (s *CampaignReviewFlowImpl) PrepareFinalizedCampaignReview(ctx context.Context, campaign *models.Campaign, totalCost uint64) (PreparedCampaignReview, error) {
 	if s == nil || s.reviewRepo == nil || s.campaignRepo == nil || s.customerRepo == nil {
 		return nil, ErrCampaignReviewUnavailable
 	}
@@ -152,12 +174,17 @@ func (s *CampaignReviewFlowImpl) ReviewFinalizedCampaign(
 		return nil, err
 	}
 	if err := s.reviewRepo.Create(ctx, review); err != nil {
-		if errors.Is(err, repository.ErrCampaignReviewAlreadyExists) {
-			return s.reviewRepo.ByCampaignID(ctx, campaign.ID)
+		if errors.Is(err, repository.ErrCampaignReviewNotPending) {
+			return nil, ErrCampaignNotWaitingForApproval
 		}
 		return nil, err
 	}
+	return func(runCtx context.Context) (*models.CampaignReview, error) {
+		return s.evaluatePreparedReview(runCtx, campaign, review, input)
+	}, nil
+}
 
+func (s *CampaignReviewFlowImpl) evaluatePreparedReview(ctx context.Context, campaign *models.Campaign, review *models.CampaignReview, input models.CampaignReviewInput) (*models.CampaignReview, error) {
 	codeResult, err := s.runAlgorithmicStage(ctx, review, input)
 	if err != nil {
 		return review, err
@@ -180,7 +207,7 @@ func (s *CampaignReviewFlowImpl) ReviewFinalizedCampaign(
 	if !approved {
 		return review, nil
 	}
-	return review, s.approveIfEligible(ctx, review, campaign, totalCost)
+	return review, s.approveIfEligible(ctx, review, campaign, input.TotalCost)
 }
 
 // campaignReviewRenderedBodyPartCount counts the exact delivered preview body.
@@ -592,6 +619,18 @@ func (s *CampaignReviewFlowImpl) reviewInput(
 	accountUUID := ""
 	if customer.UUID != uuid.Nil {
 		accountUUID = customer.UUID.String()
+	}
+	if input.DestinationTemplate != nil {
+		destination, err := url.Parse(strings.TrimSpace(*input.DestinationTemplate))
+		if err == nil && (destination.Scheme == "http" || destination.Scheme == "https") {
+			host := strings.TrimSuffix(strings.ToLower(destination.Hostname()), ".")
+			for brand, hosts := range s.brandDomains {
+				if slices.Contains(hosts, host) {
+					input.DestinationPolicyBrands = append(input.DestinationPolicyBrands, brand)
+				}
+			}
+			slices.Sort(input.DestinationPolicyBrands)
+		}
 	}
 	input.PolicyVersion = s.policyVersion
 	input.LinePriceFactor = lineFactor
