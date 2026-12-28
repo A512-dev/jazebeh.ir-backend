@@ -8,6 +8,7 @@ import (
 
 	"github.com/amirphl/Yamata-no-Orochi/app/dto"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
+	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -46,6 +47,12 @@ func TestPaymentAmountValidation(t *testing.T) {
 		for _, amount := range amounts {
 			valid := amount >= 1000 && amount <= request.limit
 			err := request.validate(amount)
+			if request.name == "receipt" && amount > request.limit {
+				fields, ok := err.(validator.ValidationErrors)
+				if !ok || len(fields) != 1 || getValidationErrorMessage(fields[0]) != fmt.Sprintf("Amount must be at most %d tomans", request.limit) {
+					t.Fatalf("unexpected receipt amount validation: %v", err)
+				}
+			}
 			if (err == nil) != valid {
 				t.Errorf("%s amount %d: valid=%t, error=%v", request.name, amount, valid, err)
 			}
