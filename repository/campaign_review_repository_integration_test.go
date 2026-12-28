@@ -790,7 +790,7 @@ CREATE TABLE campaigns (
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 INSERT INTO campaigns (id, status, total_cost, budget)
-SELECT generate_series, 'initiated', 1000, 1000 FROM generate_series(1, 10);`).Error; err != nil {
+SELECT generate_series, 'waiting-for-approval', 1000, 1000 FROM generate_series(1, 10);`).Error; err != nil {
 		t.Fatalf("create campaign integration tables: %v", err)
 	}
 
@@ -862,5 +862,166 @@ func campaignReviewIntegrationInput(campaignID uint) models.CampaignReviewInput 
 		Title:               "Integration campaign",
 		Content:             "Integration content",
 		TotalCost:           1000,
+	}
+}
+
+func TestCampaignReviewRecoveryIntegration(t *testing.T) {
+	dsn := os.Getenv("YAMATA_CAMPAIGN_REVIEW_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("YAMATA_CAMPAIGN_REVIEW_TEST_POSTGRES_DSN is not set")
+	}
+	db := newCampaignReviewIntegrationDB(t, dsn)
+	ctx := context.Background()
+	reviews := NewCampaignReviewRepository(db)
+	now := time.Now().UTC()
+	rollback := errors.New("finalization failed")
+	err := WithTransaction(ctx, db, func(txCtx context.Context) error {
+		review, err := models.NewCampaignReview(campaignReviewIntegrationInput(3), now)
+		if err != nil {
+			return err
+		}
+		if err := reviews.Create(txCtx, review); err != nil {
+			return err
+		}
+		return rollback
+	})
+	if !errors.Is(err, rollback) {
+		t.Fatalf("finalization rollback: %v", err)
+	}
+	if _, err := reviews.ByCampaignID(ctx, 3); !errors.Is(err, ErrCampaignReviewNotFound) {
+		t.Fatalf("review survived rollback: %v", err)
+	}
+	stale := createCampaignReview(t, reviews, campaignReviewIntegrationInput(1), now.Add(-time.Hour))
+	if ok, err := reviews.ClaimApproval(ctx, 1, now.Add(-time.Hour)); err != nil || !ok {
+		t.Fatalf("claim approval: %v, %v", ok, err)
+	}
+	createCampaignReview(t, reviews, campaignReviewIntegrationInput(2), now)
+	tests := []struct {
+		key, prep, review, delivery        string
+		fresh                              bool
+		wantPrep, wantReview, wantDelivery string
+	}{
+		{"preparing", "pending", "pending", "not_started", false, "failed", "failed", "not_started"},
+		{"prepared", "completed", "pending", "not_started", false, "completed", "failed", "not_started"},
+		{"reviewing", "completed", "processing", "not_started", false, "completed", "failed", "not_started"},
+		{"sending", "completed", "completed", "claimed", false, "completed", "completed", "uncertain"},
+		{"resumable", "completed", "completed", "not_started", false, "completed", "completed", "not_started"},
+		{"long-request", "completed", "processing", "not_started", false, "completed", "processing", "not_started"},
+		{"recent", "completed", "processing", "not_started", true, "completed", "processing", "not_started"},
+		{"accepted", "completed", "completed", "accepted", false, "completed", "completed", "accepted"},
+	}
+	for _, tc := range tests {
+		at := now.Add(-time.Hour)
+		if tc.fresh {
+			at = now
+		}
+		err := db.Exec(`INSERT INTO campaign_review_preview_attempts
+		(campaign_id,customer_id,idempotency_key,input_fingerprint,recipient,preparation_state,review_state,delivery_state,updated_at)
+		VALUES(1,1,?,repeat('a',64),'recipient',?,?,?,?)`, tc.key, tc.prep, tc.review, tc.delivery, at).Error
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Exec(`UPDATE campaign_review_preview_attempts SET input_snapshot = jsonb_build_object('recovery_not_before_unix', ?::bigint) WHERE idempotency_key = 'long-request'`, now.Add(time.Hour).Unix()).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := RecoverInterruptedCampaignReviews(ctx, db, now.Add(-time.Minute), now.Add(-time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := reviews.ByCampaignID(ctx, 1)
+	if err != nil || got.Progress != models.CampaignReviewProgressManualReview || got.ApprovalProgress == nil || *got.ApprovalProgress != models.CampaignReviewApprovalFailed || got.ScoreComplete == nil || *got.ScoreComplete {
+		t.Fatalf("recovered row: %+v, %v", got, err)
+	}
+	if err := reviews.Update(ctx, stale); !errors.Is(err, models.ErrCampaignReviewClosed) {
+		t.Fatalf("late stage update: %v", err)
+	}
+	got, err = reviews.ByCampaignID(ctx, 2)
+	if err != nil || got.Progress != models.CampaignReviewProgressProcessing {
+		t.Fatalf("recent review: %+v, %v", got, err)
+	}
+	previews := NewCampaignReviewPreviewAttemptRepository(db)
+	for _, tc := range tests {
+		a, err := previews.ByIdempotencyKey(ctx, 1, tc.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(a.PreparationState) != tc.wantPrep || string(a.ReviewState) != tc.wantReview || string(a.DeliveryState) != tc.wantDelivery {
+			t.Errorf("%s: %s/%s/%s", tc.key, a.PreparationState, a.ReviewState, a.DeliveryState)
+		}
+		if tc.key == "sending" {
+			if err := previews.RecordDelivery(ctx, a.ID, models.CampaignReviewPreviewDeliveryAccepted, ""); !errors.Is(err, ErrCampaignReviewPreviewAttemptTransition) {
+				t.Errorf("late completion: %v", err)
+			}
+		}
+	}
+}
+
+func TestCampaignReviewResolutionIntegration(t *testing.T) {
+	dsn := os.Getenv("YAMATA_CAMPAIGN_REVIEW_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("isolated PostgreSQL required")
+	}
+	db := newCampaignReviewIntegrationDB(t, dsn)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	repo := NewCampaignReviewRepository(db)
+	now := time.Now().UTC()
+	review, err := models.NewCampaignReview(campaignReviewIntegrationInput(1), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := db.WithContext(ctx).Begin()
+	defer tx.Rollback()
+	if err := tx.Exec("UPDATE campaigns SET status='rejected' WHERE id=1").Error; err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- repo.Create(ctx, review) }()
+	if err := tx.Commit().Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, ErrCampaignReviewNotPending) {
+		t.Fatalf("review after resolution: %v", err)
+	}
+	if _, err := repo.ByCampaignID(ctx, 1); !errors.Is(err, ErrCampaignReviewNotFound) {
+		t.Fatalf("resolved campaign review: %v", err)
+	}
+
+	for id := uint(2); id <= 5; id++ {
+		createCampaignReview(t, repo, campaignReviewIntegrationInput(id), now)
+	}
+	if err := db.Exec(`UPDATE campaigns SET status='cancelled' WHERE id IN (2,4,5);
+UPDATE campaign_reviews SET progress='manual_review', approval_progress='failed' WHERE campaign_id=2;
+UPDATE campaign_reviews SET progress='superseded', approval_progress='in_progress' WHERE campaign_id=4;
+UPDATE campaign_reviews SET progress='approved', approval_progress='approved' WHERE campaign_id=5;`).Error; err != nil {
+		t.Fatal(err)
+	}
+	migration, err := os.ReadFile("../migrations/0194_reconcile_resolved_campaign_reviews.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(string(migration)).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id                 uint
+		progress, approval string
+	}{{2, "superseded", "failed"}, {3, "processing", ""}, {4, "superseded", ""}, {5, "approved", "approved"}} {
+		r, err := repo.ByCampaignID(ctx, tc.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var approval string
+		if r.ApprovalProgress != nil {
+			approval = string(*r.ApprovalProgress)
+		}
+		if string(r.Progress) != tc.progress || approval != tc.approval {
+			t.Fatalf("campaign %d: progress=%s approval=%s", tc.id, r.Progress, approval)
+		}
+	}
+	if err := db.Exec("UPDATE campaign_reviews SET approval_progress='in_progress' WHERE campaign_id=4").Error; err == nil {
+		t.Fatal("superseded row accepted a live approval claim")
 	}
 }
