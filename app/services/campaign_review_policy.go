@@ -265,17 +265,23 @@ func NewCampaignReviewAIReviewerFromConfig(
 	if err != nil {
 		return nil, err
 	}
+	switch cfg.Transport {
+	case "mock":
+		factory.Mock = true
+	case "live":
+		// Staging can select live review while other providers remain mocked.
+		// Preserve the configuration loader's per-client mock safeguard.
+		factory.Mock = false
+	case "":
+		// Existing callers inherit the factory and client defaults.
+	default:
+		return nil, fmt.Errorf("%w: invalid AI transport", ErrCampaignReviewPolicyIncomplete)
+	}
 	if !factory.Mock && !cfg.OpenAI.Mock {
 		endpoint, err := url.Parse(strings.TrimSpace(cfg.OpenAI.BaseURL))
 		if err != nil || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
 			return nil, fmt.Errorf("%w: invalid AI endpoint", ErrCampaignReviewPolicyIncomplete)
 		}
-	}
-	if cfg.Transport == "live" {
-		// Campaign-review transport is intentionally independent from the
-		// external-services mode so staging can opt in without live SMS, OTP,
-		// payments, or smart-tag clients.
-		factory.Mock = false
 	}
 	client, err := factory.OpenAI(cfg.OpenAI)
 	if err != nil {
