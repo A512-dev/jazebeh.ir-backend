@@ -520,3 +520,46 @@ func TestRefreshBundleActionMetricsRollsBackWhenCampaignTagInsertFails(t *testin
 		t.Fatalf("expected the previous tag metric snapshot to survive, got %d rows", tagMetrics)
 	}
 }
+
+func TestRefreshBundleActionMetricsPreservesEmptyAndExecutionOnlyRates(t *testing.T) {
+	db := newBundleActionRefreshTestDB(t)
+	if err := refreshBundleActionMetricsInTransaction(t, db, 551); err != nil {
+		t.Fatal(err)
+	}
+	var testActions, testDeliveries, overallActions, overallDeliveries int64
+	var testATR *float64
+	if err := db.Raw(`SELECT test_action_count, test_eligible_delivered_count,
+		overall_action_count, overall_eligible_delivered_count, test_phase_avg_atr
+		FROM bundle_action_tag_metrics WHERE bundle_id = 551 AND tag_id = 43`).Row().Scan(
+		&testActions, &testDeliveries, &overallActions, &overallDeliveries, &testATR); err != nil {
+		t.Fatal(err)
+	}
+	if testActions != 0 || testDeliveries != 0 || overallActions != 0 || overallDeliveries != 1 || testATR != nil {
+		t.Fatal("execution-only tag must have zero test counts, null test ATR and one overall delivery")
+	}
+	if err := db.Exec(`UPDATE sms_status_results SET total_delivered_parts = 0`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshBundleActionMetricsInTransaction(t, db, 551); err != nil {
+		t.Fatal(err)
+	}
+	var active bool
+	var actions, deliveries int64
+	var atr *float64
+	if err := db.Raw(`SELECT has_active_action_files, action_count, eligible_delivered_count, bundle_avg_atr
+		FROM bundle_action_summaries WHERE bundle_id = 551`).Row().Scan(&active, &actions, &deliveries, &atr); err != nil {
+		t.Fatal(err)
+	}
+	if !active || actions != 0 || deliveries != 0 || atr != nil {
+		t.Fatal("active files with no eligible deliveries must have zero counts and null ATR")
+	}
+	for _, table := range []string{"bundle_action_campaign_metrics", "bundle_action_tag_metrics", "campaign_tag_action_metrics"} {
+		var count int64
+		if err := db.Table(table).Where("bundle_id = ?", 551).Count(&count).Error; err != nil {
+			t.Fatal(err)
+		}
+		if count != 0 {
+			t.Fatalf("%s contains %d stale rows", table, count)
+		}
+	}
+}

@@ -477,25 +477,25 @@ func refreshBundleActionMetrics(tx *gorm.DB, bundleID uint, at time.Time) error 
 			at,
 		).Error
 	}
-	// Materialize the high-volume delivery join once. Previously each metric
-	// insert reran bundleActionEligibleAudienceSQL, including four correlated delivery
-	// probes per audience. This temp table is local to this transaction and is
-	// dropped automatically on commit/rollback.
-	if err := tx.Exec(`CREATE TEMP TABLE bundle_action_eligible ON COMMIT DROP AS `+bundleActionEligibleAudienceSQL+`
-SELECT campaign_id, tag_id, phase, action FROM marked`, bundleID, bundleID).Error; err != nil {
-		return fmt.Errorf("materialize eligible action audience: %w", err)
+	// Group eligible recipients once, before publishing any of the four reports.
+	// The temporary table contains one row per campaign, tag and phase.
+	if err := tx.Exec(`CREATE TEMP TABLE bundle_action_eligible_counts ON COMMIT DROP AS `+bundleActionEligibleAudienceSQL+`
+SELECT campaign_id, tag_id, phase, COUNT(*) FILTER (WHERE action) AS action_count,
+       COUNT(*) AS eligible_delivered_count
+FROM marked GROUP BY campaign_id, tag_id, phase`, bundleID, bundleID).Error; err != nil {
+		return fmt.Errorf("aggregate eligible action audience: %w", err)
 	}
-	if err := tx.Exec(`INSERT INTO bundle_action_campaign_metrics(bundle_id,campaign_id,action_count,eligible_delivered_count,updated_at) SELECT ?,campaign_id,COUNT(*) FILTER (WHERE action),COUNT(*),? FROM bundle_action_eligible GROUP BY campaign_id`, bundleID, at).Error; err != nil {
+	if err := tx.Exec(`INSERT INTO bundle_action_campaign_metrics(bundle_id,campaign_id,action_count,eligible_delivered_count,updated_at) SELECT ?,campaign_id,SUM(action_count),SUM(eligible_delivered_count),? FROM bundle_action_eligible_counts GROUP BY campaign_id`, bundleID, at).Error; err != nil {
 		return fmt.Errorf("refresh campaign atr: %w", err)
 	}
-	if err := tx.Exec(`INSERT INTO bundle_action_tag_metrics(bundle_id,tag_id,test_action_count,test_eligible_delivered_count,overall_action_count,overall_eligible_delivered_count,updated_at) SELECT ?,tag_id,COUNT(*) FILTER(WHERE phase='test' AND action),COUNT(*) FILTER(WHERE phase='test'),COUNT(*) FILTER(WHERE action),COUNT(*),? FROM bundle_action_eligible GROUP BY tag_id`, bundleID, at).Error; err != nil {
+	if err := tx.Exec(`INSERT INTO bundle_action_tag_metrics(bundle_id,tag_id,test_action_count,test_eligible_delivered_count,overall_action_count,overall_eligible_delivered_count,updated_at) SELECT ?,tag_id,COALESCE(SUM(action_count) FILTER(WHERE phase='test'),0),COALESCE(SUM(eligible_delivered_count) FILTER(WHERE phase='test'),0),SUM(action_count),SUM(eligible_delivered_count),? FROM bundle_action_eligible_counts GROUP BY tag_id`, bundleID, at).Error; err != nil {
 		return fmt.Errorf("refresh tag atr: %w", err)
 	}
 	if err := insertCampaignTagActionMetrics(tx, bundleID, at); err != nil {
 		return err
 	}
 	return tx.Exec(
-		`INSERT INTO bundle_action_summaries(bundle_id,has_active_action_files,action_count,eligible_delivered_count,updated_at) SELECT ?,true,COUNT(*) FILTER(WHERE action),COUNT(*),? FROM bundle_action_eligible ON CONFLICT(bundle_id) DO UPDATE SET has_active_action_files=true,action_count=EXCLUDED.action_count,eligible_delivered_count=EXCLUDED.eligible_delivered_count,updated_at=EXCLUDED.updated_at`,
+		`INSERT INTO bundle_action_summaries(bundle_id,has_active_action_files,action_count,eligible_delivered_count,updated_at) SELECT ?,true,COALESCE(SUM(action_count),0),COALESCE(SUM(eligible_delivered_count),0),? FROM bundle_action_eligible_counts ON CONFLICT(bundle_id) DO UPDATE SET has_active_action_files=true,action_count=EXCLUDED.action_count,eligible_delivered_count=EXCLUDED.eligible_delivered_count,updated_at=EXCLUDED.updated_at`,
 		bundleID,
 		at,
 	).Error
@@ -511,13 +511,12 @@ func deleteCampaignTagActionMetrics(tx *gorm.DB, bundleID uint) error {
 	return nil
 }
 
-// insertCampaignTagActionMetrics aggregates the already materialized eligible
-// audience by campaign and tag. It reuses bundle_action_eligible so the
-// expensive delivery join keeps running once per refresh. campaign_atr is a
+// insertCampaignTagActionMetrics rolls up the grouped eligible counts for
+// smart-targeting campaigns. campaign_atr is a
 // stored generated column and is never written here.
 func insertCampaignTagActionMetrics(tx *gorm.DB, bundleID uint, at time.Time) error {
 	if err := tx.Exec(
-		`INSERT INTO campaign_tag_action_metrics(bundle_id,campaign_id,tag_id,action_count,eligible_delivered_count,updated_at) SELECT ?,eligible.campaign_id,eligible.tag_id,COUNT(*) FILTER (WHERE eligible.action),COUNT(*),? FROM bundle_action_eligible eligible JOIN campaigns c ON c.id=eligible.campaign_id WHERE LOWER(BTRIM(COALESCE(c.spec->>'audience_targeting_method', ''))) = 'smart_targeting' GROUP BY eligible.campaign_id,eligible.tag_id`,
+		`INSERT INTO campaign_tag_action_metrics(bundle_id,campaign_id,tag_id,action_count,eligible_delivered_count,updated_at) SELECT ?,eligible.campaign_id,eligible.tag_id,SUM(eligible.action_count),SUM(eligible.eligible_delivered_count),? FROM bundle_action_eligible_counts eligible JOIN campaigns c ON c.id=eligible.campaign_id WHERE LOWER(BTRIM(COALESCE(c.spec->>'audience_targeting_method', ''))) = 'smart_targeting' GROUP BY eligible.campaign_id,eligible.tag_id`,
 		bundleID,
 		at,
 	).Error; err != nil {

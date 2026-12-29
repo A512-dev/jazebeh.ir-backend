@@ -73,7 +73,9 @@ test and overall columns into one group per metric in both English and Persian.
 4. Switch the frontend report calls to the new endpoints.
 
 CTR continues to refresh through the existing performance scheduler. ATR
-refreshes when action-file processing or deletion completes. Historical ATR
+refreshes when action-file processing or deletion completes. Eligible recipients
+are grouped once by campaign, tag and phase, and the four ATR reports sum
+those counts inside the same refresh transaction. Historical ATR
 can be newer than older campaign or bundle aggregate snapshots because the
 backfill uses the current delivery state. Verify scheduler health and pending
 or failed CTR reports before relying on historical CTR results.

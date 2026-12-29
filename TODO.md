@@ -125,15 +125,14 @@ https://docs.oxapay.com/webhook
   to the API container. Verify Persian PDF output and the full download flow
   under the selected deployment settings.
 
-### Deferred campaign-tag ATR optimization
+### Campaign-tag ATR optimization
 
-- Keep the existing eligibility, campaign, tag and bundle queries unchanged
-  for the initial report. Add a separate campaign-tag aggregation using
-  the temporary `bundle_action_eligible` rows.
-- Later, evaluate grouping eligible recipients once by campaign, tag and
-  phase, then summing action and eligible delivery counts for each report.
-  Compute rates from those totals. Preserve zero counts and null rates for
-  empty populations and tags with no test deliveries.
-- Before replacing any query, compare old and new results in both directions
-  with `EXCEPT ALL`, test file deletion and concurrent refreshes, and measure
-  runtime and lock duration on representative large bundles.
+- [x] Group eligible recipients once by campaign, tag and phase, then sum
+  action and eligible delivery counts for the campaign, tag, campaign-tag
+  and bundle reports. Preserve zero counts and null rates for empty
+  populations and tags with no test deliveries.
+- [x] Compare old and new results in both directions with `EXCEPT ALL` on
+  development data, integration fixtures and synthetic data. Verify file
+  deletion and rollback. See [0210 ATR query optimization](docs/changes/0210-atr-query-optimization.md).
+- [ ] Measure bundle-row lock duration under concurrent action-file refreshes
+  on representative large bundles.
