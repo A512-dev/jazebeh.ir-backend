@@ -3,6 +3,9 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0198_create_campaign_tag_action_metrics_down.sql...'
+\i migrations/0198_create_campaign_tag_action_metrics_down.sql
+
 \echo 'Running 0197_mark_applied_transaction_invoice_floor_down.sql...'
 \i migrations/0197_mark_applied_transaction_invoice_floor_down.sql
 

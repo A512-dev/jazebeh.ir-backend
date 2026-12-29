@@ -23,9 +23,10 @@ Orochi. The current schema head is:
 0195_unique_completed_campaign_budget_freeze.sql
 0196_retire_cached_transaction_invoice_pdfs.sql
 0197_mark_applied_transaction_invoice_floor.sql
+0198_create_campaign_tag_action_metrics.sql
 ```
 
-There are 200 numbered up files and 196 numbered down files. Both aggregate
+There are 201 numbered up files and 197 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -47,15 +48,15 @@ number—is the migration identity:
 - `0188_create_customer_line_numbers`
 - `0188_external_short_link_click_dead_letters`
 
-New changes should use the next unused ordinal (`0198` after the current head),
+New changes should use the next unused ordinal (`0199` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 200 up files.
-[`run_all_down.sql`](run_all_down.sql) includes all 196 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 201 up files.
+[`run_all_down.sql`](run_all_down.sql) includes all 197 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.
@@ -161,6 +162,18 @@ columns, constraints, indexes, and data representations while retaining the
 same table.
 
 ## Recent rollout notes
+
+### `0198`: campaign-tag action metrics
+
+Creates `campaign_tag_action_metrics`, keyed by bundle, campaign and tag, with a
+stored generated `campaign_atr`. It is populated by the existing action-file
+refresh transaction and is read by the campaign tag performance report. Apply
+this migration before deploying the updated action-file worker: the refresh now
+deletes and reinserts this table inside the same bundle-locked transaction, so
+a missing table would fail the refresh. No index is added to any existing
+table, and no historical aggregation runs during the migration. Historical
+values require the separate backfill command. The down migration drops only the
+new table.
 
 ### `0183`: campaign delivery and click-integrity monitoring
 

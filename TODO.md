@@ -124,3 +124,16 @@ https://docs.oxapay.com/webhook
   that permits Chromium's sandbox without granting broad `SYS_ADMIN` access
   to the API container. Verify Persian PDF output and the full download flow
   under the selected deployment settings.
+
+### Deferred campaign-tag ATR optimization
+
+- Keep the existing eligibility, campaign, tag and bundle queries unchanged
+  for the initial report. Add a separate campaign-tag aggregation using
+  the temporary `bundle_action_eligible` rows.
+- Later, evaluate grouping eligible recipients once by campaign, tag and
+  phase, then summing action and eligible delivery counts for each report.
+  Compute rates from those totals. Preserve zero counts and null rates for
+  empty populations and tags with no test deliveries.
+- Before replacing any query, compare old and new results in both directions
+  with `EXCEPT ALL`, test file deletion and concurrent refreshes, and measure
+  runtime and lock duration on representative large bundles.

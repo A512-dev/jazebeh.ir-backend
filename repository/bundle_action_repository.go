@@ -464,6 +464,12 @@ func refreshBundleActionMetrics(tx *gorm.DB, bundleID uint, at time.Time) error 
 	if err := tx.Where("bundle_id=?", bundleID).Delete(&models.BundleActionTagMetric{}).Error; err != nil {
 		return err
 	}
+	// Campaign-tag metrics are published by the same refresh, so they must be
+	// cleared before the no-active-files branch. Otherwise deleting or replacing
+	// the last processed file would leave stale campaign-tag rows behind.
+	if err := deleteCampaignTagActionMetrics(tx, bundleID); err != nil {
+		return err
+	}
 	if active == 0 {
 		return tx.Exec(
 			`INSERT INTO bundle_action_summaries(bundle_id,has_active_action_files,action_count,eligible_delivered_count,updated_at) VALUES (?,false,0,0,?) ON CONFLICT(bundle_id) DO UPDATE SET has_active_action_files=false,action_count=0,eligible_delivered_count=0,updated_at=EXCLUDED.updated_at`,
@@ -485,11 +491,39 @@ SELECT campaign_id, tag_id, phase, action FROM marked`, bundleID, bundleID).Erro
 	if err := tx.Exec(`INSERT INTO bundle_action_tag_metrics(bundle_id,tag_id,test_action_count,test_eligible_delivered_count,overall_action_count,overall_eligible_delivered_count,updated_at) SELECT ?,tag_id,COUNT(*) FILTER(WHERE phase='test' AND action),COUNT(*) FILTER(WHERE phase='test'),COUNT(*) FILTER(WHERE action),COUNT(*),? FROM bundle_action_eligible GROUP BY tag_id`, bundleID, at).Error; err != nil {
 		return fmt.Errorf("refresh tag atr: %w", err)
 	}
+	if err := insertCampaignTagActionMetrics(tx, bundleID, at); err != nil {
+		return err
+	}
 	return tx.Exec(
 		`INSERT INTO bundle_action_summaries(bundle_id,has_active_action_files,action_count,eligible_delivered_count,updated_at) SELECT ?,true,COUNT(*) FILTER(WHERE action),COUNT(*),? FROM bundle_action_eligible ON CONFLICT(bundle_id) DO UPDATE SET has_active_action_files=true,action_count=EXCLUDED.action_count,eligible_delivered_count=EXCLUDED.eligible_delivered_count,updated_at=EXCLUDED.updated_at`,
 		bundleID,
 		at,
 	).Error
+}
+
+// deleteCampaignTagActionMetrics removes every campaign-tag row of one bundle.
+// The refresh rebuilds the complete bundle snapshot, so a partial delete would
+// publish a mixture of two refreshes.
+func deleteCampaignTagActionMetrics(tx *gorm.DB, bundleID uint) error {
+	if err := tx.Where("bundle_id=?", bundleID).Delete(&models.CampaignTagActionMetric{}).Error; err != nil {
+		return fmt.Errorf("clear campaign tag atr: %w", err)
+	}
+	return nil
+}
+
+// insertCampaignTagActionMetrics aggregates the already materialized eligible
+// audience by campaign and tag. It reuses bundle_action_eligible so the
+// expensive delivery join keeps running once per refresh. campaign_atr is a
+// stored generated column and is never written here.
+func insertCampaignTagActionMetrics(tx *gorm.DB, bundleID uint, at time.Time) error {
+	if err := tx.Exec(
+		`INSERT INTO campaign_tag_action_metrics(bundle_id,campaign_id,tag_id,action_count,eligible_delivered_count,updated_at) SELECT ?,campaign_id,tag_id,COUNT(*) FILTER (WHERE action),COUNT(*),? FROM bundle_action_eligible GROUP BY campaign_id,tag_id`,
+		bundleID,
+		at,
+	).Error; err != nil {
+		return fmt.Errorf("refresh campaign tag atr: %w", err)
+	}
+	return nil
 }
 
 // SummariesByBundleIDs reads the stored action summaries for a page of bundles.

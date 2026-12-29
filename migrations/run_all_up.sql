@@ -606,5 +606,8 @@
 \echo 'Running 0197_mark_applied_transaction_invoice_floor.sql...'
 \i migrations/0197_mark_applied_transaction_invoice_floor.sql
 
+\echo 'Running 0198_create_campaign_tag_action_metrics.sql...'
+\i migrations/0198_create_campaign_tag_action_metrics.sql
+
 \echo 'All migrations completed successfully!'
 \echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.'
