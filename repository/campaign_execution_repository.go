@@ -167,23 +167,14 @@ func recoverUndeliveredCampaigns(
 	if db == nil {
 		return errors.New("campaign execution recovery database is nil")
 	}
-	where := "status = ? AND " + selector
-	args := append([]any{models.CampaignStatusRunning}, selectorArgs...)
-	// Idle polls need only one read. The transaction still rechecks the
-	// original predicates, including the heartbeat, before changing any row.
-	if staleResult != nil {
-		var found bool
-		err := db.WithContext(ctx).Raw("SELECT EXISTS (SELECT 1 FROM campaigns WHERE "+where+")", args...).Scan(&found).Error
-		if err != nil || !found {
-			return err
-		}
-	}
 	return WithTransaction(ctx, db, func(txCtx context.Context) error {
 		tx, err := transactionForLock(txCtx)
 		if err != nil {
 			return err
 		}
 		now := utils.UTCNow()
+		where := "status = ? AND " + selector
+		args := append([]any{models.CampaignStatusRunning}, selectorArgs...)
 
 		// Retire only the current checkpoint for an entirely undelivered
 		// campaign. Historical checkpoints remain immutable audit records.
