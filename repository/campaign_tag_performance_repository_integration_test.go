@@ -153,7 +153,7 @@ func newCampaignTagPerformanceTestDB(t *testing.T) *gorm.DB {
 	}
 	for _, statement := range splitSQLStatements(string(migration)) {
 		if err := db.Exec(statement).Error; err != nil {
-			t.Fatalf("migration 0196 statement %q: %v", statement, err)
+			t.Fatalf("migration 0198 statement %q: %v", statement, err)
 		}
 	}
 	if err := db.Exec(campaignTagPerformanceFixtureData).Error; err != nil {

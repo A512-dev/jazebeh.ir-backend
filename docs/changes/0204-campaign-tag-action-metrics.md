@@ -58,7 +58,7 @@ PostgreSQL 16 instance:
 
 `repository/bundle_action_repository_campaign_tag_metrics_integration_test.go`
 covers the refresh itself against a real database. It applies the shipped
-`0196` migration into a disposable schema and asserts that a shared tag keeps
+`0198` migration into a disposable schema and asserts that a shared tag keeps
 independent campaign rates, that a zero-action tag measures `0`, that bundles
 stay isolated, that deleting the last processed file removes the campaign-tag
 rows, and that a failing campaign-tag statement rolls the whole refresh back

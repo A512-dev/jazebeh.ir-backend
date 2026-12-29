@@ -517,7 +517,7 @@ func deleteCampaignTagActionMetrics(tx *gorm.DB, bundleID uint) error {
 // stored generated column and is never written here.
 func insertCampaignTagActionMetrics(tx *gorm.DB, bundleID uint, at time.Time) error {
 	if err := tx.Exec(
-		`INSERT INTO campaign_tag_action_metrics(bundle_id,campaign_id,tag_id,action_count,eligible_delivered_count,updated_at) SELECT ?,campaign_id,tag_id,COUNT(*) FILTER (WHERE action),COUNT(*),? FROM bundle_action_eligible GROUP BY campaign_id,tag_id`,
+		`INSERT INTO campaign_tag_action_metrics(bundle_id,campaign_id,tag_id,action_count,eligible_delivered_count,updated_at) SELECT ?,eligible.campaign_id,eligible.tag_id,COUNT(*) FILTER (WHERE eligible.action),COUNT(*),? FROM bundle_action_eligible eligible JOIN campaigns c ON c.id=eligible.campaign_id WHERE LOWER(BTRIM(COALESCE(c.spec->>'audience_targeting_method', ''))) = 'smart_targeting' GROUP BY eligible.campaign_id,eligible.tag_id`,
 		bundleID,
 		at,
 	).Error; err != nil {

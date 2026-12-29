@@ -14,7 +14,7 @@ import (
 
 // campaignTagActionMetricsMigrationPath points at the real migration so this
 // test exercises the shipped schema instead of a copy of it.
-const campaignTagActionMetricsMigrationPath = "../migrations/0196_create_campaign_tag_action_metrics.sql"
+const campaignTagActionMetricsMigrationPath = "../migrations/0198_create_campaign_tag_action_metrics.sql"
 
 // bundleActionRefreshFixtureSQL creates only the objects refreshBundleActionMetrics
 // touches. It mirrors migration 0156 for the existing action tables and keeps the
@@ -27,7 +27,8 @@ CREATE TABLE bundles (id INTEGER PRIMARY KEY);
 CREATE TABLE campaigns (
     id INTEGER PRIMARY KEY,
     bundle_id INTEGER NOT NULL REFERENCES bundles(id),
-    phase campaign_phase NOT NULL
+    phase campaign_phase NOT NULL,
+    spec JSONB NOT NULL DEFAULT '{"audience_targeting_method":"smart_targeting"}'
 );
 
 CREATE TABLE tags (id BIGINT PRIMARY KEY);
@@ -289,7 +290,7 @@ func newBundleActionRefreshTestDB(t *testing.T) *gorm.DB {
 	}
 	for _, statement := range splitSQLStatements(string(migration)) {
 		if err := db.Exec(statement).Error; err != nil {
-			t.Fatalf("migration 0196 statement %q: %v", statement, err)
+			t.Fatalf("migration 0198 statement %q: %v", statement, err)
 		}
 	}
 	if err := db.Exec(bundleActionRefreshFixtureData).Error; err != nil {
@@ -421,6 +422,28 @@ func TestRefreshBundleActionMetricsKeepsBundlesIsolated(t *testing.T) {
 	assertCampaignTagRow(t, rows, 1003, 42, 0, 1, 0)
 	if other := campaignTagActionMetricRows(t, db, 551); len(other) != 0 {
 		t.Fatalf("bundle 552 refresh wrote %d rows into bundle 551", len(other))
+	}
+}
+
+func TestCampaignTagActionMetricsBackfillSmartTargetingOnly(t *testing.T) {
+	db := newBundleActionRefreshTestDB(t)
+	if err := db.Exec(`UPDATE campaigns SET spec = '{"audience_targeting_method":"standard"}' WHERE id = 1002`).Error; err != nil {
+		t.Fatal(err)
+	}
+	migration, err := os.ReadFile("../migrations/0199_backfill_campaign_tag_action_metrics.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := db.Exec(string(migration)).Error; err != nil {
+			t.Fatal(err)
+		}
+		rows := campaignTagActionMetricRows(t, db, 551)
+		if len(rows) != 2 {
+			t.Fatalf("expected two smart targeting rows, got %+v", rows)
+		}
+		assertCampaignTagRow(t, rows, 1001, 42, 1, 2, 0.5)
+		assertCampaignTagRow(t, rows, 1001, 43, 0, 1, 0)
 	}
 }
 
