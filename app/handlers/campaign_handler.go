@@ -46,6 +46,7 @@ type CampaignHandlerInterface interface {
 	UnhideCampaigns(c fiber.Ctx) error
 	ListSmartTargetingTags(c fiber.Ctx) error
 	ListBundleSmartTargetingTags(c fiber.Ctx) error
+	GetCampaignTagPerformance(c fiber.Ctx) error
 	GetSmartTargetingSelection(c fiber.Ctx) error
 	ReplaceSmartTargetingSelection(c fiber.Ctx) error
 	AutoSelectSmartTargetingTags(c fiber.Ctx) error

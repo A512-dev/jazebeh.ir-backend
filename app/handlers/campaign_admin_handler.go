@@ -677,6 +677,28 @@ func (c *adminCampaignParams) Params(key string, defaults ...string) string {
 }
 
 // CampaignResource adapts an existing customer read handler for an authorized admin.
+// CampaignTagPerformanceAdmin documents the admin campaign tag report.
+// @Summary Get campaign tag performance as admin
+// @Tags Admin Campaigns
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "Campaign ID"
+// @Param page query int false "Page" default(1)
+// @Param page_size query int false "Page size" default(20)
+// @Param limit query int false "Page size alias"
+// @Param search query string false "Tag search"
+// @Param capacity query int false "Minimum exclusive capacity"
+// @Param min_bundle_persona_fit_score query number false "Minimum persona fit"
+// @Param min_campaign_ctr query number false "Minimum CTR ratio"
+// @Param min_campaign_atr query number false "Minimum ATR ratio"
+// @Param sort_by query string false "Sort field"
+// @Param sort_direction query string false "Sort direction" Enums(asc,desc)
+// @Success 200 {object} dto.APIResponse{data=dto.CampaignTagPerformanceResponse}
+// @Failure 400 {object} dto.APIResponse
+// @Failure 401 {object} dto.APIResponse
+// @Failure 403 {object} dto.APIResponse
+// @Failure 404 {object} dto.APIResponse
+// @Router /api/v1/admin/campaigns/{id}/smart-targeting/tag-performance [get]
 func (h *CampaignAdminHandler) CampaignResource(resource string, next fiber.Handler) fiber.Handler {
 	return func(c fiber.Ctx) error { return h.ReadCampaignResource(c, resource, next) }
 }

@@ -497,6 +497,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 	audienceProfileRepo := repository.NewAudienceProfileRepository(db)
 	tagRepo := repository.NewTagRepository(db)
 	campaignSelectedTagRepo := repository.NewCampaignSelectedTagRepository(db)
+	campaignTagPerformanceRepo := repository.NewCampaignTagPerformanceRepository(db)
 	capacityCalculationRepo := repository.NewCampaignTargetingCapacityRepository(db)
 	testSamplingCalculationRepo := repository.NewCampaignTargetingTestSamplingRepository(db)
 	executionCalculationRepo := repository.NewCampaignTargetingExecutionCalculationRepository(db)
@@ -710,6 +711,7 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		bundleRepo,
 		campaignSelectedTagRepo,
 		bundleTagEvaluationReadRepo,
+		campaignTagPerformanceRepo,
 		db,
 	)
 	smartTargetingCapacityFlow := businessflow.NewSmartTargetingCapacityFlow(

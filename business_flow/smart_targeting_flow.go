@@ -20,6 +20,7 @@ const maxSmartTargetingSelections = 10000
 // mutations. Implementations must enforce campaign/bundle ownership and treat
 // every selection replacement as a complete, atomic set replacement.
 type SmartTargetingFlow interface {
+	ListCampaignTagPerformance(ctx context.Context, req *dto.CampaignTagPerformanceRequest) (*dto.CampaignTagPerformanceResponse, error)
 	ListTags(ctx context.Context, req *dto.ListSmartTargetingTagsRequest) (*dto.ListSmartTargetingTagsResponse, error)
 	ListBundleTags(ctx context.Context, req *dto.ListSmartTargetingTagsRequest) (*dto.ListSmartTargetingTagsResponse, error)
 	GetSelection(ctx context.Context, customerID uint, campaignUUID string) (*dto.SmartTargetingSelectionResponse, error)
@@ -30,11 +31,12 @@ type SmartTargetingFlow interface {
 // SmartTargetingFlowImpl coordinates ownership checks, evaluation-aware
 // sorting, and transactional selection persistence.
 type SmartTargetingFlowImpl struct {
-	campaignRepo   repository.CampaignRepository
-	bundleRepo     repository.BundleRepository
-	selectionRepo  repository.CampaignSelectedTagRepository
-	evaluationRepo repository.BundleTagEvaluationReadRepository
-	db             *gorm.DB
+	campaignRepo    repository.CampaignRepository
+	bundleRepo      repository.BundleRepository
+	selectionRepo   repository.CampaignSelectedTagRepository
+	evaluationRepo  repository.BundleTagEvaluationReadRepository
+	performanceRepo repository.CampaignTagPerformanceRepository
+	db              *gorm.DB
 }
 
 // NewSmartTargetingFlow constructs the Smart Targeting business flow.
@@ -43,14 +45,16 @@ func NewSmartTargetingFlow(
 	bundleRepo repository.BundleRepository,
 	selectionRepo repository.CampaignSelectedTagRepository,
 	evaluationRepo repository.BundleTagEvaluationReadRepository,
+	performanceRepo repository.CampaignTagPerformanceRepository,
 	db *gorm.DB,
 ) SmartTargetingFlow {
 	return &SmartTargetingFlowImpl{
-		campaignRepo:   campaignRepo,
-		bundleRepo:     bundleRepo,
-		selectionRepo:  selectionRepo,
-		evaluationRepo: evaluationRepo,
-		db:             db,
+		campaignRepo:    campaignRepo,
+		bundleRepo:      bundleRepo,
+		selectionRepo:   selectionRepo,
+		evaluationRepo:  evaluationRepo,
+		performanceRepo: performanceRepo,
+		db:              db,
 	}
 }
 
