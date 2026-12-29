@@ -56,12 +56,25 @@ PostgreSQL 16 instance:
 - The count constraint rejects `action_count > eligible_delivered_count`.
 - Deleting a campaign removes its campaign-tag rows.
 
+`repository/bundle_action_repository_campaign_tag_metrics_integration_test.go`
+covers the refresh itself against a real database. It applies the shipped
+`0196` migration into a disposable schema and asserts that a shared tag keeps
+independent campaign rates, that a zero-action tag measures `0`, that bundles
+stay isolated, that deleting the last processed file removes the campaign-tag
+rows, and that a failing campaign-tag statement rolls the whole refresh back
+without publishing a partial snapshot. The tests skip unless
+`YAMATA_BUNDLE_ACTION_TEST_POSTGRES_DSN` is set.
+
 `go build ./...`, `go vet ./repository/... ./models/...` and `gofmt` are clean.
+
+## Migration numbering
+
+The migration was renumbered from `0194` to `0196` after the production branch
+added `0194_reconcile_resolved_campaign_reviews` and
+`0195_unique_completed_campaign_budget_freeze`.
 
 ## Not yet done
 
-- Repository integration tests for the refresh (action-file deletion, zero
-  actions, transaction rollback).
 - Report repository, business flow, DTOs, customer and admin endpoints.
 - Historical ATR backfill command.
 - Swagger regeneration and the frontend integration guide.
