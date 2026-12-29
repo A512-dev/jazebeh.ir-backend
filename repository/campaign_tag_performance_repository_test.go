@@ -32,7 +32,7 @@ func TestCampaignTagPerformanceOrderAllowlist(t *testing.T) {
 		{"tag_id", "asc", "selected.tag_id ASC"},
 		{"tag_id", "DESC", "selected.tag_id DESC"},
 		{"tag_capacity", "desc", "COALESCE(\n\t\tselected.tag_audience_count_snapshot,\n\t\ttag.audience_count\n\t) DESC NULLS LAST, selected.tag_id ASC"},
-		{"bundle_persona_fit_score", "asc", "selected.bundle_persona_fit_score_snapshot ASC NULLS LAST, selected.tag_id ASC"},
+		{"bundle_persona_fit_score", "asc", "COALESCE(scores.bundle_fit_score, selected.bundle_persona_fit_score_snapshot) ASC NULLS LAST, selected.tag_id ASC"},
 		{"selected_count", "desc", "ctr.selected_count DESC NULLS LAST, selected.tag_id ASC"},
 		{"sent_count", "desc", "ctr.sent_count DESC NULLS LAST, selected.tag_id ASC"},
 		{"delivered_count", "desc", "ctr.delivered_count DESC NULLS LAST, selected.tag_id ASC"},
@@ -109,8 +109,8 @@ func TestCampaignTagPerformanceListQueryUsesSelectedTagsAndCampaignPhase(t *test
 			t.Fatalf("report query does not contain %q:\n%s", fragment, sql)
 		}
 	}
-	if strings.Contains(sql, "bundle_tag_scores") || strings.Contains(sql, "is_active") {
-		t.Fatalf("report query must not depend on current evaluation or tag activation:\n%s", sql)
+	if !strings.Contains(sql, "current_bundle_tag_scores") || strings.Contains(sql, "is_active") {
+		t.Fatalf("report query must join current evaluation without filtering tag activation:\n%s", sql)
 	}
 	// The phase bind must carry the resolved campaign phase, not a literal.
 	if got, want := len(statement.Vars), 6; got != want {
@@ -183,7 +183,7 @@ func TestCampaignTagPerformanceCountQueryPrunesUnusedJoins(t *testing.T) {
 				q.Capacity = &capacity
 				q.MinBundlePersonaFitScore = &fit
 			},
-			want:        []string{"LEFT JOIN tags AS tag", "tag_audience_count_snapshot", "> $3", "bundle_persona_fit_score_snapshot >= $4"},
+			want:        []string{"LEFT JOIN tags AS tag", "tag_audience_count_snapshot", "> $3", "bundle_persona_fit_score_snapshot) >= $4"},
 			notContains: []string{"campaign_tag_test_performances", "campaign_tag_action_metrics"},
 			wantBinds:   4,
 		},
@@ -268,7 +268,7 @@ func TestCampaignTagPerformanceFiltersAreParameterized(t *testing.T) {
 		"ESCAPE '\\'",
 		"tag_audience_count_snapshot",
 		"> $",
-		"bundle_persona_fit_score_snapshot >= $",
+		"bundle_persona_fit_score_snapshot) >= $",
 		"ctr.test_campaign_ctr >= $",
 		"atr.campaign_atr >= $",
 	} {

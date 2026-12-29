@@ -23,6 +23,7 @@ const (
 		NULLIF(BTRIM(tag.display_title), ''),
 		COALESCE(tag.name, '')
 	)`
+	campaignTagPerformanceFitExpr      = "COALESCE(scores.bundle_fit_score, selected.bundle_persona_fit_score_snapshot)"
 	campaignTagPerformanceCapacityExpr = `COALESCE(
 		selected.tag_audience_count_snapshot,
 		tag.audience_count
@@ -120,7 +121,7 @@ func campaignTagPerformanceOrder(sortBy, direction string) (string, error) {
 	case "tag_capacity":
 		expression = campaignTagPerformanceCapacityExpr
 	case "bundle_persona_fit_score":
-		expression = "selected.bundle_persona_fit_score_snapshot"
+		expression = campaignTagPerformanceFitExpr
 	case "selected_count":
 		expression = "ctr.selected_count"
 	case "sent_count":
@@ -145,6 +146,12 @@ func campaignTagPerformanceOrder(sortBy, direction string) (string, error) {
 
 func applyCampaignTagPerformanceTagJoin(db *gorm.DB) *gorm.DB {
 	return db.Joins(`LEFT JOIN tags AS tag ON tag.id = selected.tag_id`)
+}
+
+func applyCampaignTagPerformanceScoreJoin(db *gorm.DB) *gorm.DB {
+	return db.Joins(`LEFT JOIN current_bundle_tag_scores AS scores
+		ON scores.bundle_id = selected.bundle_id
+		AND scores.tag_id = selected.tag_id`)
 }
 
 func applyCampaignTagPerformanceCTRJoin(db *gorm.DB, phase models.CampaignPhase) *gorm.DB {
@@ -190,7 +197,7 @@ func applyCampaignTagPerformanceFilters(db *gorm.DB, query CampaignTagPerformanc
 		db = db.Where(campaignTagPerformanceCapacityExpr+" > ?", *query.Capacity)
 	}
 	if query.MinBundlePersonaFitScore != nil {
-		db = db.Where("selected.bundle_persona_fit_score_snapshot >= ?", *query.MinBundlePersonaFitScore)
+		db = db.Where(campaignTagPerformanceFitExpr+" >= ?", *query.MinBundlePersonaFitScore)
 	}
 	if query.MinCampaignCTR != nil {
 		db = db.Where("ctr.test_campaign_ctr >= ?", *query.MinCampaignCTR)
@@ -212,6 +219,9 @@ func (r *CampaignTagPerformanceRepositoryImpl) countCampaignTagPerformanceQuery(
 	if query.Search != "" || query.Capacity != nil {
 		db = applyCampaignTagPerformanceTagJoin(db)
 	}
+	if query.MinBundlePersonaFitScore != nil {
+		db = applyCampaignTagPerformanceScoreJoin(db)
+	}
 	if query.MinCampaignCTR != nil {
 		db = applyCampaignTagPerformanceCTRJoin(db, query.PhaseType)
 	}
@@ -228,6 +238,7 @@ func (r *CampaignTagPerformanceRepositoryImpl) listCampaignTagPerformanceRowsQue
 ) *gorm.DB {
 	db := r.getDB(ctx).Table("campaign_selected_tags AS selected")
 	db = applyCampaignTagPerformanceTagJoin(db)
+	db = applyCampaignTagPerformanceScoreJoin(db)
 	db = applyCampaignTagPerformanceCTRJoin(db, query.PhaseType)
 	db = applyCampaignTagPerformanceATRJoin(db)
 	db = applyCampaignTagPerformanceAttributionJoin(db, query.CampaignID, query.BundleID)
@@ -235,7 +246,7 @@ func (r *CampaignTagPerformanceRepositoryImpl) listCampaignTagPerformanceRowsQue
 	return db.Select(`selected.tag_id,
 		` + campaignTagPerformanceDisplayTitleExpr + ` AS tag_display_title,
 		` + campaignTagPerformanceCapacityExpr + ` AS tag_capacity,
-		selected.bundle_persona_fit_score_snapshot AS bundle_persona_fit_score,
+		` + campaignTagPerformanceFitExpr + ` AS bundle_persona_fit_score,
 		COALESCE(attribution.attributed_audience_count, 0) AS attributed_audience_count,
 		ctr.selected_count,
 		ctr.sent_count,

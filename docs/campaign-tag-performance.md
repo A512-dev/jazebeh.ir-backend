@@ -56,7 +56,7 @@ and atr_updated_at for the independent calculation timestamps.
 The response includes items, pagination, effective_sort_by,
 effective_sort_direction, selected_tag_ids and summary. Selection summaries
 cover all saved tags, regardless of report filtering or pagination. Historical
-metadata uses the saved title, capacity and fit score where available.
+metadata uses the saved title and capacity where available. Persona fit uses the current bundle evaluation score, falling back to the saved selection score when the current score is unavailable.
 
 Use min_campaign_ctr and min_campaign_atr in place of bundle-level rate
 filters, and campaign_ctr and campaign_atr for rate sorting. Merge the former

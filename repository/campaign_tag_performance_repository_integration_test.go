@@ -33,6 +33,13 @@ CREATE TABLE tags (
     is_active BOOLEAN NOT NULL DEFAULT TRUE
 );
 
+CREATE TABLE current_bundle_tag_scores (
+    bundle_id INTEGER NOT NULL,
+    tag_id BIGINT NOT NULL,
+    bundle_fit_score NUMERIC(5,2),
+    PRIMARY KEY (bundle_id, tag_id)
+);
+
 CREATE TABLE campaign_selected_tags (
     id BIGSERIAL PRIMARY KEY,
     campaign_id INTEGER NOT NULL,
@@ -88,12 +95,14 @@ INSERT INTO tags (id, name, display_title, audience_count, is_active) VALUES
     (43, 'technology', 'Technology', 32000, TRUE),
     (44, 'travel', 'Travel', 20000, FALSE);
 
+INSERT INTO current_bundle_tag_scores VALUES (551, 42, 90), (551, 43, 92), (552, 42, 60), (552, 44, 99);
+
 INSERT INTO campaign_selected_tags (
     campaign_id, bundle_id, tag_id, selection_order,
     bundle_persona_fit_score_snapshot, tag_display_title_snapshot, tag_audience_count_snapshot
 ) VALUES
     (1001, 551, 42, 0, 87.5, 'Sports', 50000),
-    (1001, 551, 43, 1, 92, NULL, NULL),
+    (1001, 551, 43, 1, NULL, NULL, NULL),
     (1001, 551, 44, 2, 75, 'Travel', 20000),
     (1002, 551, 42, 0, 80, 'Sports', 50000),
     (1002, 551, 43, 1, 70, 'Technology', 32000),
@@ -245,7 +254,7 @@ func TestCampaignTagPerformanceReportsCampaignSpecificMetricsIntegration(t *test
 		t.Fatalf("tag 42 title = %q, want Sports", sports.TagDisplayTitle)
 	}
 	assertNullableInt64(t, "tag 42 capacity", sports.TagCapacity, ptrInt64(50000))
-	assertNullableFloat(t, "tag 42 fit", sports.BundlePersonaFitScore, ptrFloat64(87.5))
+	assertNullableFloat(t, "tag 42 fit", sports.BundlePersonaFitScore, ptrFloat64(90))
 	if sports.AttributedAudienceCount != 2 {
 		t.Fatalf("tag 42 attributed = %d, want 2", sports.AttributedAudienceCount)
 	}
@@ -269,6 +278,7 @@ func TestCampaignTagPerformanceReportsCampaignSpecificMetricsIntegration(t *test
 	if technology.TagDisplayTitle != "Technology" {
 		t.Fatalf("tag 43 title = %q, want Technology", technology.TagDisplayTitle)
 	}
+	assertNullableFloat(t, "tag 43 fit fallback", technology.BundlePersonaFitScore, ptrFloat64(92))
 	assertNullableInt64(t, "tag 43 capacity", technology.TagCapacity, ptrInt64(32000))
 	assertNullableFloat(t, "tag 43 campaign_ctr", technology.CampaignCTR, ptrFloat64(0.04))
 	assertNullableFloat(t, "tag 43 campaign_atr", technology.CampaignATR, ptrFloat64(0))
@@ -281,6 +291,7 @@ func TestCampaignTagPerformanceReportsCampaignSpecificMetricsIntegration(t *test
 	if travel.TagDisplayTitle != "Travel" {
 		t.Fatalf("tag 44 title = %q, want Travel", travel.TagDisplayTitle)
 	}
+	assertNullableFloat(t, "tag 44 historical fit", travel.BundlePersonaFitScore, ptrFloat64(75))
 	assertNullableInt64(t, "tag 44 capacity", travel.TagCapacity, ptrInt64(20000))
 	assertNullableFloat(t, "tag 44 campaign_ctr", travel.CampaignCTR, nil)
 	assertNullableFloat(t, "tag 44 campaign_atr", travel.CampaignATR, nil)
@@ -383,7 +394,7 @@ func TestCampaignTagPerformanceFiltersSortingAndPaginationIntegration(t *testing
 		}
 	})
 
-	t.Run("persona fit filter uses snapshot", func(t *testing.T) {
+	t.Run("persona fit filter uses current score with snapshot fallback", func(t *testing.T) {
 		q := base
 		q.MinBundlePersonaFitScore = ptrFloat64(80)
 		_, total, err := repo.ListCampaignTagPerformance(ctx, q)
