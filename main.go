@@ -234,12 +234,7 @@ func main() {
 
 	log.Println("Starting Yamata no Orochi application...")
 
-	// Register the query logger before schedulers start.
-	queryLogger, err = querylog.NewQueryLogger("data/queries.jsonl")
-	if err != nil {
-		log.Fatalf("Failed to create query logger: %v", err)
-	}
-	querylog.SetLogger(queryLogger)
+	// Initialize application
 	app, err := initializeApplication(cfg)
 	if err != nil {
 		log.Fatalf("Failed to initialize application: %v", err)
@@ -247,7 +242,6 @@ func main() {
 	// Flush and close the asynchronous query logger on shutdown.
 	if queryLogger != nil {
 		defer func() {
-			querylog.SetLogger(nil)
 			if err := queryLogger.Close(); err != nil {
 				log.Printf("Error closing query logger: %v", err)
 			}
@@ -1409,6 +1403,13 @@ func initializeApplication(cfg *config.ProductionConfig) (*Application, error) {
 		)
 		stopFuncs = append(stopFuncs, refundScheduler.Start(context.Background()))
 	}
+
+	// Create logger that writes to queries.jsonl file
+	queryLogger, err = querylog.NewQueryLogger("data/queries.jsonl")
+	if err != nil {
+		log.Fatalf("Failed to create query logger: %v", err)
+	}
+	querylog.SetLogger(queryLogger)
 
 	// Create application struct from FiberRouter
 	fiberRouter := appRouter.(*router.FiberRouter)

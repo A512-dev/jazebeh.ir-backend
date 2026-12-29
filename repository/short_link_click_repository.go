@@ -3,9 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
-	"time"
 
-	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -18,7 +16,7 @@ type ShortLinkClickRepositoryImpl struct {
 
 // StoreBufferedClicks atomically stores idempotent local events and updates
 // campaign counters. Inputs are copied because GORM populates inserted IDs.
-func (r *ShortLinkClickRepositoryImpl) StoreBufferedClicks(ctx context.Context, clicks []*models.ShortLinkClick) (err error) {
+func (r *ShortLinkClickRepositoryImpl) StoreBufferedClicks(ctx context.Context, clicks []*models.ShortLinkClick) error {
 	if len(clicks) == 0 {
 		return nil
 	}
@@ -33,15 +31,10 @@ func (r *ShortLinkClickRepositoryImpl) StoreBufferedClicks(ctx context.Context, 
 		rows = append(rows, &copy)
 		ids = append(ids, click.EventUUID.String())
 	}
-	start := time.Now()
-	defer func() { querylog.LogQuery("ShortLinkClick.StoreBufferedClicks", time.Since(start), err, "", "") }()
 	return WithTransaction(ctx, r.DB, func(txCtx context.Context) error {
 		db := r.getDB(txCtx).WithContext(txCtx)
-		lockStart := time.Now()
-		lockErr := waitClickRateBatch(db)
-		querylog.LogQuery("ShortLinkClick.WaitClickRateBatch", time.Since(lockStart), lockErr, "", "")
-		if lockErr != nil {
-			return lockErr
+		if err := waitClickRateBatch(db); err != nil {
+			return err
 		}
 		if err := db.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(rows, 500).Error; err != nil {
 			return err
@@ -111,12 +104,10 @@ func (r *ShortLinkClickRepositoryImpl) Exists(ctx context.Context, filter any) (
 func (r *ShortLinkClickRepositoryImpl) DistinctShortLinkUIDsByCampaignID(ctx context.Context, campaignID uint) ([]string, error) {
 	db := excludeAutomatedClickTraffic(r.getDB(ctx))
 	var uids []string
-	start := time.Now()
 	err := db.Model(&models.ShortLinkClick{}).
 		Where("campaign_id = ? AND uid IS NOT NULL AND uid != ''", campaignID).
 		Distinct("uid").
 		Pluck("uid", &uids).Error
-	querylog.LogQuery("ShortLinkClick.DistinctShortLinkUIDsByCampaignID", time.Since(start), err, "", "")
 	return uids, err
 }
 
@@ -135,14 +126,11 @@ func (r *ShortLinkClickRepositoryImpl) DistinctShortLinkUIDsByCampaignIDs(
 	}
 	var rows []row
 	db := excludeAutomatedClickTraffic(r.getDB(ctx))
-	start := time.Now()
-	err := db.Model(&models.ShortLinkClick{}).
+	if err := db.Model(&models.ShortLinkClick{}).
 		Select("campaign_id, uid").
 		Where("campaign_id IN ? AND uid IS NOT NULL AND uid != ''", campaignIDs).
 		Distinct().
-		Scan(&rows).Error
-	querylog.LogQuery("ShortLinkClick.DistinctShortLinkUIDsByCampaignIDs", time.Since(start), err, "", "")
-	if err != nil {
+		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 

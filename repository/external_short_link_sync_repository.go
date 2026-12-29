@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -45,7 +44,7 @@ func (r *ExternalShortLinkSyncRepositoryImpl) ImportPage(
 	source string,
 	clicks []models.ExternalShortLinkClick,
 	throughClickID int64,
-) (err error) {
+) error {
 	if source == "" {
 		return fmt.Errorf("external click source cannot be empty")
 	}
@@ -57,8 +56,6 @@ func (r *ExternalShortLinkSyncRepositoryImpl) ImportPage(
 			return fmt.Errorf("cannot advance external click cursor with an empty page")
 		}
 	}
-	start := time.Now()
-	defer func() { querylog.LogQuery("ExternalShortLinkSync.ImportPage", time.Since(start), err, "", "") }()
 	return WithTransaction(ctx, r.db, func(txCtx context.Context) error {
 		tx := r.db.WithContext(txCtx)
 		if current, ok := txCtx.Value(TxContextKey).(*gorm.DB); ok && current != nil {
@@ -158,10 +155,8 @@ func (r *ExternalShortLinkSyncRepositoryImpl) ImportPage(
 			// import page for ordinary lock contention. A bounded deadline keeps
 			// shutdown and database outages from hanging the importer.
 			lockCtx, cancel := context.WithTimeout(txCtx, 35*time.Second)
-			lockStart := time.Now()
 			lockErr := waitClickRateBatch(tx.WithContext(lockCtx))
 			cancel()
-			querylog.LogQuery("ExternalShortLinkSync.WaitClickRateBatch", time.Since(lockStart), lockErr, "", "")
 			if lockErr != nil {
 				return lockErr
 			}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"gorm.io/gorm"
@@ -126,7 +125,6 @@ func (r *BundleActionRepositoryImpl) ClaimPending(ctx context.Context, limit int
 	// this timestamp to verify that it still owns the persisted lease.
 	at = at.Truncate(time.Microsecond)
 	var out []*models.BundleActionFile
-	start := time.Now()
 	err := r.getDB(ctx).Transaction(func(tx *gorm.DB) error {
 		var rows []*models.BundleActionFile
 		// Only one file per Bundle may be claimed at a time. Completion locks the
@@ -161,7 +159,6 @@ FOR UPDATE OF f SKIP LOCKED`, []models.BundleActionFileStatus{models.BundleActio
 		}
 		return nil
 	})
-	querylog.LogQuery("BundleAction.ClaimPending", time.Since(start), err, "", "")
 	return out, err
 }
 
@@ -222,9 +219,7 @@ func (r *BundleActionRepositoryImpl) StoreUIDsAndResult(
 	uids []string,
 	total, duplicates, invalid int64,
 	at time.Time,
-) (err error) {
-	start := time.Now()
-	defer func() { querylog.LogQuery("BundleAction.StoreUIDsAndResult", time.Since(start), err, "", "") }()
+) error {
 	return r.getDB(ctx).Transaction(func(tx *gorm.DB) error {
 		var file models.BundleActionFile
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -382,9 +377,7 @@ func (r *BundleActionRepositoryImpl) Fail(ctx context.Context, id int64, leaseSt
 	return nil
 }
 
-func (r *BundleActionRepositoryImpl) Complete(ctx context.Context, id int64, leaseStartedAt, at time.Time) (err error) {
-	start := time.Now()
-	defer func() { querylog.LogQuery("BundleAction.Complete", time.Since(start), err, "", "") }()
+func (r *BundleActionRepositoryImpl) Complete(ctx context.Context, id int64, leaseStartedAt, at time.Time) error {
 	return r.getDB(ctx).Transaction(func(tx *gorm.DB) error {
 		var file models.BundleActionFile
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -532,9 +525,7 @@ func (r *BundleActionRepositoryImpl) SummariesByBundleIDs(ctx context.Context, b
 		return nil, nil
 	}
 	var rows []*models.BundleActionSummary
-	start := time.Now()
 	err := r.getDB(ctx).Where("bundle_id IN ?", bundleIDs).Find(&rows).Error
-	querylog.LogQuery("BundleAction.SummariesByBundleIDs", time.Since(start), err, "", "")
 	return rows, err
 }
 
@@ -574,7 +565,6 @@ func (r *BundleActionRepositoryImpl) ActiveUIDSet(ctx context.Context, bundleID 
 		return out, nil
 	}
 	var found []string
-	start := time.Now()
 	err := r.getDB(ctx).
 		Table("bundle_action_file_uids u").
 		Select("DISTINCT u.uid").
@@ -582,7 +572,6 @@ func (r *BundleActionRepositoryImpl) ActiveUIDSet(ctx context.Context, bundleID 
 		Where("u.bundle_id=? AND f.status=? AND u.uid IN ?", bundleID, models.BundleActionFileProcessed, uids).
 		Scan(&found).
 		Error
-	querylog.LogQuery("BundleAction.ActiveUIDSet", time.Since(start), err, "", "")
 	for _, uid := range found {
 		out[uid] = true
 	}

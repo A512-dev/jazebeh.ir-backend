@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -34,7 +33,7 @@ func NewCampaignMonitorRepository(db *gorm.DB) CampaignMonitorRepository {
 
 func (r *CampaignMonitorRepositoryImpl) ListNewCandidates(ctx context.Context, monitorType string, from, to time.Time, staleBefore time.Time) ([]*models.CampaignMonitorCandidate, error) {
 	var rows []*models.CampaignMonitorCandidate
-	const query = `
+	err := r.db.WithContext(ctx).Raw(`
 		SELECT pc.id AS processed_campaign_id, pc.campaign_id,
 			COALESCE(NULLIF(LOWER(TRIM(pc.campaign_json ->> 'platform')), ''), 'sms') AS platform,
 			pc.created_at AS executed_at, pc.statistics, cardinality(pc.audience_ids) AS audience_count,
@@ -50,16 +49,13 @@ func (r *CampaignMonitorRepositoryImpl) ListNewCandidates(ctx context.Context, m
 					AND e.monitor_type = ?
 					AND (e.status <> ? OR e.updated_at >= ?)
 			)
-		ORDER BY pc.created_at, pc.id`
-	start := time.Now()
-	err := r.db.WithContext(ctx).Raw(query, from, to, monitorType, models.CampaignMonitorEvaluationPending, staleBefore).Scan(&rows).Error
-	querylog.LogQuery("CampaignMonitor.ListNewCandidates", time.Since(start), err, "", query)
+		ORDER BY pc.created_at, pc.id`, from, to, monitorType, models.CampaignMonitorEvaluationPending, staleBefore).Scan(&rows).Error
 	return rows, err
 }
 
 func (r *CampaignMonitorRepositoryImpl) ClickDiscrepancies(ctx context.Context, processedCampaignID uint) ([]*models.CampaignClickIntegrityDiscrepancy, error) {
 	var rows []*models.CampaignClickIntegrityDiscrepancy
-	const query = `
+	err := r.db.WithContext(ctx).Raw(`
 		WITH sent AS (
             SELECT s.phone_number, st.total_parts, st.total_delivered_parts
             FROM sent_sms s LEFT JOIN sms_status_results st ON st.processed_campaign_id = s.processed_campaign_id AND st.tracking_id = s.tracking_id
@@ -100,10 +96,7 @@ func (r *CampaignMonitorRepositoryImpl) ClickDiscrepancies(ctx context.Context, 
 		WHERE NOT slc.is_test
 			AND (r.phone_number IS NULL OR r.successful_sent_count <> r.sent_count
 				OR r.delivered_parts <> r.sent_count)
-		ORDER BY slc.id`
-	start := time.Now()
-	err := r.db.WithContext(ctx).Raw(query, processedCampaignID, processedCampaignID, processedCampaignID, processedCampaignID, processedCampaignID).Scan(&rows).Error
-	querylog.LogQuery("CampaignMonitor.ClickDiscrepancies", time.Since(start), err, "", query)
+		ORDER BY slc.id`, processedCampaignID, processedCampaignID, processedCampaignID, processedCampaignID, processedCampaignID).Scan(&rows).Error
 	return rows, err
 }
 

@@ -193,28 +193,3 @@ func TestTagTestPerformanceRepositoryLogsFailedQuery(t *testing.T) {
 		return err
 	})
 }
-
-func TestQueryAuditFailureLogging(t *testing.T) {
-	db := newFailingQueryLogDB(t)
-	ctx := context.Background()
-	receipts := NewDepositReceiptRepository(db)
-	monitor := NewCampaignMonitorRepository(db)
-	actions := NewBundleActionRepository(db)
-	clicks := NewShortLinkClickRepository(db)
-	refunds := NewCampaignRefundReconciliationRepository(db)
-	now := time.Now()
-	for name, invoke := range map[string]func() error{
-		"ShortLinkClick.DistinctShortLinkUIDsByCampaignID":  func() error { _, err := clicks.DistinctShortLinkUIDsByCampaignID(ctx, 1); return err },
-		"ShortLinkClick.DistinctShortLinkUIDsByCampaignIDs": func() error { _, err := clicks.DistinctShortLinkUIDsByCampaignIDs(ctx, []uint{1}); return err },
-		"CampaignRefundReconciliation.ClaimPending":         func() error { _, err := refunds.ClaimPending(ctx, 1, now, now, now, now); return err },
-		"CampaignExecution.RecoverStaleCampaignRuns":        func() error { _, err := RecoverStaleCampaignRuns(ctx, db, now); return err },
-		"CampaignMonitor.ListNewCandidates":                 func() error { _, err := monitor.ListNewCandidates(ctx, "test", now, now, now); return err },
-		"CampaignMonitor.ClickDiscrepancies":                func() error { _, err := monitor.ClickDiscrepancies(ctx, 1); return err },
-		"DepositReceipt.List":                               func() error { _, err := receipts.List(ctx, models.DepositReceiptFilter{}, 10, 0, ""); return err },
-		"DepositReceipt.Count":                              func() error { _, err := receipts.Count(ctx, models.DepositReceiptFilter{}); return err },
-		"BundleAction.SummariesByBundleIDs":                 func() error { _, err := actions.SummariesByBundleIDs(ctx, []uint{1}); return err },
-		"BundleAction.ActiveUIDSet":                         func() error { _, err := actions.ActiveUIDSet(ctx, 1, []string{"test"}); return err },
-	} {
-		t.Run(name, func(t *testing.T) { assertFailedQueryLogged(t, name, invoke) })
-	}
-}
