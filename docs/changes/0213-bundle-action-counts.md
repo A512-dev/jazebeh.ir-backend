@@ -1,5 +1,7 @@
 # 0213 Bundle action upload counts
 
+**Reverted.** See [0225](0225-restore-bundle-action-count-queries.md) for timings and the restored query.
+
 ## How the query works
 
 StoreUIDsAndResult used six scalar subqueries to count the same file.
