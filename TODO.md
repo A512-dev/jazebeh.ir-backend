@@ -136,3 +136,7 @@ https://docs.oxapay.com/webhook
   deletion and rollback. See [0210 ATR query optimization](docs/changes/0210-atr-query-optimization.md).
 - [ ] Measure bundle-row lock duration under concurrent action-file refreshes
   on representative large bundles.
+
+## High priority
+
+- [ ] Fix standalone SMS acknowledgement transaction completion in `repository/sent_sms_repository.go`. The deferred handler checks the transaction-opening error instead of the returned update error and discards commit errors. Verify rollback after client-side and database failures, commit-error propagation, and preservation of caller-owned transaction behavior. See [query audit](docs/changes/0215-query-performance-audit.md).
