@@ -114,7 +114,7 @@ func (r *BalanceSnapshotRepositoryImpl) GetLatestByWalletID(ctx context.Context,
 	db := r.getDB(ctx)
 	var snapshot models.BalanceSnapshot
 	err := db.Where("wallet_id = ?", walletID).
-		Order("created_at DESC").
+		Order("created_at DESC, id DESC").
 		First(&snapshot).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -134,7 +134,7 @@ func (r *BalanceSnapshotRepositoryImpl) GetLatestByWalletIDBeforeTime(
 	db := r.getDB(ctx)
 	var snapshot models.BalanceSnapshot
 	err := db.Where("wallet_id = ? AND created_at <= ?", walletID, timestamp).
-		Order("created_at DESC").
+		Order("created_at DESC, id DESC").
 		First(&snapshot).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
