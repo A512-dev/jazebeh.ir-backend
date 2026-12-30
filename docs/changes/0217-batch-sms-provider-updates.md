@@ -43,3 +43,14 @@ issue remains on the high-priority TODO list.
 
 There is no migration or API change. Reverting the commit restores the
 per-row update implementation.
+
+## Projected serial workload
+
+At 100,000 distinct recipients per campaign, the measured 3.641-second saving per send gives the following linear estimates. These assume equal per-campaign execution cost and exclude provider/network delivery time.
+
+| Campaigns | Recipients | Before | After | Saved |
+|---:|---:|---:|---:|---:|
+| 1 | 100,000 | 5.432 s | 1.791 s | 3.641 s |
+| 10 | 1,000,000 | 54.317 s | 17.908 s | 36.409 s |
+| 100 | 10,000,000 | 543.167 s | 179.079 s | 364.088 s |
+| 1,000 | 100,000,000 | 5,431.671 s | 1,790.787 s | 3,640.884 s |

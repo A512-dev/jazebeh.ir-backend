@@ -97,3 +97,16 @@ Coverage includes offset conversion on backfill, insert and edit propagation,
 clearing a schedule, malformed values, both explicit orders, default order,
 click-rate ties, strict bounds, and rollback. The full up manifest also ran
 against a fresh PostgreSQL 18 database.
+
+## Measured query timing
+
+Paired synthetic PostgreSQL medians from [0224](0224-query-equivalence-and-savings.md), in milliseconds. See that report for workload and plan limitations.
+
+| Operation | Rows | Before | After | Saved |
+|---|---:|---:|---:|---:|
+| Order | 1,000 | 3.382 | 0.136 | 3.246 |
+| Order | 10,000 | 44.724 | 1.212 | 43.512 |
+| Order | 100,000 | 623.076 | 16.404 | 606.672 |
+| Window | 1,000 | 0.729 | 0.070 | 0.659 |
+| Window | 10,000 | 7.125 | 0.609 | 6.516 |
+| Window | 100,000 | 81.147 | 10.149 | 70.998 |

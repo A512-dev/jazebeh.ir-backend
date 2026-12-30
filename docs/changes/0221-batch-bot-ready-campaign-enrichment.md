@@ -27,7 +27,7 @@ WHERE deleted_at IS NULL
 ORDER BY (metadata->>'campaign_id')::bigint,id DESC;
 ```
 
-The production query also uses the guarded index predicate from 0201.
+The production query also uses the guarded index predicate from 0203.
 It does not add completed/freeze restrictions, which would change selection.
 Outside an existing transaction a numeric cast failure falls back to the
 original individual lookup behavior. Missing or invalid pricing metadata
@@ -41,3 +41,14 @@ The tests compare original and batched SQL results, including inactive
 tags, score fallback, numeric metadata strings, deletion and order. The
 flow test verifies 100 ready campaigns, query-call counts, zero price,
 fallback caching and invalid-tag rejection.
+
+## Projected database communication savings
+
+Assume valid Smart Targeting execution campaigns with available price metadata and a 1 ms serial database round-trip. Other query costs and optional platform fallbacks are excluded.
+
+| Ready campaigns | Extra queries before | Extra queries after | Estimated round-trip time saved |
+|---:|---:|---:|---:|
+| 10 | 40 | 2 | 38 ms |
+| 100 | 400 | 2 | 398 ms |
+| 1,000 | 4,000 | 2 | 3,998 ms |
+| 10,000 | 40,000 | 2 | 39,998 ms |

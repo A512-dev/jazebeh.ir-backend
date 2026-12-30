@@ -30,3 +30,13 @@ Apply 0203 before deploying the repository. Run outside a transaction.
 To roll back, first revert the application and then drop the index and
 parser with the down migration. The index imposes no new uniqueness
 constraint on transactions.
+
+## Measured query timing
+
+Paired synthetic PostgreSQL medians from [0224](0224-query-equivalence-and-savings.md), in milliseconds. See that report for workload and plan limitations.
+
+| Operation | Rows | Before | After | Saved |
+|---|---:|---:|---:|---:|
+| Transaction | 1,000 | 0.295 | 0.015 | 0.280 |
+| Transaction | 10,000 | 2.930 | 0.016 | 2.914 |
+| Transaction | 100,000 | 39.599 | 0.017 | 39.582 |

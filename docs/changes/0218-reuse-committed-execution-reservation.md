@@ -22,3 +22,13 @@ again. The earlier isolated lock-and-read trial measured 23.864 ms on
 100,000 members excluding network and Go allocation. No end-to-end scheduler
 speedup is claimed. Scheduler and business-flow regression suites cover
 the existing flows. No migration is needed.
+
+## Hypothetical workload
+
+| Reserved members | Rows loaded before | Rows loaded after | Estimated database time saved |
+|---:|---:|---:|---:|
+| 10,000 | 20,000 | 10,000 | 2.386 ms |
+| 100,000 | 200,000 | 100,000 | 23.864 ms (measured single read) |
+| 1,000,000 | 2,000,000 | 1,000,000 | 238.640 ms |
+
+The 10k and 1M times extrapolate linearly from the isolated 100k trial. Actual reads depend on plans, contention, caching and member sizes.

@@ -118,7 +118,7 @@ Keep the legacy branch and invalidate stale proposals as today.
 
 ## Reproduction
 
-Use an empty disposable PostgreSQL 18 database migrated through 0199 with
+Use an empty disposable PostgreSQL 18 database migrated through 0201 with
 PGDATABASE and connection settings pointing to it. Run from the repository root.
 
 ```sh

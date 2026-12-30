@@ -18,3 +18,16 @@ The page trial excludes relationship preloads.
 Apply the up migration outside a transaction. The index adds storage and
 write maintenance. Check indisvalid after a concurrent build. Rollback
 drops the index concurrently and has no effect on existing bundle data.
+
+## Measured query timing
+
+Paired synthetic PostgreSQL medians from [0224](0224-query-equivalence-and-savings.md), in milliseconds. See that report for workload and plan limitations.
+
+| Operation | Rows | Before | After | Saved |
+|---|---:|---:|---:|---:|
+| Page | 1,000 | 0.051 | 0.015 | 0.036 |
+| Page | 10,000 | 0.501 | 0.014 | 0.487 |
+| Page | 100,000 | 4.488 | 0.011 | 4.477 |
+| Total | 1,000 | 0.048 | 0.013 | 0.035 |
+| Total | 10,000 | 0.473 | 0.030 | 0.443 |
+| Total | 100,000 | 4.584 | 0.261 | 4.323 |

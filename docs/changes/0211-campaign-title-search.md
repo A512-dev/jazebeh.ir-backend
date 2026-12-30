@@ -56,3 +56,13 @@ a word boundary, missing titles, index eligibility with sequential scans
 discouraged, and rollback. For realistic timing, leave planner defaults on
 and compare EXPLAIN (ANALYZE, BUFFERS) for representative search terms.
 Short or common patterns may still favor a sequential scan.
+
+## Measured query timing
+
+Paired synthetic PostgreSQL medians from [0224](0224-query-equivalence-and-savings.md), in milliseconds. See that report for workload and plan limitations.
+
+| Operation | Rows | Before | After | Saved |
+|---|---:|---:|---:|---:|
+| Title | 1,000 | 0.396 | 0.013 | 0.383 |
+| Title | 10,000 | 3.888 | 0.022 | 3.866 |
+| Title | 100,000 | 45.760 | 0.109 | 45.651 |

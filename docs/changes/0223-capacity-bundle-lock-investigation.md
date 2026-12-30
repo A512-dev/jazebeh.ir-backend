@@ -29,3 +29,11 @@ revalidation can be proven.
 
 This is an investigation and documents the present boundary. No lock or
 availability semantics were modified.
+
+## Candidate optimization approaches
+
+Start with EXPLAIN (ANALYZE, BUFFERS) for rare and common tags, fixed thresholds and percentile thresholds, using realistic eligibility and exclusion distributions. Separate the GIN tag scan, heap fetches, anti-joins and percentile sort costs. Compare existing GIN and exclusion indexes, possible partial indexes for stable contact eligibility, and SQL changes that avoid repeated filtering. Benchmark returned counts and eligible membership against the current query, including exclusions and concurrent reservation changes. The measured 83 ms rare-tag and 2,278 ms common-tag cases show that selectivity matters even with the tag index.
+
+If the count remains expensive, investigate a versioned population snapshot. The optimistic method would calculate outside the bundle lock, then acquire the lock, verify that every eligibility and allocation input still has the same version, and retry if any input changed. That requires an explicit correctness design covering every writer, including profile and tag updates, blocked audience changes, reservations and approved demand. A check of the existing allocation fingerprint alone is insufficient. The current lock remains necessary until such a design is demonstrated.
+
+Measure elapsed lock wait and hold time using concurrent same-bundle and different-bundle workers, including finalization and cancellation. The prior 2,279 ms same-bundle wait is a contention simulation. Any time saved by these proposed changes is currently unmeasured.

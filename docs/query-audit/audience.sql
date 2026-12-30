@@ -1,4 +1,4 @@
--- Only in a fresh disposable database migrated through 0199.
+-- Only in a fresh disposable database migrated through 0201.
 \set ON_ERROR_STOP on
 CREATE SCHEMA audience_trial;
 SET search_path=audience_trial,public;

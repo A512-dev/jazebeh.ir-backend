@@ -270,7 +270,7 @@ before the query changes. The checked-in test still needs the correction. No app
 
 Run the following from the repository root with PGHOST, PGPORT, PGDATABASE
 and AUDIT_TEST_POSTGRES_DSN pointing to an isolated PostgreSQL 18 database
-migrated through 0199, including pg_trgm.
+migrated through 0201, including pg_trgm.
 
 ```sh
 psql -Xq -f docs/query-audit/scale.sql > /tmp/query-scale.csv

@@ -1,4 +1,4 @@
--- Run via psql in a disposable database migrated through 0199.
+-- Run via psql in a disposable database migrated through 0201.
 -- Temporary copies inherit real index expressions. All rows are synthetic.
 \set ON_ERROR_STOP on
 SET jit=off;

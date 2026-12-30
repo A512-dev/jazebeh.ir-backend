@@ -60,3 +60,13 @@ The tests compare positive and negative joined filters with exact counts,
 exercise cross-bundle titles, case sensitivity, exclusion during edits,
 uncommitted changes, rollback and cancellation. The refresh tests cover
 processed files, the final file disappearing and failed metric publication.
+
+## Measured query timing
+
+Paired synthetic PostgreSQL medians from [0224](0224-query-equivalence-and-savings.md), in milliseconds. See that report for workload and plan limitations.
+
+| Operation | Rows | Before | After | Saved |
+|---|---:|---:|---:|---:|
+| Presence | 1,000 | 0.012 | 0.005 | 0.007 |
+| Presence | 10,000 | 0.033 | 0.005 | 0.028 |
+| Presence | 100,000 | 0.346 | 0.005 | 0.341 |

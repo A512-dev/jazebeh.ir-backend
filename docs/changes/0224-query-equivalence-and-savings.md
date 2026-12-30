@@ -2,9 +2,11 @@
 
 The largest measured saving per 100,000-recipient send was 3.641 seconds for SMS acknowledgements. The main regression was a 10-UID incremental upload against 100,000 previous UIDs. It added 44.386 ms. At that history size, two small uploads outweigh one large upload's 67.307 ms saving. Check the actual upload mix before treating the aggregate as a net win.
 
+The action aggregation was subsequently reverted. Its historical trial results remain below for comparison. See [0225](0225-restore-bundle-action-count-queries.md).
+
 ## Paired database results
 
-Run `psql -Xq -f docs/query-audit/paired.sql` on an isolated PostgreSQL database migrated through 0201. The [script](../query-audit/paired.sql) uses synthetic temporary tables, checks results, then reports [median milliseconds](../query-audit/paired.csv) from five timed runs per variant after a warm-up. Old runs first, JIT and parallel workers are disabled. The timings measure server execution only. Index construction, write overhead, preloads and HTTP latency are excluded. Differences of a few microseconds and the small fingerprint gain can be noise.
+Run `psql -Xq -f docs/query-audit/paired.sql` on an isolated PostgreSQL database migrated through 0203. The [script](../query-audit/paired.sql) uses synthetic temporary tables, checks results, then reports [median milliseconds](../query-audit/paired.csv) from five timed runs per variant after a warm-up. Old runs first, JIT and parallel workers are disabled. The timings measure server execution only. Index construction, write overhead, preloads and HTTP latency are excluded. Differences of a few microseconds and the small fingerprint gain can be noise.
 
 Each cell shows old → new in ms. N denotes rows in the relevant table, historical UIDs for uploads or committed members for the fingerprint. The last column is old minus new at 100k.
 

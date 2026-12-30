@@ -51,7 +51,7 @@ func TestBotReadyBatchQueriesIntegration(t *testing.T) {
  (4,'{"campaign_id":2,"source":"campaign_update","operation":"reserve_budget","base_price":4}',NULL,'freeze','completed'),
  (5,'{"campaign_id":2,"source":"other","operation":"reserve_budget","base_price":9}',NULL,'freeze','completed')`)
 	// Run the actual migration in the fixture schema as independent commands.
-	migration, err := os.ReadFile("../migrations/0201_index_transaction_campaign_id.sql")
+	migration, err := os.ReadFile("../migrations/0203_index_transaction_campaign_id.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
