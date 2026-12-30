@@ -618,5 +618,8 @@
 \echo 'Running 0201_store_campaign_schedule.sql...'
 \i migrations/0201_store_campaign_schedule.sql
 
+\echo 'Running 0202_index_bundle_customer_listing.sql...'
+\i migrations/0202_index_bundle_customer_listing.sql
+
 \echo 'All migrations completed successfully!'
 \echo 'Database schema is now ready for the Yamata no Orochi wallet, and payment system with comprehensive audit logging and tax collection.'

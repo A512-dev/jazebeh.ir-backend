@@ -27,9 +27,10 @@ Orochi. The current schema head is:
 0199_backfill_campaign_tag_action_metrics.sql
 0200_index_campaign_title.sql
 0201_store_campaign_schedule.sql
+0202_index_bundle_customer_listing.sql
 ```
 
-There are 204 numbered up files and 200 numbered down files. Both aggregate
+There are 205 numbered up files and 201 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -51,15 +52,15 @@ number—is the migration identity:
 - `0188_create_customer_line_numbers`
 - `0188_external_short_link_click_dead_letters`
 
-New changes should use the next unused ordinal (`0202` after the current head),
+New changes should use the next unused ordinal (`0203` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 204 up files.
-[`run_all_down.sql`](run_all_down.sql) includes all 200 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 205 up files.
+[`run_all_down.sql`](run_all_down.sql) includes all 201 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.
@@ -165,6 +166,10 @@ columns, constraints, indexes, and data representations while retaining the
 same table.
 
 ## Recent rollout notes
+
+### 0202 customer bundle list index
+
+Run outside a transaction. See [change note](../docs/changes/0219-bundle-customer-list-index.md).
 
 ### 0201 stored campaign schedule
 
