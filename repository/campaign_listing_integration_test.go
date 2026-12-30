@@ -77,6 +77,28 @@ func TestCampaignListingMetadataOrderingAndIndexesIntegration(t *testing.T) {
 		}
 	}
 	applyMigration("../migrations/0175_optimize_campaign_listing.sql")
+	applySchedule := func(suffix string) {
+		t.Helper()
+		data, err := os.ReadFile("../migrations/0201_store_campaign_schedule" + suffix + ".sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Exec(string(data)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Exec(`UPDATE campaigns SET spec='{"schedule_at":"2030-01-01T03:30:00+03:30"}' WHERE id=1`).Error; err != nil {
+		t.Fatal(err)
+	}
+	applySchedule("")
+	var backfilled bool
+	if err := db.Raw(`SELECT scheduled_at='2030-01-01 00:00:00+00'
+		AND spec->>'schedule_at'='2030-01-01T03:30:00+03:30' FROM campaigns WHERE id=1`).Scan(&backfilled).Error; err != nil || !backfilled {
+		t.Fatalf("backfill=%v err=%v", backfilled, err)
+	}
+	if err := db.Exec(`UPDATE campaigns SET spec='{}' WHERE id=1`).Error; err != nil {
+		t.Fatal(err)
+	}
 	txRepo := NewTransactionRepository(db)
 	rows, err := txRepo.LatestCampaignFinalizations(context.Background(), []uint{1, 2, 3})
 	if err != nil {
@@ -122,6 +144,33 @@ func TestCampaignListingMetadataOrderingAndIndexesIntegration(t *testing.T) {
 			t.Fatalf("%s: ids=%v want=%v", tc.order, ids, tc.want)
 		}
 	}
+	testStoredSchedules(t, db, repo)
+	// Legacy readers consume only CampaignSpec, including after a schema rollback.
+	edited := time.Date(2032, 4, 5, 6, 7, 8, 0, time.FixedZone("UTC+0330", 12600))
+	spec := models.CampaignSpec{ScheduleAt: &edited}
+	if err := db.Model(&models.Campaign{}).Where("id = ?", 1).UpdateColumn("spec", spec).Error; err != nil {
+		t.Fatal(err)
+	}
+	checkSpec := func() {
+		t.Helper()
+		var campaign models.Campaign
+		if err := db.Select("spec").First(&campaign, 1).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got := campaign.Spec.ScheduleAt; got == nil || got.Format(time.RFC3339) != edited.Format(time.RFC3339) {
+			t.Fatalf("spec.schedule_at=%v want %v", got, edited)
+		}
+	}
+	checkSpec()
+	var stored time.Time
+	if err := db.Raw("SELECT scheduled_at FROM campaigns WHERE id=1").Scan(&stored).Error; err != nil || !stored.Equal(edited) {
+		t.Fatalf("scheduled_at=%v want %v err=%v", stored, edited, err)
+	}
+	applySchedule("_down")
+	checkSpec()
+	if err := db.Raw(`SELECT count(*) FROM information_schema.columns WHERE table_schema=? AND table_name='campaigns' AND column_name='scheduled_at'`, schema).Scan(&indexCount).Error; err != nil || indexCount != 0 {
+		t.Fatalf("schedule rollback count=%d err=%v", indexCount, err)
+	}
 	// Verify the exact finalization predicate can use the new partial index.
 	if err := db.Exec("SET enable_seqscan = off").Error; err != nil {
 		t.Fatal(err)
@@ -166,5 +215,49 @@ func TestCampaignListingMetadataOrderingAndIndexesIntegration(t *testing.T) {
 	}
 	if indexCount != 0 {
 		t.Fatalf("indexes remain after rollback=%d", indexCount)
+	}
+}
+
+func testStoredSchedules(t *testing.T, db *gorm.DB, repo *CampaignRepositoryImpl) {
+	t.Helper()
+	if err := db.Exec(`INSERT INTO campaigns(id,customer_id,status,spec) VALUES
+	(6,3,'executed','{}'),(7,3,'executed','{"schedule_at":""}'),
+	(8,3,'executed','{"schedule_at":"broken"}'),
+	(9,3,'executed','{"schedule_at":"2000-01-01T00:00:00Z"}'),
+	(10,3,'executed','{"schedule_at":"2001-01-01T00:00:00Z"}'),
+	(11,3,'executed','{"schedule_at":"2200-01-01T00:00:00Z"}'),
+	(12,3,'executed','{"schedule_at":"2100-01-01T00:00:00Z"}'),
+	(13,3,'initiated','{}'),(14,3,'in-progress','{"schedule_at":null}')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	for order, want := range map[string][]uint{
+		"default_schedule_at": {6, 7, 12, 11, 10, 9, 8, 13, 14},
+		"schedule_at_asc":     {9, 10, 12, 11, 6, 7, 8, 13, 14},
+		"schedule_at_desc":    {11, 12, 10, 9, 6, 7, 8, 13, 14},
+	} {
+		var got []uint
+		q := db.Table("campaigns").Where("customer_id=3")
+		if err := repo.applyOrder(q, order).Pluck("id", &got).Error; err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s got=%v want=%v err=%v", order, got, want, err)
+		}
+	}
+	from := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
+	filter := models.CampaignFilter{ScheduleAfter: &from, ScheduleBefore: &to}
+	for _, tc := range []struct {
+		spec string
+		want int64
+	}{
+		{`{"schedule_at":"2001-01-01T00:00:00Z"}`, 1},
+		{`{"schedule_at":"malformed"}`, 0},
+		{`{"schedule_at":"2002-01-01T00:00:00Z"}`, 1},
+		{`{}`, 0},
+	} {
+		if err := db.Exec("UPDATE campaigns SET spec=?::jsonb WHERE id=10", tc.spec).Error; err != nil {
+			t.Fatal(err)
+		}
+		if n, err := repo.Count(context.Background(), filter); err != nil || n != tc.want {
+			t.Fatalf("range count=%d want=%d err=%v", n, tc.want, err)
+		}
 	}
 }

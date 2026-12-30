@@ -191,21 +191,12 @@ func (s *AdminCampaignFlowImpl) ListCampaigns(
 		return nil, NewBusinessError("ADMIN_LIST_CAMPAIGNS_FAILED", "Failed to count campaigns", err)
 	}
 
-	// The default sort keeps initiated and in-progress campaigns at the end,
-	// then places missing schedules first, followed by upcoming and past schedules.
-	// Explicit schedule ordering uses NULLS LAST so campaigns with schedules lead.
-	// yamata_try_timestamptz keeps malformed legacy values from aborting listing.
-	const scheduleAtOrder = `
-		CASE WHEN campaigns.status IN ('initiated', 'in-progress') THEN 1 ELSE 0 END ASC,
-		CASE WHEN campaigns.spec->>'schedule_at' IS NULL OR campaigns.spec->>'schedule_at' = '' THEN 0 ELSE 1 END ASC,
-		CASE WHEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') >= NOW() THEN 0 ELSE 1 END ASC,
-		CASE WHEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') >= NOW() THEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') END ASC NULLS LAST,
-		CASE WHEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') < NOW() THEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') END DESC NULLS LAST`
-	order := scheduleAtOrder
-	if filter.OrderBy == "schedule_time_desc" {
-		order = `yamata_try_timestamptz(campaigns.spec->>'schedule_at') DESC NULLS LAST, campaigns.id ASC`
-	} else if filter.OrderBy == "schedule_time_asc" {
-		order = `yamata_try_timestamptz(campaigns.spec->>'schedule_at') ASC NULLS LAST, campaigns.id ASC`
+	order := "default_schedule_at"
+	switch filter.OrderBy {
+	case "schedule_time_desc":
+		order = "schedule_at_desc"
+	case "schedule_time_asc":
+		order = "schedule_at_asc"
 	}
 	rows, err := s.campaignRepo.ByFilter(ctx, cf, order, limit, offset)
 	if err != nil {

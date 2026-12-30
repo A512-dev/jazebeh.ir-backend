@@ -375,7 +375,7 @@ func (r *CampaignRepositoryImpl) GetScheduledCampaigns(ctx context.Context, from
 		ScheduleAfter:  &from,
 		ScheduleBefore: &to,
 	}
-	return r.ByFilter(ctx, filter, "schedule_at ASC", 0, 0)
+	return r.ByFilter(ctx, filter, "schedule_at_asc", 0, 0)
 }
 
 const automatedClickUserAgentPattern = utils.AutomatedClickUserAgentPattern
@@ -548,13 +548,13 @@ func (r *CampaignRepositoryImpl) byFilter(ctx context.Context, filter models.Cam
 // most-recent-first.
 const scheduleAtSecondaryOrder = `
 	CASE WHEN campaigns.status IN ('initiated', 'in-progress') THEN 1 ELSE 0 END ASC,
-	CASE WHEN campaigns.spec->>'schedule_at' IS NULL OR campaigns.spec->>'schedule_at' = '' THEN 0 ELSE 1 END ASC,
-	CASE WHEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') >= NOW() THEN 0 ELSE 1 END ASC,
-	CASE WHEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') >= NOW() THEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') END ASC NULLS LAST,
-	CASE WHEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') < NOW() THEN yamata_try_timestamptz(campaigns.spec->>'schedule_at') END DESC NULLS LAST`
+	CASE WHEN campaigns.scheduled_at IS NULL AND COALESCE(campaigns.spec->>'schedule_at', '') = '' THEN 0 ELSE 1 END ASC,
+	CASE WHEN campaigns.scheduled_at >= NOW() THEN 0 ELSE 1 END ASC,
+	CASE WHEN campaigns.scheduled_at >= NOW() THEN campaigns.scheduled_at END ASC NULLS LAST,
+	CASE WHEN campaigns.scheduled_at < NOW() THEN campaigns.scheduled_at END DESC NULLS LAST`
 
 // scheduleAtOrderExpr returns NULL for a missing or malformed legacy value.
-const scheduleAtOrderExpr = `yamata_try_timestamptz(campaigns.spec->>'schedule_at')`
+const scheduleAtOrderExpr = `campaigns.scheduled_at`
 
 func (r *CampaignRepositoryImpl) applyOrder(query *gorm.DB, orderBy string) *gorm.DB {
 	switch strings.TrimSpace(orderBy) {
@@ -699,10 +699,10 @@ func (r *CampaignRepositoryImpl) applyFilter(db *gorm.DB, filter models.Campaign
 		db = db.Where("campaigns.updated_at < ?", *filter.UpdatedBefore)
 	}
 	if filter.ScheduleAfter != nil {
-		db = db.Where("(spec->>'schedule_at')::timestamptz > ?", *filter.ScheduleAfter)
+		db = db.Where("campaigns.scheduled_at > ?", *filter.ScheduleAfter)
 	}
 	if filter.ScheduleBefore != nil {
-		db = db.Where("(spec->>'schedule_at')::timestamptz < ?", *filter.ScheduleBefore)
+		db = db.Where("campaigns.scheduled_at < ?", *filter.ScheduleBefore)
 	}
 	if filter.MinBudget != nil {
 		db = db.Where("CAST(spec->>'budget' AS BIGINT) >= ?", *filter.MinBudget)

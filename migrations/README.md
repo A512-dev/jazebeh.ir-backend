@@ -26,9 +26,10 @@ Orochi. The current schema head is:
 0198_create_campaign_tag_action_metrics.sql
 0199_backfill_campaign_tag_action_metrics.sql
 0200_index_campaign_title.sql
+0201_store_campaign_schedule.sql
 ```
 
-There are 203 numbered up files and 199 numbered down files. Both aggregate
+There are 204 numbered up files and 200 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -50,15 +51,15 @@ number—is the migration identity:
 - `0188_create_customer_line_numbers`
 - `0188_external_short_link_click_dead_letters`
 
-New changes should use the next unused ordinal (`0201` after the current head),
+New changes should use the next unused ordinal (`0202` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 203 up files.
-[`run_all_down.sql`](run_all_down.sql) includes all 199 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 204 up files.
+[`run_all_down.sql`](run_all_down.sql) includes all 200 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.
@@ -164,6 +165,12 @@ columns, constraints, indexes, and data representations while retaining the
 same table.
 
 ## Recent rollout notes
+
+### 0201 stored campaign schedule
+
+Run the complete file before upgrading readers. Allow for backfill writes
+and use the application time zone for offset-free legacy timestamps.
+Roll readers back before dropping the column. See [schedule migration](../docs/changes/0212-stored-campaign-schedule.md).
 
 ### 0200 campaign title search
 
