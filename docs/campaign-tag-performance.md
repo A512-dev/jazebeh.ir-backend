@@ -64,8 +64,8 @@ test and overall columns into one group per metric in both English and Persian.
 
 ## Deployment and verification
 
-1. Apply migrations 0196 and 0197 before deploying the updated worker and API.
-   The historical backfill runs inside migration 0197 using current delivery
+1. Apply migrations 0198 and 0199 before deploying the updated worker and API.
+   The historical backfill runs inside migration 0199 using current delivery
    statuses and can take time for large bundles.
 2. Verify two campaigns in one bundle that share a tag return individual
    rates and counts. Check null versus zero and test versus execution campaigns.

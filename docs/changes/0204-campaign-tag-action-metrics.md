@@ -71,7 +71,9 @@ without publishing a partial snapshot. The tests skip unless
 
 The migration was renumbered from `0194` to `0196` after the production branch
 added `0194_reconcile_resolved_campaign_reviews` and
-`0195_unique_completed_campaign_budget_freeze`.
+`0195_unique_completed_campaign_budget_freeze`. The subsequent rebase moved
+it to `0198` after the invoice migrations occupied `0196` and `0197`. The
+associated backfill now uses `0199`.
 
 ## Not yet done
 
