@@ -28,9 +28,10 @@ Orochi. The current schema head is:
 0200_index_campaign_title.sql
 0201_store_campaign_schedule.sql
 0202_index_bundle_customer_listing.sql
+0203_index_transaction_campaign_id.sql
 ```
 
-There are 205 numbered up files and 201 numbered down files. Both aggregate
+There are 206 numbered up files and 202 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -52,15 +53,15 @@ number—is the migration identity:
 - `0188_create_customer_line_numbers`
 - `0188_external_short_link_click_dead_letters`
 
-New changes should use the next unused ordinal (`0203` after the current head),
+New changes should use the next unused ordinal (`0204` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 205 up files.
-[`run_all_down.sql`](run_all_down.sql) includes all 201 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 206 up files.
+[`run_all_down.sql`](run_all_down.sql) includes all 202 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.
@@ -166,6 +167,11 @@ columns, constraints, indexes, and data representations while retaining the
 same table.
 
 ## Recent rollout notes
+
+### 0203 numeric campaign transaction lookup
+
+Run outside a transaction before deploying the repository changes. The SQL
+function accepts malformed metadata as a NULL index key. See [change note](../docs/changes/0220-campaign-transaction-index.md).
 
 ### 0202 customer bundle list index
 

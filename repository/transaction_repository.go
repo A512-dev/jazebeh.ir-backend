@@ -618,7 +618,9 @@ func (r *TransactionRepositoryImpl) applyFilter(query *gorm.DB, filter models.Tr
 	}
 
 	if filter.CampaignID != nil {
-		query = query.Where("(metadata->>'campaign_id')::bigint = ?", *filter.CampaignID)
+		query = query.Where("metadata->>'campaign_id' IS NOT NULL").
+			Where("(yamata_transaction_campaign_id(metadata->>'campaign_id') = ? OR yamata_transaction_campaign_id(metadata->>'campaign_id') IS NULL)", *filter.CampaignID).
+			Where("(metadata->>'campaign_id')::bigint = ?", *filter.CampaignID)
 	}
 	if len(filter.CampaignIDs) > 0 {
 		campaignIDs := make([]string, 0, len(filter.CampaignIDs))

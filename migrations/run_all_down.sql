@@ -3,6 +3,9 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0203_index_transaction_campaign_id_down.sql...'
+\i migrations/0203_index_transaction_campaign_id_down.sql
+
 \echo 'Running 0202_index_bundle_customer_listing_down.sql...'
 \i migrations/0202_index_bundle_customer_listing_down.sql
 
