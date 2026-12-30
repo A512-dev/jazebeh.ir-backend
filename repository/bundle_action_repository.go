@@ -326,30 +326,23 @@ SET total_row_count=?,
     unique_uid_count=?,
     duplicate_in_file_count=?,
     invalid_uid_count=?,
-    new_action_uid_count=(
-      SELECT COUNT(*) FROM bundle_action_file_uids u
-      WHERE u.bundle_action_file_id=f.id
-        AND NOT EXISTS (
-          SELECT 1 FROM bundle_action_file_uids other_u
+    (new_action_uid_count, duplicate_in_other_files_count, outside_bundle_count,
+     unassigned_tag_count, missing_delivery_count, eligible_action_uid_count) = (
+      SELECT COUNT(*) - COUNT(previous.uid), COUNT(previous.uid),
+             COUNT(*) FILTER (WHERE u.validation_status='outside_bundle'),
+             COUNT(*) FILTER (WHERE u.validation_status='unassigned_tag'),
+             COUNT(*) FILTER (WHERE u.validation_status='missing_delivery'),
+             COUNT(*) FILTER (WHERE u.validation_status='eligible')
+      FROM bundle_action_file_uids u
+      LEFT JOIN (
+          SELECT DISTINCT other_u.uid
+          FROM bundle_action_file_uids other_u
           JOIN bundle_action_files other_f ON other_f.id=other_u.bundle_action_file_id
           WHERE other_f.bundle_id=f.bundle_id AND other_f.status='processed'
-            AND other_f.id<>f.id AND other_u.uid=u.uid
-        )
-    ),
-    duplicate_in_other_files_count=(
-      SELECT COUNT(*) FROM bundle_action_file_uids u
+            AND other_f.id<>f.id
+      ) previous ON previous.uid=u.uid
       WHERE u.bundle_action_file_id=f.id
-        AND EXISTS (
-          SELECT 1 FROM bundle_action_file_uids other_u
-          JOIN bundle_action_files other_f ON other_f.id=other_u.bundle_action_file_id
-          WHERE other_f.bundle_id=f.bundle_id AND other_f.status='processed'
-            AND other_f.id<>f.id AND other_u.uid=u.uid
-        )
     ),
-    outside_bundle_count=(SELECT COUNT(*) FROM bundle_action_file_uids WHERE bundle_action_file_id=f.id AND validation_status='outside_bundle'),
-    unassigned_tag_count=(SELECT COUNT(*) FROM bundle_action_file_uids WHERE bundle_action_file_id=f.id AND validation_status='unassigned_tag'),
-    missing_delivery_count=(SELECT COUNT(*) FROM bundle_action_file_uids WHERE bundle_action_file_id=f.id AND validation_status='missing_delivery'),
-    eligible_action_uid_count=(SELECT COUNT(*) FROM bundle_action_file_uids WHERE bundle_action_file_id=f.id AND validation_status='eligible'),
     updated_at=?
 WHERE f.id=? AND f.status='processing' AND f.started_at=?`
 		result := tx.Exec(updateResult, total, len(uids), duplicates, invalid, at, fileID, leaseStartedAt)
