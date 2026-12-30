@@ -39,6 +39,7 @@ const (
 )
 
 type SMSCampaignScheduler struct {
+	workers   sync.WaitGroup
 	audRepo   repository.AudienceProfileRepository
 	tagRepo   repository.TagRepository
 	lineRepo  repository.LineNumberRepository
@@ -158,7 +159,10 @@ func (s *SMSCampaignScheduler) initSchedulerLogger() error {
 }
 
 func (s *SMSCampaignScheduler) Start(parent context.Context) func() {
+	parent, cancel := context.WithCancel(parent)
+	s.workers.Add(2)
 	go func() {
+		defer s.workers.Done()
 		ticker := time.NewTicker(s.interval)
 		defer ticker.Stop()
 
@@ -176,13 +180,15 @@ func (s *SMSCampaignScheduler) Start(parent context.Context) func() {
 		}
 	}()
 
-	go s.startStatusJobWorker(parent)
+	go func() { defer s.workers.Done(); s.startStatusJobWorker(parent) }()
 
-	return func() {
+	return sync.OnceFunc(func() {
+		cancel()
+		s.workers.Wait()
 		if s.logFile != nil {
 			_ = s.logFile.Close()
 		}
-	}
+	})
 }
 
 func (s *SMSCampaignScheduler) runOnce(ctx context.Context, parent context.Context) {
@@ -234,7 +240,9 @@ func (s *SMSCampaignScheduler) runOnce(ctx context.Context, parent context.Conte
 	}
 	s.logger.Printf("SMS scheduler: %d campaigns pending processing...", len(pending))
 
-	s.dispatchPendingSMSCampaigns(parent, jazzAccessToken, pending, s.processSMSCampaign)
+	s.dispatchPendingSMSCampaigns(parent, jazzAccessToken, pending, func(ctx context.Context, token string, c dto.BotGetCampaignResponse) error {
+		return s.processSMSCampaign(ctx, parent, token, c)
+	})
 }
 
 type smsCampaignDispatchGroup struct {
@@ -272,7 +280,9 @@ func (s *SMSCampaignScheduler) dispatchPendingSMSCampaigns(
 	process func(context.Context, string, dto.BotGetCampaignResponse) error,
 ) {
 	for _, group := range groupSMSCampaignsForDispatch(pending) {
+		s.workers.Add(1)
 		go func(g smsCampaignDispatchGroup) {
+			defer s.workers.Done()
 			for _, camp := range g.campaigns {
 				if parent.Err() != nil {
 					return
@@ -289,7 +299,7 @@ func (s *SMSCampaignScheduler) dispatchPendingSMSCampaigns(
 	}
 }
 
-func (s *SMSCampaignScheduler) processSMSCampaign(ctx context.Context, jazzAccessToken string, c dto.BotGetCampaignResponse) (err error) {
+func (s *SMSCampaignScheduler) processSMSCampaign(ctx, lifecycle context.Context, jazzAccessToken string, c dto.BotGetCampaignResponse) (err error) {
 	// Sender from campaign line number
 	if c.LineNumber == nil {
 		return fmt.Errorf("resolve SMS sender for campaign id=%d: sender is nil", c.ID)
@@ -500,8 +510,10 @@ func (s *SMSCampaignScheduler) processSMSCampaign(ctx context.Context, jazzAcces
 	s.logger.Printf("SMS scheduler: campaign id=%d moved to executed", c.ID)
 
 	if len(uids) > 0 {
+		s.workers.Add(1)
 		go func(campaignID uint, uids, codes []string) {
-			pushCtx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+			defer s.workers.Done()
+			pushCtx, cancel := context.WithTimeout(lifecycle, 15*time.Minute)
 			defer cancel()
 			if err := s.botClient.PushCampaignAudienceUIDs(pushCtx, campaignID, uids, codes); err != nil {
 				s.logger.Printf("SMS scheduler: push audience UIDs failed for campaign id=%d: %v", campaignID, err)
