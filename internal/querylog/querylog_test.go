@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -138,5 +139,32 @@ func TestLogQueryDoesNotLogRecordNotFoundAsError(t *testing.T) {
 		if strings.Contains(line, "req-gorm-fast") || strings.Contains(line, "req-string-fast") {
 			t.Fatalf("fast not-found query should not be logged: %s", line)
 		}
+	}
+}
+
+func TestConcurrentLoggingAndClose(t *testing.T) {
+	logger, err := NewQueryLogger(filepath.Join(t.TempDir(), "queries.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	SetLogger(logger)
+	defer SetLogger(nil)
+	var senders sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		senders.Add(1)
+		go func() {
+			defer senders.Done()
+			for j := 0; j < 100; j++ {
+				LogQuery("shutdown", time.Second, nil, "", "")
+			}
+		}()
+	}
+	if err := logger.Close(); err != nil {
+		t.Fatal(err)
+	}
+	senders.Wait()
+	logger.LogQuery("after shutdown", time.Second, nil, "", "")
+	if err := logger.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
