@@ -8,6 +8,15 @@ import (
 	"gorm.io/gorm"
 )
 
+// queryExists keeps the filtered subquery on the caller's connection or
+// transaction while starting the outer SELECT with a clean statement.
+func queryExists(query *gorm.DB) (bool, error) {
+	var exists bool
+	err := query.Session(&gorm.Session{NewDB: true}).
+		Raw("SELECT EXISTS (?)", query.Select("1")).Scan(&exists).Error
+	return exists, err
+}
+
 // BaseRepository provides common repository functionality with transaction support
 type BaseRepository[T any, F any] struct {
 	DB *gorm.DB

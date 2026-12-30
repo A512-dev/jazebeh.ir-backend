@@ -29,12 +29,11 @@ func NewCampaignRepository(db *gorm.DB) CampaignRepository {
 // TitleExistsInBundle checks the same exact-title scope as the unique index.
 func (r *CampaignRepositoryImpl) TitleExistsInBundle(ctx context.Context, bundleID uint, title string, excludeID uint) (bool, error) {
 	start := time.Now()
-	var count int64
-	err := r.getDB(ctx).Model(&models.Campaign{}).
-		Where("bundle_id = ? AND spec->>'title' = ? AND id <> ?", bundleID, title, excludeID).
-		Count(&count).Error
+	query := r.getDB(ctx).Model(&models.Campaign{}).
+		Where("bundle_id = ? AND spec->>'title' = ? AND id <> ?", bundleID, title, excludeID)
+	exists, err := queryExists(query)
 	querylog.LogQuery("Campaign.TitleExistsInBundle", time.Since(start), err, "", "")
-	return count > 0, err
+	return exists, err
 }
 
 // statisticsWithoutTrackingResults is the SELECT expression that returns all statistics
@@ -624,12 +623,11 @@ func (r *CampaignRepositoryImpl) Count(ctx context.Context, filter models.Campai
 
 // Exists checks if any campaign matching the filter exists
 func (r *CampaignRepositoryImpl) Exists(ctx context.Context, filter models.CampaignFilter) (bool, error) {
-	count, err := r.Count(ctx, filter)
-	if err != nil {
-		return false, err
-	}
-
-	return count > 0, nil
+	start := time.Now()
+	query := r.applyFilter(r.getDB(ctx).Model(&models.Campaign{}), filter)
+	exists, err := queryExists(query)
+	querylog.LogQuery("Campaign.Exists", time.Since(start), err, "", "")
+	return exists, err
 }
 
 // applyFilter applies filter conditions to the GORM query

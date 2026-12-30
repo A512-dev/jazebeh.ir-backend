@@ -447,8 +447,9 @@ WITH active_actions AS (
 ), marked AS (SELECT e.*, EXISTS(SELECT 1 FROM active_actions ac WHERE ac.uid=e.uid) action FROM eligible e)`
 
 func refreshBundleActionMetrics(tx *gorm.DB, bundleID uint, at time.Time) error {
-	var active int64
-	if err := tx.Model(&models.BundleActionFile{}).Where("bundle_id=? AND status=?", bundleID, models.BundleActionFileProcessed).Count(&active).Error; err != nil {
+	active, err := queryExists(tx.Model(&models.BundleActionFile{}).
+		Where("bundle_id=? AND status=?", bundleID, models.BundleActionFileProcessed))
+	if err != nil {
 		return err
 	}
 	if err := tx.Where("bundle_id=?", bundleID).Delete(&models.BundleActionCampaignMetric{}).Error; err != nil {
@@ -463,7 +464,7 @@ func refreshBundleActionMetrics(tx *gorm.DB, bundleID uint, at time.Time) error 
 	if err := deleteCampaignTagActionMetrics(tx, bundleID); err != nil {
 		return err
 	}
-	if active == 0 {
+	if !active {
 		return tx.Exec(
 			`INSERT INTO bundle_action_summaries(bundle_id,has_active_action_files,action_count,eligible_delivered_count,updated_at) VALUES (?,false,0,0,?) ON CONFLICT(bundle_id) DO UPDATE SET has_active_action_files=false,action_count=0,eligible_delivered_count=0,updated_at=EXCLUDED.updated_at`,
 			bundleID,

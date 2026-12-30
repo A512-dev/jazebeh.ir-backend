@@ -172,10 +172,9 @@ func (r *BundleRepositoryImpl) Count(ctx context.Context, filter models.BundleFi
 }
 
 func (r *BundleRepositoryImpl) Exists(ctx context.Context, filter models.BundleFilter) (bool, error) {
-	count, err := r.Count(ctx, filter)
-	if err != nil {
-		return false, err
-	}
-
-	return count > 0, nil
+	start := time.Now()
+	query := r.applyFilter(r.getDB(ctx).Model(&models.Bundle{}), filter)
+	exists, err := queryExists(query)
+	querylog.LogQuery("Bundle.Exists", time.Since(start), err, "", "")
+	return exists, err
 }
