@@ -312,7 +312,7 @@ FROM (
     WHERE bundle_id = ? AND campaign_id <> ? AND state = 'active'
     GROUP BY campaign_id
     UNION ALL
-    SELECT calculation.campaign_id, calculation.id AS selection_id, COUNT(member.id) AS audience_count
+    SELECT calculation.campaign_id, calculation.id AS selection_id, COUNT(*) AS audience_count
     FROM campaign_targeting_execution_calculations AS calculation
     JOIN campaign_targeting_execution_calculation_members AS member ON member.calculation_id = calculation.id
     WHERE calculation.bundle_id = ? AND calculation.campaign_id <> ? AND calculation.status = 'committed'
