@@ -39,7 +39,7 @@ func TestCampaignListingMetadataOrderingAndIndexesIntegration(t *testing.T) {
 		connection.Close()
 	})
 	for _, query := range []string{
-		"SET search_path TO " + schema,
+		"SET search_path TO " + schema + ", public",
 		`CREATE TABLE transactions (id bigint PRIMARY KEY, type text, status text, metadata jsonb, deleted_at timestamptz)`,
 		`CREATE TABLE campaigns (id bigint PRIMARY KEY, customer_id bigint, click_rate numeric, updated_at timestamptz, status text DEFAULT 'executed', spec jsonb DEFAULT '{}')`,
 		// The schedule parser already exists in production since migration 0152.
@@ -141,6 +141,25 @@ func TestCampaignListingMetadataOrderingAndIndexesIntegration(t *testing.T) {
 	if !strings.Contains(plan.String(), "idx_transactions_campaign_finalization_latest") {
 		t.Fatalf("metadata index unused:\n%s", plan.String())
 	}
+	// pg_trgm must already be installed as in migration 0048.
+	applyMigration("../migrations/0200_index_campaign_title.sql")
+	if err := db.Exec(`UPDATE campaigns SET spec='{"title":"Spring SALE"}' WHERE id=2`).Error; err != nil {
+		t.Fatal(err)
+	}
+	title := "ing sa"
+	filter := models.CampaignFilter{CampaignTitle: &title}
+	if n, err := repo.Count(context.Background(), filter); err != nil || n != 1 {
+		t.Fatalf("substring matches=%d err=%v", n, err)
+	}
+	stmt := repo.applyFilter(db.Session(&gorm.Session{DryRun: true}).Model(&models.Campaign{}), filter).Select("id").Find(&[]models.Campaign{}).Statement
+	planRows = nil
+	if err := db.Raw("EXPLAIN "+stmt.SQL.String(), stmt.Vars...).Scan(&planRows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fmt.Sprint(planRows), "idx_campaigns_title_trgm") {
+		t.Fatalf("title index unavailable: %v", planRows)
+	}
+	applyMigration("../migrations/0200_index_campaign_title_down.sql")
 	applyMigration("../migrations/0175_optimize_campaign_listing_down.sql")
 	if err := db.Raw(`SELECT count(*) FROM pg_indexes WHERE schemaname = ? AND indexname LIKE 'idx_%'`, schema).Scan(&indexCount).Error; err != nil {
 		t.Fatal(err)

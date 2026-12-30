@@ -3,6 +3,9 @@
 
 \set ON_ERROR_STOP on
 
+\echo 'Running 0200_index_campaign_title_down.sql...'
+\i migrations/0200_index_campaign_title_down.sql
+
 \echo 'Running 0199_backfill_campaign_tag_action_metrics_down.sql...'
 \i migrations/0199_backfill_campaign_tag_action_metrics_down.sql
 
