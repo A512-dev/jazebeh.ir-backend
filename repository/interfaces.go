@@ -185,6 +185,7 @@ type WalletRepository interface {
 // TransactionRepository defines the interface for transaction data access
 type TransactionRepository interface {
 	LatestCampaignFinalizations(ctx context.Context, campaignIDs []uint) ([]*models.Transaction, error)
+	LatestCampaignReservationMetadata(ctx context.Context, campaignIDs []uint) (map[uint]json.RawMessage, error)
 	Repository[models.Transaction, models.TransactionFilter]
 	HasCompletedCampaignPartialRefund(ctx context.Context, customerID, campaignID uint) (bool, error)
 	ByID(ctx context.Context, id uint) (*models.Transaction, error)
@@ -377,6 +378,7 @@ type CampaignSelectedTagRepository interface {
 	) ([]*models.SmartTargetingTagRow, int64, error)
 	ListAvailableTagIDs(ctx context.Context, bundleID, campaignID uint, search, sortBy, sortDirection string, capacity *int64, fit, testCTR, overallCTR *float64, usedOnly bool, limit int) ([]uint, error)
 	ListSelected(ctx context.Context, campaignID uint) ([]*models.CampaignSelectedTag, error)
+	ListSelectedWithAvailability(ctx context.Context, campaignIDs []uint) (map[uint][]SelectedTagAvailability, error)
 	Summary(ctx context.Context, campaignID uint) (*models.CampaignSelectedTagSummary, error)
 	Validate(ctx context.Context, campaignID, bundleID uint) error
 	Replace(ctx context.Context, campaignID, bundleID, selectedByCustomerID uint, tagIDs []uint) error

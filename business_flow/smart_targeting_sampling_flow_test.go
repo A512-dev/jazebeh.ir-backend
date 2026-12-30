@@ -162,6 +162,16 @@ func (s *samplingSelectedTagRepositoryStub) ListSelected(context.Context, uint) 
 	return s.selected, nil
 }
 
+func (s *samplingSelectedTagRepositoryStub) ListSelectedWithAvailability(context.Context, []uint) (map[uint][]repository.SelectedTagAvailability, error) {
+	result := make(map[uint][]repository.SelectedTagAvailability)
+	for _, row := range s.selected {
+		if row != nil {
+			result[row.CampaignID] = append(result[row.CampaignID], repository.SelectedTagAvailability{CampaignSelectedTag: *row, Available: s.validateErr == nil})
+		}
+	}
+	return result, nil
+}
+
 func (s *samplingSelectedTagRepositoryStub) Summary(context.Context, uint) (*models.CampaignSelectedTagSummary, error) {
 	return &models.CampaignSelectedTagSummary{SelectedTagCount: int64(len(s.selected))}, nil
 }

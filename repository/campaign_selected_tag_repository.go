@@ -10,6 +10,7 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"github.com/amirphl/Yamata-no-Orochi/utils"
+	"github.com/lib/pq"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -411,6 +412,45 @@ func (r *CampaignSelectedTagRepositoryImpl) ListSelected(ctx context.Context, ca
 	err := orderedCampaignSelectedTagsQuery(r.getDB(ctx), campaignID).Find(&rows).Error
 	querylog.LogQuery("CampaignSelectedTag.ListSelected", time.Since(start), err, "", "")
 	return rows, err
+}
+
+// SelectedTagAvailability retains the full selected snapshot for test
+// sampling while reporting current availability using the Validate policy.
+type SelectedTagAvailability struct {
+	models.CampaignSelectedTag
+	Available bool
+}
+
+func (r *CampaignSelectedTagRepositoryImpl) ListSelectedWithAvailability(ctx context.Context, campaignIDs []uint) (map[uint][]SelectedTagAvailability, error) {
+	result := make(map[uint][]SelectedTagAvailability, len(campaignIDs))
+	if len(campaignIDs) == 0 {
+		return result, nil
+	}
+	ids := make([]int64, len(campaignIDs))
+	for i, id := range campaignIDs {
+		ids[i] = int64(id)
+	}
+	var rows []SelectedTagAvailability
+	start := time.Now()
+	err := r.getDB(ctx).Table("campaign_selected_tags AS selected").
+		Select(`selected.*, (live_tags.id IS NOT NULL AND (
+			EXISTS (SELECT 1 FROM current_bundle_tag_scores AS scores
+			        WHERE scores.bundle_id=selected.bundle_id AND scores.tag_id=selected.tag_id)
+			OR NOT EXISTS (SELECT 1 FROM current_bundle_tag_scores AS scores
+			               JOIN tags AS scored_tags ON scored_tags.id=scores.tag_id AND scored_tags.is_active=TRUE
+			               WHERE scores.bundle_id=selected.bundle_id)
+		)) AS available`).
+		Joins("LEFT JOIN tags AS live_tags ON live_tags.id=selected.tag_id AND live_tags.is_active=TRUE").
+		Where("selected.campaign_id = ANY(?::bigint[])", pq.Int64Array(ids)).
+		Order("selected.campaign_id, selected.selection_order, selected.id").Scan(&rows).Error
+	querylog.LogQuery("CampaignSelectedTag.ListSelectedWithAvailability", time.Since(start), err, "", "")
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		result[row.CampaignID] = append(result[row.CampaignID], row)
+	}
+	return result, nil
 }
 
 func orderedCampaignSelectedTagsQuery(db *gorm.DB, campaignID uint) *gorm.DB {

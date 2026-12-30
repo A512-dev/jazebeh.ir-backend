@@ -53,14 +53,26 @@ func (s *BotCampaignFlowImpl) currentOrFrozenSmartTargetingTestSamplingIntent(
 	ctx context.Context,
 	campaign *models.Campaign,
 	requireSatisfied bool,
+	selected []*models.CampaignSelectedTag,
 ) (*smartTargetingTestSamplingIntent, error) {
 	resolver := &CampaignFlowImpl{
 		db:                      s.db,
-		selectedTagRepo:         s.selectedTagRepo,
+		selectedTagRepo:         readyCampaignSelectedTags{CampaignSelectedTagRepository: s.selectedTagRepo, rows: selected},
 		lineNumberRepo:          s.lineNumberRepo,
 		samplingCalculationRepo: repository.NewCampaignTargetingTestSamplingRepository(s.db),
 	}
 	return resolver.currentOrFrozenSmartTargetingTestSamplingIntent(ctx, campaign, requireSatisfied)
+}
+
+// The shared sampling intent resolver only reads ListSelected. Reuse the
+// same ordered snapshots already loaded and validated for the readiness feed.
+type readyCampaignSelectedTags struct {
+	repository.CampaignSelectedTagRepository
+	rows []*models.CampaignSelectedTag
+}
+
+func (r readyCampaignSelectedTags) ListSelected(context.Context, uint) ([]*models.CampaignSelectedTag, error) {
+	return r.rows, nil
 }
 
 func NewBotCampaignFlow(
@@ -120,11 +132,34 @@ func (s *BotCampaignFlowImpl) ListReadyCampaigns(ctx context.Context, platform *
 		return nil, err
 	}
 
-	items := make([]dto.BotGetCampaignResponse, 0, len(readyCampaigns))
+	campaignIDs := make([]uint, 0, len(readyCampaigns))
+	smartIDs := make([]uint, 0, len(readyCampaigns))
 	for _, c := range readyCampaigns {
 		ensureCampaignSpecDefaults(&c.Spec)
+		campaignIDs = append(campaignIDs, c.ID)
+		if c.Spec.UsesSmartTargeting() {
+			smartIDs = append(smartIDs, c.ID)
+		}
+	}
+	var selectedByCampaign map[uint][]repository.SelectedTagAvailability
+	if len(smartIDs) > 0 {
+		selectedByCampaign, err = s.selectedTagRepo.ListSelectedWithAvailability(ctx, smartIDs)
+	}
+	if err != nil {
+		return nil, NewBusinessError("BOT_LIST_READY_CAMPAIGNS_FAILED", "Failed to resolve campaign targeting tags", err)
+	}
+	var metadataByCampaign map[uint]json.RawMessage
+	if len(campaignIDs) > 0 {
+		metadataByCampaign, err = s.transactionRepo.LatestCampaignReservationMetadata(ctx, campaignIDs)
+	}
+	if err != nil {
+		return nil, NewBusinessError("BOT_LIST_READY_CAMPAIGNS_FAILED", "Failed to list ready campaigns", err)
+	}
+	fallbackPrices := make(map[string]*uint64)
 
-		selectedTags, err := s.selectedTags(ctx, c)
+	items := make([]dto.BotGetCampaignResponse, 0, len(readyCampaigns))
+	for _, c := range readyCampaigns {
+		selectedTags, selected, err := readySelectedTags(c, selectedByCampaign[c.ID])
 		if err != nil {
 			return nil, NewBusinessError("BOT_LIST_READY_CAMPAIGNS_FAILED", "Failed to resolve campaign targeting tags", err)
 		}
@@ -132,7 +167,7 @@ func (s *BotCampaignFlowImpl) ListReadyCampaigns(ctx context.Context, platform *
 		var smartTestSelectionID *int64
 		numAudiences := c.NumAudience
 		if c.Spec.UsesSmartTargeting() && c.Phase == models.CampaignPhaseTest {
-			intent, intentErr := s.currentOrFrozenSmartTargetingTestSamplingIntent(ctx, c, true)
+			intent, intentErr := s.currentOrFrozenSmartTargetingTestSamplingIntent(ctx, c, true, selected)
 			if intentErr != nil {
 				return nil, NewBusinessError(
 					"BOT_LIST_READY_CAMPAIGNS_FAILED",
@@ -145,8 +180,7 @@ func (s *BotCampaignFlowImpl) ListReadyCampaigns(ctx context.Context, platform *
 			numAudiences = utils.ToPtr(intent.effective)
 		}
 
-		// ISSUE: N+1 queries.
-		platformBasePrice, err := s.resolvePlatformBasePrice(ctx, c.ID, c.Spec.Platform)
+		platformBasePrice, err := s.readyPlatformBasePrice(ctx, metadataByCampaign[c.ID], c.Spec.Platform, fallbackPrices)
 		if err != nil {
 			return nil, NewBusinessError("BOT_LIST_READY_CAMPAIGNS_FAILED", "Failed to list ready campaigns", err)
 		}
@@ -207,36 +241,32 @@ func (s *BotCampaignFlowImpl) ListReadyCampaigns(ctx context.Context, platform *
 	}, nil
 }
 
-func (s *BotCampaignFlowImpl) selectedTags(ctx context.Context, campaign *models.Campaign) ([]string, error) {
+func readySelectedTags(campaign *models.Campaign, rows []repository.SelectedTagAvailability) ([]string, []*models.CampaignSelectedTag, error) {
 	if campaign == nil {
-		return nil, ErrCampaignNotFound
+		return nil, nil, ErrCampaignNotFound
 	}
 	if !campaign.Spec.UsesSmartTargeting() {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if campaign.BundleID == nil {
-		return nil, ErrBundleNotFound
+		return nil, nil, ErrBundleNotFound
 	}
-	if err := s.selectedTagRepo.Validate(ctx, campaign.ID, *campaign.BundleID); err != nil {
-		return nil, err
-	}
-	selected, err := s.selectedTagRepo.ListSelected(ctx, campaign.ID)
-	if err != nil {
-		return nil, err
-	}
-	if len(selected) == 0 {
-		return nil, ErrSmartTargetingTagsRequired
-	}
-	tags := make([]string, 0, len(selected))
-	for _, item := range selected {
-		if item != nil && item.TagID > 0 {
+	tags := make([]string, 0, len(rows))
+	selected := make([]*models.CampaignSelectedTag, 0, len(rows))
+	for _, row := range rows {
+		if row.BundleID != *campaign.BundleID || !row.Available {
+			return nil, nil, repository.ErrInvalidCampaignSelectedTags
+		}
+		item := row.CampaignSelectedTag
+		selected = append(selected, &item)
+		if item.TagID > 0 {
 			tags = append(tags, fmt.Sprint(item.TagID))
 		}
 	}
 	if len(tags) == 0 {
-		return nil, ErrSmartTargetingTagsRequired
+		return nil, nil, ErrSmartTargetingTagsRequired
 	}
-	return tags, nil
+	return tags, selected, nil
 }
 
 func executionExcelFileUUID(spec models.CampaignSpec) *string {
@@ -246,50 +276,26 @@ func executionExcelFileUUID(spec models.CampaignSpec) *string {
 	return spec.TargetAudienceExcelFileUUID
 }
 
-func (s *BotCampaignFlowImpl) resolvePlatformBasePrice(ctx context.Context, campaignID uint, platform string) (*uint64, error) {
-	basePrice, err := s.readPlatformBasePriceFromMetadata(ctx, campaignID)
-	if err != nil {
-		return nil, err
+func (s *BotCampaignFlowImpl) readyPlatformBasePrice(ctx context.Context, metadata json.RawMessage, platform string, fallback map[string]*uint64) (*uint64, error) {
+	var meta map[string]any
+	if len(metadata) > 0 && json.Unmarshal(metadata, &meta) == nil {
+		if price, ok := parseMetadataUint64(meta["base_price"]); ok {
+			return &price, nil
+		}
 	}
-	if basePrice != nil {
-		return basePrice, nil
+	if price, ok := fallback[platform]; ok {
+		return price, nil
 	}
-
 	pbp, err := s.platformBaseRepo.LatestByPlatform(ctx, platform)
 	if err != nil {
 		return nil, err
 	}
-	if pbp == nil {
-		return nil, nil
+	var price *uint64
+	if pbp != nil {
+		price = &pbp.Price
 	}
-	return &pbp.Price, nil
-}
-
-func (s *BotCampaignFlowImpl) readPlatformBasePriceFromMetadata(ctx context.Context, campaignID uint) (*uint64, error) {
-	source := "campaign_update"
-	operation := "reserve_budget"
-	txs, err := s.transactionRepo.ByFilter(ctx, models.TransactionFilter{
-		CampaignID: &campaignID,
-		Source:     &source,
-		Operation:  &operation,
-	}, "id DESC", 1, 0)
-	if err != nil {
-		return nil, err
-	}
-	if len(txs) == 0 || len(txs[0].Metadata) == 0 {
-		return nil, nil
-	}
-
-	var meta map[string]any
-	if err := json.Unmarshal(txs[0].Metadata, &meta); err != nil {
-		return nil, nil
-	}
-
-	basePrice, ok := parseMetadataUint64(meta["base_price"])
-	if !ok {
-		return nil, nil
-	}
-	return &basePrice, nil
+	fallback[platform] = price
+	return price, nil
 }
 
 func (s *BotCampaignFlowImpl) loadPlatformSettingsSpecs(
