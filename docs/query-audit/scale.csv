@@ -1,0 +1,88 @@
+label,n,median_ms,local_blocks,root_node
+Active customers,1000,0.009,3,Limit
+Active customers,10000,0.009,3,Limit
+Active customers,100000,0.009,4,Limit
+Active customers + index,1000,0.010,3,Limit
+Active customers + index,10000,0.010,3,Limit
+Active customers + index,100000,0.010,3,Limit
+Admin default,1000,0.508,20,Limit
+Admin default,10000,5.070,193,Limit
+Admin default,100000,54.681,1924,Limit
+Agency customer core,1000,0.161,25,Aggregate
+Agency customer core,10000,1.517,244,Aggregate
+Agency customer core,100000,20.348,2440,Aggregate
+Agency customer core + index,1000,0.014,12,Aggregate
+Agency customer core + index,10000,0.035,102,Aggregate
+Agency customer core + index,100000,0.340,1003,Aggregate
+Bundle count,1000,0.049,9,Aggregate
+Bundle count,10000,0.424,84,Aggregate
+Bundle count,100000,4.452,834,Aggregate
+Bundle count + index,1000,0.013,10,Aggregate
+Bundle count + index,10000,0.030,85,Aggregate
+Bundle count + index,100000,0.280,841,Aggregate
+Bundle page,1000,0.055,9,Limit
+Bundle page,10000,0.431,84,Limit
+Bundle page,100000,4.445,834,Limit
+Bundle page + index,1000,0.015,10,Limit
+Bundle page + index,10000,0.011,23,Limit
+Bundle page + index,100000,0.012,25,Limit
+Campaign ID,1000,0.006,3,Index Scan
+Campaign ID,10000,0.006,3,Index Scan
+Campaign ID,100000,0.005,3,Index Scan
+Campaign count,1000,0.013,12,Aggregate
+Campaign count,10000,0.041,103,Aggregate
+Campaign count,100000,0.354,1002,Aggregate
+Campaign exists,1000,0.005,2,Result
+Campaign exists,10000,0.005,2,Result
+Campaign exists,100000,0.005,2,Result
+Campaign transactions,1000,0.304,25,Limit
+Campaign transactions,10000,2.987,244,Limit
+Campaign transactions,100000,40.932,2713,Limit
+Campaign transactions + index,1000,0.010,3,Limit
+Campaign transactions + index,10000,0.010,3,Limit
+Campaign transactions + index,100000,0.009,4,Limit
+Click UID batch,1000,0.011,5,Unique
+Click UID batch,10000,0.011,7,Unique
+Click UID batch,100000,0.012,9,Unique
+Common title,1000,0.459,20,Aggregate
+Common title,10000,4.374,193,Aggregate
+Common title,100000,47.467,1924,Aggregate
+Customer name,1000,0.340,9,Aggregate
+Customer name,10000,3.382,84,Aggregate
+Customer name,100000,36.368,834,Aggregate
+Customer newest,1000,0.015,12,Limit
+Customer newest,10000,0.012,27,Limit
+Customer newest,100000,0.013,28,Limit
+Joined bundle title,1000,0.337,12,Aggregate
+Joined bundle title,10000,3.438,117,Aggregate
+Joined bundle title,100000,34.480,1167,Aggregate
+Joined bundle title + index,1000,0.336,12,Aggregate
+Joined bundle title + index,10000,0.070,48,Aggregate
+Joined bundle title + index,100000,0.489,378,Aggregate
+Scenario core,1000,0.013,12,Sort
+Scenario core,10000,0.039,102,Sort
+Scenario core,100000,0.382,1002,Sort
+Schedule page,1000,0.129,20,Limit
+Schedule page,10000,1.234,193,Limit
+Schedule page,100000,17.004,1924,Limit
+Schedule page + index,1000,0.013,3,Limit
+Schedule page + index,10000,0.012,3,Limit
+Schedule page + index,100000,0.012,4,Limit
+Selective title,1000,0.413,20,Aggregate
+Selective title,10000,4.002,193,Aggregate
+Selective title,100000,1.403,454,Aggregate
+Upload 10 bounded probe,1000,0.043,43,Aggregate
+Upload 10 bounded probe,10000,0.042,43,Aggregate
+Upload 10 bounded probe,100000,0.048,54,Aggregate
+Upload 10 distinct join,1000,0.396,23,Aggregate
+Upload 10 distinct join,10000,3.755,192,Aggregate
+Upload 10 distinct join,100000,45.995,1923,Aggregate
+Upload N bounded probe,1000,2.373,4019,Aggregate
+Upload N bounded probe,10000,26.687,40188,Aggregate
+Upload N bounded probe,100000,288.126,501918,Aggregate
+Upload N distinct join,1000,0.655,39,Aggregate
+Upload N distinct join,10000,6.466,377,Aggregate
+Upload N distinct join,100000,78.790,3837,Aggregate
+Wallet history core,1000,0.027,14,Limit
+Wallet history core,10000,0.055,104,Limit
+Wallet history core,100000,0.527,1004,Limit
