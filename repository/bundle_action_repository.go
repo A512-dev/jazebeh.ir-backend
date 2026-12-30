@@ -352,7 +352,9 @@ SET total_row_count=?,
     eligible_action_uid_count=(SELECT COUNT(*) FROM bundle_action_file_uids WHERE bundle_action_file_id=f.id AND validation_status='eligible'),
     updated_at=?
 WHERE f.id=? AND f.status='processing' AND f.started_at=?`
+		queryStart := time.Now()
 		result := tx.Exec(updateResult, total, len(uids), duplicates, invalid, at, fileID, leaseStartedAt)
+		querylog.LogQuery("BundleAction.UpdateUploadCounts", time.Since(queryStart), result.Error, "", updateResult)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -454,8 +456,10 @@ WITH active_actions AS (
 ), marked AS (SELECT e.*, EXISTS(SELECT 1 FROM active_actions ac WHERE ac.uid=e.uid) action FROM eligible e)`
 
 func refreshBundleActionMetrics(tx *gorm.DB, bundleID uint, at time.Time) error {
+	start := time.Now()
 	active, err := queryExists(tx.Model(&models.BundleActionFile{}).
 		Where("bundle_id=? AND status=?", bundleID, models.BundleActionFileProcessed))
+	querylog.LogQuery("BundleAction.HasProcessedFiles", time.Since(start), err, "", "")
 	if err != nil {
 		return err
 	}

@@ -218,3 +218,55 @@ func TestQueryAuditFailureLogging(t *testing.T) {
 		t.Run(name, func(t *testing.T) { assertFailedQueryLogged(t, name, invoke) })
 	}
 }
+
+func TestSMSProviderUpdateQueriesLogFailures(t *testing.T) {
+	db := newFailingQueryLogDB(t).Session(&gorm.Session{SkipDefaultTransaction: true})
+	repo := NewSentSMSRepository(db)
+	ctx := context.WithValue(context.Background(), TxContextKey, db)
+	for _, tc := range []struct {
+		name    string
+		updates []SentSMSProviderUpdate
+	}{
+		{"SentSMS.UpdateProviderFieldsBatch", []SentSMSProviderUpdate{{TrackingID: "a"}}},
+		{"SentSMS.UpdateProviderFieldsInOrder", []SentSMSProviderUpdate{{TrackingID: "a"}, {TrackingID: "a"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertFailedQueryLogged(t, tc.name, func() error {
+				return repo.UpdateProviderFieldsByTrackingIDs(ctx, tc.updates)
+			})
+		})
+	}
+}
+
+func TestReservationMetadataQueriesLogFailures(t *testing.T) {
+	db := newFailingQueryLogDB(t)
+	repo := &TransactionRepositoryImpl{BaseRepository: NewBaseRepository[models.Transaction, models.TransactionFilter](db)}
+	assertFailedQueryLogged(t, "Transaction.LatestCampaignReservationMetadata", func() error {
+		_, err := repo.LatestCampaignReservationMetadata(context.Background(), []uint{1})
+		return err
+	})
+	assertFailedQueryLogged(t, "Transaction.LatestCampaignReservationMetadataInOrder", func() error {
+		_, err := repo.latestCampaignReservationMetadataInOrder(context.Background(), []uint{1})
+		return err
+	})
+}
+
+func TestOptimizedTagAndCapacityQueriesLogFailures(t *testing.T) {
+	db := newFailingQueryLogDB(t)
+	tags := &CampaignSelectedTagRepositoryImpl{db: db}
+	assertFailedQueryLogged(t, "CampaignSelectedTag.ListSelectedWithAvailability", func() error {
+		_, err := tags.ListSelectedWithAvailability(context.Background(), []uint{1})
+		return err
+	})
+	audience := NewSmartTargetingAudienceRepository(db)
+	assertFailedQueryLogged(t, "SmartTargetingAudience.ConfiguredScoreBounds", func() error {
+		_, err := audience.CalculateCapacity(context.Background(), SmartTargetingAudienceQuery{
+			BundleID: 1, Phase: SmartTargetingSelectionPhaseTest,
+			TagIDs: []int64{1}, ScoreClasses: []string{"A"},
+		})
+		return err
+	})
+	assertFailedQueryLogged(t, "BundleAction.HasProcessedFiles", func() error {
+		return refreshBundleActionMetrics(db, 1, time.Now())
+	})
+}

@@ -269,9 +269,11 @@ const smartTargetingClassifiedSelectableAudienceCTE = smartTargetingSelectableAu
 // valid thresholds, allowing the caller to use the percentile fallback.
 func (r *smartTargetingAudienceRepository) configuredSmartTargetingBounds(ctx context.Context) (*SmartTargetingScoreBounds, error) {
 	var rows []SmartTargetingScoreBounds
+	start := time.Now()
 	err := r.getDB(ctx).Raw(`SELECT p33, p66 FROM src_layer_all_stats
 WHERE layer1_category = 'all' AND layer2_category = 'all' AND layer3_category = 'all'
 LIMIT 2`).Scan(&rows).Error
+	querylog.LogQuery("SmartTargetingAudience.ConfiguredScoreBounds", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, fmt.Errorf("fetch smart-targeting score thresholds: %w", err)
 	}

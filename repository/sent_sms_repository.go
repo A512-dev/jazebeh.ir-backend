@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/lib/pq"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/lib/pq"
+
+	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
 	"github.com/amirphl/Yamata-no-Orochi/models"
 	"gorm.io/gorm"
 )
@@ -25,7 +28,10 @@ func NewSentSMSRepository(db *gorm.DB) SentSMSRepository {
 func (r *SentSMSRepositoryImpl) ByID(ctx context.Context, id uint) (*models.SentSMS, error) {
 	db := r.getDB(ctx)
 	var row models.SentSMS
-	if err := db.Last(&row, id).Error; err != nil {
+	start := time.Now()
+	err := db.Last(&row, id).Error
+	querylog.LogQuery("SentSMS.ByID", time.Since(start), err, "", "")
+	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
@@ -52,10 +58,12 @@ func (r *SentSMSRepositoryImpl) ListByTrackingIDs(
 		return []*models.SentSMS{}, nil
 	}
 	rows := make([]*models.SentSMS, 0, len(trackingIDs))
+	start := time.Now()
 	err := r.getDB(ctx).
 		Where("processed_campaign_id = ? AND tracking_id IN ?", processedCampaignID, trackingIDs).
 		Order("id ASC").
 		Find(&rows).Error
+	querylog.LogQuery("SentSMS.ListByTrackingIDs", time.Since(start), err, "", "")
 	return rows, err
 }
 
@@ -99,7 +107,10 @@ func (r *SentSMSRepositoryImpl) ByFilter(
 		query = query.Offset(offset)
 	}
 	var rows []*models.SentSMS
-	if err := query.Find(&rows).Error; err != nil {
+	start := time.Now()
+	err := query.Find(&rows).Error
+	querylog.LogQuery("SentSMS.ByFilter", time.Since(start), err, "", "")
+	if err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -109,7 +120,10 @@ func (r *SentSMSRepositoryImpl) Count(ctx context.Context, filter models.SentSMS
 	db := r.getDB(ctx)
 	query := r.applyFilter(db.Model(&models.SentSMS{}), filter)
 	var count int64
-	if err := query.Count(&count).Error; err != nil {
+	start := time.Now()
+	err := query.Count(&count).Error
+	querylog.LogQuery("SentSMS.Count", time.Since(start), err, "", "")
+	if err != nil {
 		return 0, err
 	}
 	return count, nil
@@ -156,7 +170,10 @@ func (r *SentSMSRepositoryImpl) UpdateProviderFieldsByTrackingIDs(ctx context.Co
 		if marshalErr != nil {
 			return marshalErr
 		}
-		if batchErr := db.Exec(updateSMSProviderFieldsBatchSQL, db.NowFunc(), string(payload)).Error; batchErr != nil {
+		queryStart := time.Now()
+		batchErr := db.Exec(updateSMSProviderFieldsBatchSQL, db.NowFunc(), string(payload)).Error
+		querylog.LogQuery("SentSMS.UpdateProviderFieldsBatch", time.Since(queryStart), batchErr, "", updateSMSProviderFieldsBatchSQL)
+		if batchErr != nil {
 			return batchErr
 		}
 	}
@@ -207,7 +224,10 @@ func updateSMSProviderFieldsInOrder(db *gorm.DB, updates []SentSMSProviderUpdate
 		if u.ProcessedCampaignID != nil {
 			query = query.Where("processed_campaign_id = ?", *u.ProcessedCampaignID)
 		}
-		if e := query.Updates(m).Error; e != nil {
+		start := time.Now()
+		e := query.Updates(m).Error
+		querylog.LogQuery("SentSMS.UpdateProviderFieldsInOrder", time.Since(start), e, "", "")
+		if e != nil {
 			return e
 		}
 	}

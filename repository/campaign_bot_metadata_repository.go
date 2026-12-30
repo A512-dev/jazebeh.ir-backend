@@ -60,10 +60,13 @@ func (r *TransactionRepositoryImpl) latestCampaignReservationMetadataInOrder(ctx
 	result := make(map[uint]json.RawMessage, len(campaignIDs))
 	for _, id := range campaignIDs {
 		var rows []struct{ Metadata json.RawMessage }
-		if err := r.getDB(ctx).Raw(`SELECT metadata FROM transactions
+		start := time.Now()
+		err := r.getDB(ctx).Raw(`SELECT metadata FROM transactions
 WHERE deleted_at IS NULL AND (metadata->>'campaign_id')::bigint = ?
 AND metadata->>'source'='campaign_update' AND metadata->>'operation'='reserve_budget'
-ORDER BY id DESC LIMIT 1`, id).Scan(&rows).Error; err != nil {
+ORDER BY id DESC LIMIT 1`, id).Scan(&rows).Error
+		querylog.LogQuery("Transaction.LatestCampaignReservationMetadataInOrder", time.Since(start), err, "", "")
+		if err != nil {
 			return nil, err
 		}
 		if len(rows) > 0 {
