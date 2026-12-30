@@ -113,8 +113,10 @@ type QueryLogger struct {
 	// Buffering reduces the number of system calls and improves throughput.
 	writer *bufio.Writer
 
-	// done is a signal channel to gracefully stop the background worker.
-	done chan struct{}
+	// lifecycle serializes closing the channel with active senders.
+	lifecycle sync.RWMutex
+	closed    bool
+	closeErr  error
 
 	// wg is a wait group used to synchronize shutdown with the worker goroutine.
 	wg sync.WaitGroup
@@ -158,7 +160,6 @@ func NewQueryLogger(filePath string) (*QueryLogger, error) {
 		logChan: make(chan QueryLog, 50000), // Large buffer to absorb bursts of queries
 		file:    file,
 		writer:  bufio.NewWriter(file), // Buffered writer groups writes together (faster)
-		done:    make(chan struct{}),   // Channel to signal worker to stop
 	}
 
 	// Launch the background worker goroutine that writes queued logs to disk.
@@ -281,6 +282,11 @@ func (ql *QueryLogger) LogQuery(
 	// Send the log to the worker goroutine's channel (non-blocking send).
 	// If the channel buffer is full, we drop the log to avoid blocking
 	// the main request handler (the caller of this function).
+	ql.lifecycle.RLock()
+	defer ql.lifecycle.RUnlock()
+	if ql.closed {
+		return
+	}
 	select {
 	case ql.logChan <- log:
 		// Log successfully queued for writing
@@ -302,13 +308,20 @@ func (ql *QueryLogger) LogQuery(
 //	defer logger.Close()  // Ensure all logs are written before process exits
 func (ql *QueryLogger) Close() error {
 	// Signal the worker goroutine to stop accepting new logs and flush remaining data.
+	ql.lifecycle.Lock()
+	defer ql.lifecycle.Unlock()
+	if ql.closed {
+		return ql.closeErr
+	}
+	ql.closed = true
 	close(ql.logChan)
 
 	// Block until the worker goroutine finishes (all logs written and file flushed).
 	ql.wg.Wait()
 
 	// Close the underlying file handle.
-	return ql.file.Close()
+	ql.closeErr = errors.Join(ql.writer.Flush(), ql.file.Close())
+	return ql.closeErr
 }
 
 // GetDroppedCount returns the number of log entries that were dropped due to
