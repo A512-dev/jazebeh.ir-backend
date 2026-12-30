@@ -4,6 +4,8 @@
 package main
 
 import (
+	"context"
+	"flag"
 	"fmt"
 	"os"
 	"sort"
@@ -22,6 +24,8 @@ func check(err error) {
 	}
 }
 func main() {
+	production := flag.Bool("production", false, "compare against the shipped repository batch")
+	flag.Parse()
 	dsn := os.Getenv("AUDIT_TEST_POSTGRES_DSN")
 	if dsn == "" {
 		panic("set AUDIT_TEST_POSTGRES_DSN")
@@ -32,7 +36,7 @@ func main() {
 	check(err)
 	defer pool.Close()
 	check(db.Connection(func(db *gorm.DB) error {
-		check(db.Exec("SET search_path=pg_temp").Error)
+		check(db.Exec("SET search_path=pg_temp,public").Error)
 		check(db.Exec("CREATE TEMP TABLE sent_sms (LIKE public.sent_sms INCLUDING INDEXES INCLUDING DEFAULTS)").Error)
 		check(db.Exec(`INSERT INTO pg_temp.sent_sms(id,processed_campaign_id,phone_number,tracking_id,error_code,description)
  SELECT i,1,'09'||i,'key'||i,'old','old' FROM generate_series(1,100000)i`).Error)
@@ -63,6 +67,8 @@ func main() {
 						for _, u := range updates {
 							check(tx.Model(&models.SentSMS{}).Where("tracking_id = ? AND processed_campaign_id = ?", u.TrackingID, *u.ProcessedCampaignID).Updates(map[string]any{"server_id": u.ServerID, "error_code": u.ErrorCode, "description": u.Description}).Error)
 						}
+					} else if *production {
+						check(repository.NewSentSMSRepository(tx).UpdateProviderFieldsByTrackingIDs(context.WithValue(context.Background(), repository.TxContextKey, tx), updates))
 					} else {
 						for lo := 0; lo < n; lo += 1000 {
 							hi := min(n, lo+1000)
@@ -89,7 +95,11 @@ func main() {
 			for _, t := range times {
 				sort.Float64s(t)
 			}
-			fmt.Printf("%d updates, loop %.3f ms, arrays %.3f ms\n", n, times[0][len(times[0])/2], times[1][len(times[1])/2])
+			label := "arrays"
+			if *production {
+				label = "production batch"
+			}
+			fmt.Printf("%d updates, loop %.3f ms, %s %.3f ms\n", n, times[0][len(times[0])/2], label, times[1][len(times[1])/2])
 		}
 		return nil
 	}))

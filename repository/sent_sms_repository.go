@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/lib/pq"
@@ -139,7 +140,51 @@ func (r *SentSMSRepositoryImpl) UpdateProviderFieldsByTrackingIDs(ctx context.Co
 			}
 		}()
 	}
-	// Perform updates one by one inside the same transaction to keep it simple and safe
+	// Repeated tracking IDs can represent successive partial updates, including
+	// overlapping scoped and unscoped writes. Keep the original ordered path.
+	seen := make(map[string]struct{}, len(updates))
+	for _, update := range updates {
+		if _, exists := seen[update.TrackingID]; exists {
+			return updateSMSProviderFieldsInOrder(db, updates)
+		}
+		seen[update.TrackingID] = struct{}{}
+	}
+	const batchSize = 1000
+	for start := 0; start < len(updates); start += batchSize {
+		batch := updates[start:min(start+batchSize, len(updates))]
+		payload, marshalErr := json.Marshal(batch)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		if batchErr := db.Exec(updateSMSProviderFieldsBatchSQL, db.NowFunc(), string(payload)).Error; batchErr != nil {
+			return batchErr
+		}
+	}
+	return nil
+}
+
+// Nil response fields clear their columns. Nil optional fields retain the
+// existing value. Scope is optional, as in the original per-record update.
+const updateSMSProviderFieldsBatchSQL = `
+UPDATE sent_sms AS s
+SET server_id = v."ServerID",
+    error_code = v."ErrorCode",
+    description = v."Description",
+    provider = COALESCE(v."Provider", s.provider),
+    provider_customer_id = COALESCE(v."ProviderCustomerID", s.provider_customer_id),
+    status = COALESCE(v."Status"::sent_sms_status, s.status),
+    parts_delivered = COALESCE(v."PartsDelivered", s.parts_delivered),
+    updated_at = ?
+FROM jsonb_to_recordset(?::jsonb) AS v(
+    "ProcessedCampaignID" bigint, "TrackingID" text, "Provider" text,
+    "ProviderCustomerID" bigint, "ServerID" text, "ErrorCode" text,
+    "Description" text, "Status" text, "PartsDelivered" integer
+)
+WHERE s.tracking_id = v."TrackingID"
+  AND (v."ProcessedCampaignID" IS NULL OR s.processed_campaign_id = v."ProcessedCampaignID")
+`
+
+func updateSMSProviderFieldsInOrder(db *gorm.DB, updates []SentSMSProviderUpdate) error {
 	for _, u := range updates {
 		m := map[string]any{
 			"server_id":   u.ServerID,
