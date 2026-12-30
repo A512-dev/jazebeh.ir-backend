@@ -36,7 +36,7 @@ func (r *TransactionInvoiceRepositoryImpl) Create(
 			return err
 		}
 		if invoice.InvoiceNumber == 0 {
-			if err := db.Raw("SELECT nextval('transaction_invoice_number_seq')").Scan(&invoice.InvoiceNumber).Error; err != nil {
+			if err := db.Raw(allocateTransactionInvoiceNumberSQL).Scan(&invoice.InvoiceNumber).Error; err != nil {
 				return err
 			}
 		}
@@ -76,7 +76,7 @@ func (r *TransactionInvoiceRepositoryImpl) UpdateWithItems(
 	ctx context.Context,
 	invoice *models.TransactionInvoice,
 	items []*models.TransactionInvoiceItem,
-	replaceItems bool,
+	replaceItems, changeNumber bool,
 ) error {
 	if invoice == nil {
 		return errors.New("transaction invoice is required")
@@ -84,7 +84,7 @@ func (r *TransactionInvoiceRepositoryImpl) UpdateWithItems(
 
 	return runTransaction(ctx, r.db, func(txCtx context.Context) error {
 		db := r.getDB(txCtx)
-		if invoice.InvoiceNumber != 0 {
+		if changeNumber {
 			if err := lockAndSyncTransactionInvoiceNumbers(db); err != nil {
 				return err
 			}
@@ -99,35 +99,35 @@ func (r *TransactionInvoiceRepositoryImpl) UpdateWithItems(
 			updatedAt = time.Now().UTC()
 		}
 
-		result := db.Model(&models.TransactionInvoice{}).
-			Where("id = ? AND deleted_at IS NULL", invoice.ID).
-			Updates(map[string]any{
-				"invoice_number":             invoice.InvoiceNumber,
-				"invoice_date":               invoice.InvoiceDate,
-				"seller_name":                invoice.SellerName,
-				"seller_national_id":         invoice.SellerNationalID,
-				"seller_registration_number": invoice.SellerRegistrationNumber,
-				//"seller_economic_number":     invoice.SellerEconomicNumber,
-				"seller_postal_code": invoice.SellerPostalCode,
-				"seller_website":     invoice.SellerWebsite,
-				"seller_address":     invoice.SellerAddress,
-				"buyer_name":         invoice.BuyerName,
-				"buyer_national_id":  invoice.BuyerNationalID,
-				//"buyer_economic_number":      invoice.BuyerEconomicNumber,
-				"buyer_phone":       invoice.BuyerPhone,
-				"buyer_postal_code": invoice.BuyerPostalCode,
-				"buyer_address":     invoice.BuyerAddress,
-				"bank_name":         invoice.BankName,
-				"iban":              invoice.IBAN,
-				"account_number":    invoice.AccountNumber,
-				"account_holder":    invoice.AccountHolder,
-				"service_subtotal":  invoice.ServiceSubtotal,
-				"tax":               invoice.Tax,
-				"charges":           invoice.Charges,
-				"payable_total":     invoice.PayableTotal,
-				"updated_at":        updatedAt,
-			}).
-			Error
+		updates := map[string]any{
+			"invoice_date":               invoice.InvoiceDate,
+			"seller_name":                invoice.SellerName,
+			"seller_national_id":         invoice.SellerNationalID,
+			"seller_registration_number": invoice.SellerRegistrationNumber,
+			//"seller_economic_number":     invoice.SellerEconomicNumber,
+			"seller_postal_code": invoice.SellerPostalCode,
+			"seller_website":     invoice.SellerWebsite,
+			"seller_address":     invoice.SellerAddress,
+			"buyer_name":         invoice.BuyerName,
+			"buyer_national_id":  invoice.BuyerNationalID,
+			//"buyer_economic_number":      invoice.BuyerEconomicNumber,
+			"buyer_phone":       invoice.BuyerPhone,
+			"buyer_postal_code": invoice.BuyerPostalCode,
+			"buyer_address":     invoice.BuyerAddress,
+			"bank_name":         invoice.BankName,
+			"iban":              invoice.IBAN,
+			"account_number":    invoice.AccountNumber,
+			"account_holder":    invoice.AccountHolder,
+			"service_subtotal":  invoice.ServiceSubtotal,
+			"tax":               invoice.Tax,
+			"charges":           invoice.Charges,
+			"payable_total":     invoice.PayableTotal,
+			"updated_at":        updatedAt,
+		}
+		if changeNumber {
+			updates["invoice_number"] = invoice.InvoiceNumber
+		}
+		result := db.Model(&models.TransactionInvoice{}).Where("id = ? AND deleted_at IS NULL", invoice.ID).Updates(updates).Error
 		if result != nil {
 			return result
 		}
@@ -142,6 +142,22 @@ func (r *TransactionInvoiceRepositoryImpl) UpdateWithItems(
 		return createTransactionInvoiceItems(db, invoice.ID, items)
 	})
 }
+
+// Prefer the next sequence value. If manual numbering has consumed the top
+// of BIGINT, select the first unused display number under the same advisory
+// lock. Soft-deleted invoices still reserve their numbers.
+const allocateTransactionInvoiceNumberSQL = `SELECT CASE
+ WHEN last_value < 9223372036854775807 THEN nextval('transaction_invoice_number_seq')
+ ELSE (
+   SELECT MIN(candidate) FROM (
+     SELECT 1000::bigint AS candidate
+     UNION ALL
+     SELECT invoice_number + 1 FROM transaction_invoices
+     WHERE invoice_number BETWEEN 1000 AND 9223372036854775806
+   ) candidates
+   WHERE NOT EXISTS (SELECT 1 FROM transaction_invoices i WHERE i.invoice_number = candidate)
+ )
+ END FROM transaction_invoice_number_seq`
 
 // lockAndSyncTransactionInvoiceNumbers serializes allocation and supplied
 // number changes across transactions, then moves the sequence above every

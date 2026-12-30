@@ -9,6 +9,7 @@ import (
 	"github.com/amirphl/Yamata-no-Orochi/utils"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // PaymentRequestRepositoryImpl implements PaymentRequestRepository interface
@@ -74,6 +75,31 @@ func (r *PaymentRequestRepositoryImpl) ByInvoiceNumber(ctx context.Context, invo
 		return nil, err
 	}
 	return &request, nil
+}
+
+// ByInvoiceNumberForUpdate claims the callback row until its ledger writes commit.
+func (r *PaymentRequestRepositoryImpl) ByInvoiceNumberForUpdate(ctx context.Context, invoice string) (*models.PaymentRequest, error) {
+	tx, err := transactionForLock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var request models.PaymentRequest
+	err = tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Where("invoice_number = ?", invoice).Take(&request).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &request, nil
+}
+
+func (r *PaymentRequestRepositoryImpl) LockAdminChargeKey(ctx context.Context, key string) error {
+	tx, err := transactionForLock(ctx)
+	if err != nil {
+		return err
+	}
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "charge_wallet_by_admin:"+key).Error
 }
 
 // ByAtipayToken finds a payment request by Atipay token

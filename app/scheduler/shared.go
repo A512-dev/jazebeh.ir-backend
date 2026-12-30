@@ -865,7 +865,7 @@ func loadReservedBundleAudience(
 	repo repository.AudienceProfileRepository,
 	reserved []int64,
 ) ([]string, []int64, []string, error) {
-	rows, err := repo.ByIDs(ctx, reserved)
+	rows, err := repo.DeliverableByIDs(ctx, reserved)
 	if err != nil {
 		return nil, nil, nil, err
 	}

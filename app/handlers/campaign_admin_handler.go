@@ -682,29 +682,6 @@ func (h *CampaignAdminHandler) CampaignResource(resource string, next fiber.Hand
 }
 
 // ReadCampaignResource adapts customer read handlers after admin authorization.
-// @Summary Read campaign report resources as an administrator
-// @Description Requires campaign:read. Bundle, action metrics and tags use the corresponding customer response shapes; exports return the existing XLSX or CSV file.
-// @Tags Admin Campaigns
-// @Security BearerAuth
-// @Param id path int true "Campaign ID"
-// @Param selected_campaign_uuid query string false "Must match the selected campaign UUID (tags only)"
-// @Param used_in_campaign query bool false "Filter to selected campaign tags (tags only)"
-// @Param page query int false "Page (tags only)"
-// @Param page_size query int false "Page size (tags only)"
-// @Param search query string false "Tag search (tags only)"
-// @Param capacity query int false "Minimum capacity (tags only)"
-// @Param sort_by query string false "Sort field (tags only)"
-// @Param sort_direction query string false "Sort direction (tags only)"
-// @Success 200 {object} dto.APIResponse
-// @Failure 400 {object} dto.APIResponse
-// @Failure 401 {object} dto.APIResponse
-// @Failure 403 {object} dto.APIResponse
-// @Failure 404 {object} dto.APIResponse
-// @Router /api/v1/admin/campaigns/{id}/bundle [get]
-// @Router /api/v1/admin/campaigns/{id}/action-metrics [get]
-// @Router /api/v1/admin/campaigns/{id}/smart-targeting/tags [get]
-// @Router /api/v1/admin/campaigns/{id}/export [get]
-// @Router /api/v1/admin/campaigns/{id}/click-report [get]
 func (h *CampaignAdminHandler) ReadCampaignResource(c fiber.Ctx, resource string, next fiber.Handler) error {
 	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
 	if err != nil || id == 0 {

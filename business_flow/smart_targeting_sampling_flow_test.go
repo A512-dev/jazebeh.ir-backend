@@ -154,7 +154,7 @@ func (s *samplingSelectedTagRepositoryStub) ListAvailable(
 	return nil, 0, nil
 }
 
-func (s *samplingSelectedTagRepositoryStub) ListAvailableTagIDs(context.Context, uint, string, string, string, int) ([]uint, error) {
+func (s *samplingSelectedTagRepositoryStub) ListAvailableTagIDs(context.Context, uint, uint, string, string, string, *int64, *float64, *float64, *float64, bool, int) ([]uint, error) {
 	return nil, nil
 }
 

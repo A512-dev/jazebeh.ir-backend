@@ -1,10 +1,13 @@
 package businessflow
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/amirphl/Yamata-no-Orochi/models"
+	"github.com/amirphl/Yamata-no-Orochi/repository"
 )
 
 func TestCampaignCreditRefundBalances(t *testing.T) {
@@ -56,6 +59,14 @@ func TestResolveCampaignCostPerMessage(t *testing.T) {
 		want     uint64
 		ok       bool
 	}{
+		{
+			name: "recorded unit price takes precedence and retains integer precision",
+			meta: map[string]any{"price_per_message": json.Number("9007199254740993"), "base_price": uint64(20)},
+			want: 9007199254740993, ok: true,
+		},
+		{
+			name: "invalid recorded price", meta: map[string]any{"price_per_message": json.Number("0.5")},
+		},
 		{
 			name:     "missing base price fails closed",
 			meta:     map[string]any{"page_price": uint64(200), "num_pages": uint64(2)},
@@ -122,5 +133,51 @@ func TestResolveCampaignCostPerMessage(t *testing.T) {
 				t.Fatalf("resolveCampaignCostPerMessage = (%d, %v), want (%d, %v)", got, ok, tt.want, tt.ok)
 			}
 		})
+	}
+}
+
+type refundPriceTransactions struct {
+	repository.TransactionRepository
+	metadata json.RawMessage
+	err      error
+}
+
+func (r refundPriceTransactions) ByFilter(context.Context, models.TransactionFilter, string, int, int) ([]*models.Transaction, error) {
+	return []*models.Transaction{{Metadata: r.metadata}}, r.err
+}
+
+func TestRefundReadsFrozenUnitPrice(t *testing.T) {
+	campaign := &models.Campaign{Spec: models.CampaignSpec{Platform: models.CampaignPlatformSMS}}
+	for _, tc := range []struct {
+		metadata string
+		want     uint64
+	}{
+		{`{"base_price":100,"page_price":200,"num_pages":2,"line_number_price_factor":1.5}`, 500},
+		{`{"base_price":100,"price_per_message":9007199254740993}`, 9007199254740993},
+	} {
+		flow := CampaignFlowImpl{transactionRepo: refundPriceTransactions{metadata: json.RawMessage(tc.metadata)}}
+		price, valid, err := flow.resolveCampaignCostPerMessageFromMetadata(t.Context(), campaign)
+		if err != nil || !valid || price != tc.want {
+			t.Fatalf("metadata %s: got %d, valid %t, error %v", tc.metadata, price, valid, err)
+		}
+	}
+	readErr := errors.New("read failure")
+	flow := CampaignFlowImpl{transactionRepo: refundPriceTransactions{err: readErr}}
+	if _, _, err := flow.resolveCampaignCostPerMessageFromMetadata(t.Context(), campaign); !errors.Is(err, readErr) {
+		t.Fatalf("read failure returned %v", err)
+	}
+}
+
+func TestVerifiedUndeliveredRefund(t *testing.T) {
+	if got, err := verifiedUndeliveredRefund(5000, 10, 2, 500); err != nil || got != 1000 {
+		t.Fatalf("refund = %d, error = %v", got, err)
+	}
+	for _, tc := range []struct{ debit, audience, missing, price uint64 }{
+		{5000, 10, 2, 100}, {5001, 10, 2, 500}, {5000, 10, 11, 500},
+		{5000, 0, 1, 500}, {5000, 10, 2, ^uint64(0)},
+	} {
+		if _, err := verifiedUndeliveredRefund(tc.debit, tc.audience, tc.missing, tc.price); err == nil {
+			t.Fatalf("accepted inconsistent refund %+v", tc)
+		}
 	}
 }

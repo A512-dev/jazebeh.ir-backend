@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"reflect"
@@ -125,6 +126,11 @@ func TestBlockedAudienceExclusionIntegration(t *testing.T) {
 		t.Fatalf("persisted allocation IDs = %v, want unchanged IDs %v", got, want)
 	}
 
+	deliverable, err := audienceRepo.DeliverableByIDs(ctx, []int64{3, 2, 1})
+	if err != nil || !reflect.DeepEqual(blockedAudienceTestIDs(deliverable), []int64{3, 1}) {
+		t.Fatalf("reserved delivery IDs = %v, error %v", blockedAudienceTestIDs(deliverable), err)
+	}
+
 	smartRepo := NewSmartTargetingAudienceRepository(db)
 	smartQuery := SmartTargetingAudienceQuery{
 		BundleID: 99, Phase: SmartTargetingSelectionPhaseExecution,
@@ -243,6 +249,46 @@ func TestBlockedAudienceExclusionIntegration(t *testing.T) {
 			t.Fatalf("execution reservation conflicts for audience %d = %d, want %d", testCase.audienceID, conflicts, testCase.want)
 		}
 	}
+
+	t.Run("Test reservation uses preview attributes and current exclusions", func(t *testing.T) {
+		if err := db.Exec(`CREATE TABLE campaign_targeting_test_sample_selections
+			(id bigint PRIMARY KEY, campaign_id bigint, bundle_id bigint, generation bigint, effective_audience_count bigint);
+			CREATE TABLE campaign_targeting_test_sample_selection_members
+			(id bigint PRIMARY KEY, selection_id bigint, audience_id bigint, selection_order bigint, assigned_tag_id bigint);
+			ALTER TABLE campaign_targeting_test_sample_reservations
+				ADD id bigserial PRIMARY KEY, ADD selection_id bigint, ADD created_at timestamptz,
+				ADD released_at timestamptz, ADD materialized_at timestamptz;
+			INSERT INTO campaign_targeting_test_sample_selections VALUES (11, 12, 99, 1, 2);
+			INSERT INTO campaign_targeting_test_sample_selection_members VALUES (1, 11, 1, 0, 7), (2, 11, 2, 1, 7);`).Error; err != nil {
+			t.Fatal(err)
+		}
+		bundleID, selectionID := uint(99), int64(11)
+		campaign := &models.Campaign{ID: 12, BundleID: &bundleID, SmartTargetingTestSamplingGeneration: 1, ActiveSmartTargetingTestSelectionID: &selectionID}
+		repo := NewCampaignTargetingTestSampleSelectionRepository(db)
+		reserve := func() error {
+			return WithTransaction(ctx, db, func(txCtx context.Context) error { return repo.ReserveForCampaign(txCtx, campaign) })
+		}
+		check := func(wantErr error, wantRows int64) {
+			t.Helper()
+			if err := reserve(); !errors.Is(err, wantErr) {
+				t.Fatalf("reserve error = %v, want %v", err, wantErr)
+			}
+			var count int64
+			if err := db.Table("campaign_targeting_test_sample_reservations").Where("selection_id = ?", selectionID).Count(&count).Error; err != nil || count != wantRows {
+				t.Fatalf("reservation count=%d, error=%v, want %d", count, err, wantRows)
+			}
+		}
+		check(ErrSmartTargetingTestSelectionConflict, 0)
+		if err := db.Exec("DELETE FROM blocked_audiences WHERE audience_id=2; INSERT INTO bundle_audience_exclusions VALUES (99,1)").Error; err != nil {
+			t.Fatal(err)
+		}
+		check(ErrSmartTargetingTestSelectionConflict, 0)
+		if err := db.Exec("UPDATE bundle_audience_exclusions SET bundle_id=101; UPDATE audience_profiles SET tags='{}' WHERE id=2").Error; err != nil {
+			t.Fatal(err)
+		}
+		check(nil, 2)
+		check(nil, 2)
+	})
 
 	downMigration, err := os.ReadFile("../migrations/0182_create_blocked_audiences_down.sql")
 	if err != nil {

@@ -887,11 +887,13 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Requires campaign:read. Bundle, action metrics and tags use the corresponding customer response shapes; exports return the existing XLSX or CSV file.",
+                "produces": [
+                    "application/json"
+                ],
                 "tags": [
                     "Admin Campaigns"
                 ],
-                "summary": "Read campaign report resources as an administrator",
+                "summary": "Read admin campaign action-metrics",
                 "parameters": [
                     {
                         "type": "integer",
@@ -899,61 +901,25 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Must match the selected campaign UUID (tags only)",
-                        "name": "selected_campaign_uuid",
-                        "in": "query"
-                    },
-                    {
-                        "type": "boolean",
-                        "description": "Filter to selected campaign tags (tags only)",
-                        "name": "used_in_campaign",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Page (tags only)",
-                        "name": "page",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Page size (tags only)",
-                        "name": "page_size",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Tag search (tags only)",
-                        "name": "search",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Minimum capacity (tags only)",
-                        "name": "capacity",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Sort field (tags only)",
-                        "name": "sort_by",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Sort direction (tags only)",
-                        "name": "sort_direction",
-                        "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/dto.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.CampaignActionMetricResponse"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
@@ -976,6 +942,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -990,11 +962,13 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Requires campaign:read. Bundle, action metrics and tags use the corresponding customer response shapes; exports return the existing XLSX or CSV file.",
+                "produces": [
+                    "application/json"
+                ],
                 "tags": [
                     "Admin Campaigns"
                 ],
-                "summary": "Read campaign report resources as an administrator",
+                "summary": "Read admin campaign bundle",
                 "parameters": [
                     {
                         "type": "integer",
@@ -1002,61 +976,25 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Must match the selected campaign UUID (tags only)",
-                        "name": "selected_campaign_uuid",
-                        "in": "query"
-                    },
-                    {
-                        "type": "boolean",
-                        "description": "Filter to selected campaign tags (tags only)",
-                        "name": "used_in_campaign",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Page (tags only)",
-                        "name": "page",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Page size (tags only)",
-                        "name": "page_size",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Tag search (tags only)",
-                        "name": "search",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Minimum capacity (tags only)",
-                        "name": "capacity",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Sort field (tags only)",
-                        "name": "sort_by",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Sort direction (tags only)",
-                        "name": "sort_direction",
-                        "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/dto.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.GetBundleResponse"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
@@ -1079,6 +1017,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -1093,11 +1037,13 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Requires campaign:read. Bundle, action metrics and tags use the corresponding customer response shapes; exports return the existing XLSX or CSV file.",
+                "produces": [
+                    "text/csv"
+                ],
                 "tags": [
                     "Admin Campaigns"
                 ],
-                "summary": "Read campaign report resources as an administrator",
+                "summary": "Read admin campaign click-report",
                 "parameters": [
                     {
                         "type": "integer",
@@ -1105,61 +1051,19 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Must match the selected campaign UUID (tags only)",
-                        "name": "selected_campaign_uuid",
-                        "in": "query"
-                    },
-                    {
-                        "type": "boolean",
-                        "description": "Filter to selected campaign tags (tags only)",
-                        "name": "used_in_campaign",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Page (tags only)",
-                        "name": "page",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Page size (tags only)",
-                        "name": "page_size",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Tag search (tags only)",
-                        "name": "search",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Minimum capacity (tags only)",
-                        "name": "capacity",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Sort field (tags only)",
-                        "name": "sort_by",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Sort direction (tags only)",
-                        "name": "sort_direction",
-                        "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "Report attachment",
                         "schema": {
-                            "$ref": "#/definitions/dto.APIResponse"
+                            "type": "file"
+                        },
+                        "headers": {
+                            "Content-Disposition": {
+                                "type": "string",
+                                "description": "Attachment filename"
+                            }
                         }
                     },
                     "400": {
@@ -1182,6 +1086,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -1196,11 +1106,13 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Requires campaign:read. Bundle, action metrics and tags use the corresponding customer response shapes; exports return the existing XLSX or CSV file.",
+                "produces": [
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                ],
                 "tags": [
                     "Admin Campaigns"
                 ],
-                "summary": "Read campaign report resources as an administrator",
+                "summary": "Read admin campaign export",
                 "parameters": [
                     {
                         "type": "integer",
@@ -1208,61 +1120,19 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Must match the selected campaign UUID (tags only)",
-                        "name": "selected_campaign_uuid",
-                        "in": "query"
-                    },
-                    {
-                        "type": "boolean",
-                        "description": "Filter to selected campaign tags (tags only)",
-                        "name": "used_in_campaign",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Page (tags only)",
-                        "name": "page",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Page size (tags only)",
-                        "name": "page_size",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Tag search (tags only)",
-                        "name": "search",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Minimum capacity (tags only)",
-                        "name": "capacity",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Sort field (tags only)",
-                        "name": "sort_by",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
-                        "description": "Sort direction (tags only)",
-                        "name": "sort_direction",
-                        "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "Report attachment",
                         "schema": {
-                            "$ref": "#/definitions/dto.APIResponse"
+                            "type": "file"
+                        },
+                        "headers": {
+                            "Content-Disposition": {
+                                "type": "string",
+                                "description": "Attachment filename"
+                            }
                         }
                     },
                     "400": {
@@ -1285,6 +1155,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -1363,11 +1239,13 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Requires campaign:read. Bundle, action metrics and tags use the corresponding customer response shapes; exports return the existing XLSX or CSV file.",
+                "produces": [
+                    "application/json"
+                ],
                 "tags": [
                     "Admin Campaigns"
                 ],
-                "summary": "Read campaign report resources as an administrator",
+                "summary": "Read admin campaign smart-targeting/tags",
                 "parameters": [
                     {
                         "type": "integer",
@@ -1378,50 +1256,101 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Must match the selected campaign UUID (tags only)",
+                        "format": "uuid",
+                        "description": "Must match the campaign UUID in the resolved admin context",
                         "name": "selected_campaign_uuid",
                         "in": "query"
                     },
                     {
                         "type": "boolean",
-                        "description": "Filter to selected campaign tags (tags only)",
+                        "description": "Return only tags saved in the selected campaign's selection; requires selected_campaign_uuid",
                         "name": "used_in_campaign",
                         "in": "query"
                     },
                     {
-                        "type": "integer",
-                        "description": "Page (tags only)",
-                        "name": "page",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Page size (tags only)",
-                        "name": "page_size",
-                        "in": "query"
-                    },
-                    {
                         "type": "string",
-                        "description": "Tag search (tags only)",
+                        "description": "Case-insensitive tag name or display-title search (maximum 200 characters)",
                         "name": "search",
                         "in": "query"
                     },
                     {
+                        "minimum": 0,
                         "type": "integer",
-                        "description": "Minimum capacity (tags only)",
+                        "description": "Return tags with capacity strictly greater than this value",
                         "name": "capacity",
                         "in": "query"
                     },
                     {
+                        "maximum": 100,
+                        "minimum": 0,
+                        "type": "number",
+                        "description": "Return tags with bundle persona fit score greater than or equal to this value",
+                        "name": "min_bundle_persona_fit_score",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number",
+                        "description": "Return tags with Test phase average CTR greater than or equal to this value (ratio from 0 to 1)",
+                        "name": "min_test_phase_avg_ctr",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number",
+                        "description": "Return tags with overall average CTR greater than or equal to this value (ratio from 0 to 1)",
+                        "name": "min_overall_avg_ctr",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "tag_capacity",
+                            "bundle_persona_fit_score",
+                            "test_phase_avg_ctr",
+                            "overall_avg_ctr",
+                            "test_phase_avg_atr",
+                            "overall_avg_atr"
+                        ],
                         "type": "string",
-                        "description": "Sort field (tags only)",
+                        "description": "Sort field. bundle_persona_fit_score requires a completed bundle evaluation.",
                         "name": "sort_by",
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
                         "type": "string",
-                        "description": "Sort direction (tags only)",
+                        "description": "Sort direction",
                         "name": "sort_direction",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Items per page; limit is accepted as a backward-compatible alias",
+                        "name": "page_size",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "description": "Backward-compatible alias for page_size; ignored when page_size is supplied",
+                        "name": "limit",
                         "in": "query"
                     }
                 ],
@@ -1429,7 +1358,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/dto.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/dto.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/dto.ListSmartTargetingTagsResponse"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
@@ -1452,6 +1393,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/dto.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/dto.APIResponse"
                         }
@@ -12919,10 +12866,23 @@ const docTemplate = `{
                 "count"
             ],
             "properties": {
+                "capacity": {
+                    "type": "integer",
+                    "minimum": 0
+                },
                 "count": {
                     "type": "integer",
                     "maximum": 10000,
                     "minimum": 1
+                },
+                "min_bundle_persona_fit_score": {
+                    "type": "number"
+                },
+                "min_overall_avg_ctr": {
+                    "type": "number"
+                },
+                "min_test_phase_avg_ctr": {
+                    "type": "number"
                 },
                 "search": {
                     "type": "string",
@@ -12933,6 +12893,9 @@ const docTemplate = `{
                 },
                 "sort_direction": {
                     "type": "string"
+                },
+                "used_in_campaign": {
+                    "type": "boolean"
                 }
             }
         },
@@ -14661,7 +14624,7 @@ const docTemplate = `{
                     }
                 },
                 "pagination": {
-                    "$ref": "#/definitions/dto.PaginationInfo"
+                    "$ref": "#/definitions/dto.ReceiptPagination"
                 }
             }
         },
@@ -15118,6 +15081,30 @@ const docTemplate = `{
                 },
                 "success": {
                     "type": "boolean"
+                }
+            }
+        },
+        "dto.ReceiptPagination": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer"
+                },
+                "next_offset": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "page": {
+                    "description": "Present for aligned page boundaries.",
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "total_pages": {
+                    "type": "integer"
                 }
             }
         },

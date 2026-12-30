@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/amirphl/Yamata-no-Orochi/internal/querylog"
@@ -54,7 +55,7 @@ func LockWalletForUpdate(ctx context.Context, walletID uint) error {
 	if err != nil {
 		return err
 	}
-	const query = "SELECT id FROM wallets WHERE id = ? FOR UPDATE"
+	const query = "SELECT id FROM wallets WHERE id = ? FOR NO KEY UPDATE"
 	start := time.Now()
 	err = tx.WithContext(ctx).Exec(query, walletID).Error
 	querylog.LogQuery("CampaignExecution.LockWalletForUpdate", time.Since(start), err, "", query)
@@ -348,4 +349,17 @@ func bundleCampaignAllocationsQuery(db *gorm.DB, bundleID, excludedCampaignID ui
 			models.CampaignAudienceTargetingExcel,
 		).
 		Order("id ASC")
+}
+
+// LockPaymentWallets takes the same balance-writer locks as campaign operations.
+// Sorting prevents reversed-role payments from forming a lock cycle. NO KEY
+// UPDATE is compatible with reference checks on newly created payment rows.
+func LockPaymentWallets(ctx context.Context, walletIDs ...uint) error {
+	slices.Sort(walletIDs)
+	for _, id := range slices.Compact(walletIDs) {
+		if err := LockWalletForUpdate(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }

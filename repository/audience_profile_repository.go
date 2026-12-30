@@ -37,15 +37,26 @@ func (r *AudienceProfileRepositoryImpl) ByID(ctx context.Context, id uint) (*mod
 }
 
 func (r *AudienceProfileRepositoryImpl) ByIDs(ctx context.Context, ids []int64) ([]*models.AudienceProfile, error) {
+	return r.profilesByIDs(ctx, ids, false)
+}
+
+func (r *AudienceProfileRepositoryImpl) DeliverableByIDs(ctx context.Context, ids []int64) ([]*models.AudienceProfile, error) {
+	return r.profilesByIDs(ctx, ids, true)
+}
+
+func (r *AudienceProfileRepositoryImpl) profilesByIDs(ctx context.Context, ids []int64, forDelivery bool) ([]*models.AudienceProfile, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
 	start := time.Now()
 	var unordered []*models.AudienceProfile
-	err := r.getDB(ctx).Model(&models.AudienceProfile{}).
+	query := r.getDB(ctx).Model(&models.AudienceProfile{}).
 		Select("id", "uid", "phone_number").
-		Where("id = ANY(?::bigint[])", pq.Int64Array(ids)).
-		Find(&unordered).Error
+		Where("id = ANY(?::bigint[])", pq.Int64Array(ids))
+	if forDelivery {
+		query = excludeBlockedAudienceProfiles(query)
+	}
+	err := query.Find(&unordered).Error
 	querylog.LogQuery("AudienceProfile.ByIDs", time.Since(start), err, "", "")
 	if err != nil {
 		return nil, err

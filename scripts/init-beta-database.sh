@@ -280,7 +280,23 @@ apply_migrations() {
         local filename=$(basename "$file")
         print_status "Applying migration: $filename"
         
-        if "${DOCKER[@]}" exec -i yamata-postgres-beta psql -X -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" < "$file"; then
+        local -a migration_args=()
+        if [[ "$filename" == "0187_raise_transaction_invoice_number_floor.sql" ]]; then
+            # Keep the lock across the historical file's BEGIN/COMMIT. A crash
+            # after its commit can leave the filename tracker one step behind.
+            migration_args=(
+                -c 'SELECT pg_advisory_lock(741852963)'
+                -c "DO \$\$
+                    BEGIN
+                        IF (SELECT last_value FROM transaction_invoice_number_seq) >= 999 THEN
+                            RAISE EXCEPTION 'Ambiguous invoice migration history. See migrations/README.md (0187 recovery)';
+                        END IF;
+                    END
+                    \$\$;"
+                -f -
+            )
+        fi
+        if "${DOCKER[@]}" exec -i yamata-postgres-beta psql -X -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" "${migration_args[@]}" < "$file"; then
             print_success "Migration '$filename' applied successfully"
             
             # Update tracking file with the last applied migration

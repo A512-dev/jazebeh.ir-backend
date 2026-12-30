@@ -1,0 +1,1 @@
+-- Cache files can already have been reclaimed. Downloads rebuild them on demand.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"reflect"
 	"strings"
@@ -180,6 +181,21 @@ func TestTransactionInvoiceExclusivityPostgres(t *testing.T) {
 	if _, err := invoiceFlow.Create(ctx, &dto.CreateTransactionInvoiceRequest{TransactionUUID: emptyUUID}); err != nil {
 		t.Fatalf("create incomplete invoice: %v", err)
 	}
+	t.Run("content update while allocator locked", func(t *testing.T) {
+		holder := db.Begin()
+		if holder.Error != nil {
+			t.Fatal(holder.Error)
+		}
+		defer holder.Rollback()
+		if err := holder.Exec("SELECT pg_advisory_xact_lock(741852963)").Error; err != nil {
+			t.Fatal(err)
+		}
+		bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if _, err := invoiceFlow.Update(bounded, emptyUUID, &dto.UpdateTransactionInvoiceRequest{}); err != nil {
+			t.Fatal(err)
+		}
+	})
 	emptyInvoice, err := invoiceFlow.GetForCustomerByTransactionUUID(ctx, emptyUUID, 7)
 	if err != nil {
 		t.Fatalf("read incomplete invoice: %v", err)
@@ -418,7 +434,7 @@ func TestTransactionInvoiceExclusivityPostgres(t *testing.T) {
 				return err
 			}
 			invoice.BuyerName = &updatedBuyer
-			return invoiceRepo.UpdateWithItems(txCtx, invoice, nil, false)
+			return invoiceRepo.UpdateWithItems(txCtx, invoice, nil, false, false)
 		})
 	}()
 	select {
@@ -550,6 +566,34 @@ func TestTransactionInvoiceExclusivityPostgres(t *testing.T) {
 			t.Fatalf("association %s: %v", value, err)
 		}
 	}
+	t.Run("manual ceiling preserves automatic allocation", func(t *testing.T) {
+		maximum := uint64(math.MaxInt64)
+		req := &dto.UpdateTransactionInvoiceRequest{TransactionInvoiceContentRequest: dto.TransactionInvoiceContentRequest{InvoiceNumber: dto.Optional[uint64]{Set: true, Value: &maximum}}}
+		manualUUID := uuid.NewString()
+		if err := db.Exec("INSERT INTO transactions (uuid,customer_id,amount) VALUES (?,7,100)", manualUUID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if _, err := invoiceFlow.Create(ctx, &dto.CreateTransactionInvoiceRequest{TransactionUUID: manualUUID}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := invoiceFlow.Update(ctx, manualUUID, req); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 2; i++ {
+			txUUID := uuid.NewString()
+			if err := db.Exec("INSERT INTO transactions (uuid,customer_id,amount) VALUES (?,7,100)", txUUID).Error; err != nil {
+				t.Fatal(err)
+			}
+			invoice, err := invoiceFlow.Create(ctx, &dto.CreateTransactionInvoiceRequest{TransactionUUID: txUUID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if invoice.InvoiceNumber < 1000 || invoice.InvoiceNumber == maximum {
+				t.Fatalf("automatic number %d", invoice.InvoiceNumber)
+			}
+		}
+	})
+
 }
 
 func assertCustomerHistoryInvoiceID(t *testing.T, ctx context.Context, repo repository.TransactionRepository, transactionUUID string, want *uint) {

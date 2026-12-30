@@ -555,7 +555,7 @@ func (p *PaymentFlowImpl) PaymentCallback(ctx context.Context, atipayRequest *dt
 		var err error
 
 		// Find the payment request by reservation number (our invoice number)
-		paymentRequest, err = p.paymentRequestRepo.ByInvoiceNumber(txCtx, atipayRequest.ReservationNumber)
+		paymentRequest, err = p.paymentRequestRepo.ByInvoiceNumberForUpdate(txCtx, atipayRequest.ReservationNumber)
 		if err != nil {
 			return err
 		}
@@ -915,24 +915,10 @@ func (p *PaymentFlowImpl) updateBalances(
 	}
 
 	// Get current balance snapshot for customer wallet
+	if err := repository.LockPaymentWallets(ctx, paymentRequest.WalletID, agencyWallet.ID, taxWallet.ID, systemWallet.ID); err != nil {
+		return err
+	}
 	customerBalance, err := getLatestBalanceSnapshot(ctx, p.walletRepo, paymentRequest.WalletID)
-	if err != nil {
-		return err
-	}
-
-	agencyBalance, err := getLatestBalanceSnapshot(ctx, p.walletRepo, agencyWallet.ID)
-	if err != nil {
-		return err
-	}
-
-	// Get current tax wallet balance
-	taxBalance, err := getLatestTaxWalletBalanceSnapshot(ctx, p.walletRepo, taxWallet.ID)
-	if err != nil {
-		return err
-	}
-
-	// Get current system wallet balance
-	systemBalance, err := getLatestSystemWalletBalanceSnapshot(ctx, p.walletRepo, systemWallet.ID)
 	if err != nil {
 		return err
 	}
@@ -1047,6 +1033,10 @@ func (p *PaymentFlowImpl) updateBalances(
 	}
 
 	// Update agency wallet balance
+	agencyBalance, err := getLatestBalanceSnapshot(ctx, p.walletRepo, agencyWallet.ID)
+	if err != nil {
+		return err
+	}
 	newAgencyShareWithTax := agencyBalance.AgencyShareWithTax + agencyShareWithTax
 	metadata["source"] = models.TransactionSourceIncreaseAgencyShareWithTax
 	metadata["operation"] = "increase_agency_share_with_tax"
@@ -1106,6 +1096,10 @@ func (p *PaymentFlowImpl) updateBalances(
 	}
 
 	// Update tax wallet balance
+	taxBalance, err := getLatestTaxWalletBalanceSnapshot(ctx, p.walletRepo, taxWallet.ID)
+	if err != nil {
+		return err
+	}
 	newTaxLockedBalance := taxBalance.LockedBalance + taxSystemShare
 	metadata["source"] = models.TransactionSourceIncreaseTaxSystemShare
 	metadata["operation"] = "increase_tax_locked"
@@ -1165,6 +1159,10 @@ func (p *PaymentFlowImpl) updateBalances(
 	}
 
 	// Update system wallet balance
+	systemBalance, err := getLatestSystemWalletBalanceSnapshot(ctx, p.walletRepo, systemWallet.ID)
+	if err != nil {
+		return err
+	}
 	newSystemLockedBalance := systemBalance.LockedBalance + realSystemShare
 	metadata["source"] = models.TransactionSourceIncreaseRealSystemShare
 	metadata["operation"] = "increase_system_locked"
@@ -1891,7 +1889,7 @@ func (p *PaymentFlowImpl) ListDepositReceipts(ctx context.Context, customerID ui
 	}
 	resp := &dto.ListDepositReceiptsResponse{
 		Items:      make([]dto.DepositReceiptItem, 0, len(items)),
-		Pagination: &dto.PaginationInfo{Total: total, Page: page, Limit: pageSize, TotalPages: int(totalPages)},
+		Pagination: &dto.ReceiptPagination{Total: total, Page: page, Limit: pageSize, TotalPages: int(totalPages)},
 	}
 	for _, r := range items {
 		preview, previewType := buildReceiptPreview(r.FileData, r.ContentType)

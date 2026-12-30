@@ -149,12 +149,17 @@ type ReplaceSmartTargetingSelectionRequest struct {
 // AutoSelectSmartTargetingTagsRequest selects the first Count tags from the
 // complete normalized filter and sort order.
 type AutoSelectSmartTargetingTagsRequest struct {
-	CustomerID    uint   `json:"-"`
-	CampaignUUID  string `json:"-"`
-	Count         int    `json:"count"                    validate:"required,min=1,max=10000"`
-	Search        string `json:"search,omitempty"         validate:"omitempty,max=200"`
-	SortBy        string `json:"sort_by,omitempty"`
-	SortDirection string `json:"sort_direction,omitempty"`
+	Capacity                 *int64   `json:"capacity,omitempty" validate:"omitempty,min=0"`
+	MinBundlePersonaFitScore *float64 `json:"min_bundle_persona_fit_score,omitempty"`
+	MinTestPhaseAvgCTR       *float64 `json:"min_test_phase_avg_ctr,omitempty"`
+	MinOverallAvgCTR         *float64 `json:"min_overall_avg_ctr,omitempty"`
+	UsedInCampaignOnly       bool     `json:"used_in_campaign,omitempty"`
+	CustomerID               uint     `json:"-"`
+	CampaignUUID             string   `json:"-"`
+	Count                    int      `json:"count"                    validate:"required,min=1,max=10000"`
+	Search                   string   `json:"search,omitempty"         validate:"omitempty,max=200"`
+	SortBy                   string   `json:"sort_by,omitempty"`
+	SortDirection            string   `json:"sort_direction,omitempty"`
 }
 
 // SmartTargetingSelectionResponse returns the complete persisted selection.

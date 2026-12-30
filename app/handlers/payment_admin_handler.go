@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -849,6 +850,9 @@ var transactionInvoiceDecimal = regexp.MustCompile(`^[+-]?(?:[0-9]+(?:\.[0-9]*)?
 var transactionInvoiceDate = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 
 func validateTransactionInvoiceContent(content *dto.TransactionInvoiceContentRequest) error {
+	if content.InvoiceNumber.Set && (content.InvoiceNumber.Value == nil || *content.InvoiceNumber.Value == 0 || *content.InvoiceNumber.Value > math.MaxInt64) {
+		return businessflow.ErrTransactionInvoiceNumberInvalid
+	}
 	if content.InvoiceDate.Value != nil && !transactionInvoiceDate.MatchString(*content.InvoiceDate.Value) {
 		return errors.New("invoice_date must use YYYY-MM-DD format")
 	}

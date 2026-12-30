@@ -66,6 +66,14 @@ func TestBundleActionSummaryListAndDetail(t *testing.T) {
 	if _, err = flow.GetBundle(context.Background(), &dto.GetBundleRequest{CustomerID: 1, ID: 2}, nil); err == nil || action.calls != 2 {
 		t.Fatal("unauthorized detail must not read summary")
 	}
+	if _, err := flow.GetBundleForAdmin(context.Background(), &dto.GetBundleRequest{CustomerID: 1, ID: 2}); !errors.Is(err, ErrBundleAccessDenied) {
+		t.Fatalf("admin bundle ownership: %v", err)
+	}
+	flow.customerRepo = nil // Historical reads require only the trusted owner identity.
+	if _, err := flow.GetBundleForAdmin(context.Background(), &dto.GetBundleRequest{CustomerID: 2, ID: 2}); err != nil {
+		t.Fatal(err)
+	}
+
 }
 func TestBundleActionSummaryEmptyAndFailure(t *testing.T) {
 	failure := errors.New("summary read failed")

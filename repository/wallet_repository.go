@@ -136,7 +136,7 @@ func (r *WalletRepositoryImpl) GetCurrentBalance(ctx context.Context, walletID u
 	var snapshot models.BalanceSnapshot
 	start := time.Now()
 	err := db.Where("wallet_id = ?", walletID).
-		Order("created_at DESC").
+		Order("created_at DESC, id DESC").
 		First(&snapshot).Error
 	querylog.LogQuery("Wallet.GetCurrentBalance", time.Since(start), err, "", "")
 	if err != nil {
@@ -154,7 +154,7 @@ func (r *WalletRepositoryImpl) GetBalanceAtTime(ctx context.Context, walletID ui
 	var snapshot models.BalanceSnapshot
 	start := time.Now()
 	err := db.Where("wallet_id = ? AND created_at <= ?", walletID, timestamp).
-		Order("created_at DESC").
+		Order("created_at DESC, id DESC").
 		First(&snapshot).Error
 	querylog.LogQuery("Wallet.GetBalanceAtTime", time.Since(start), err, "", "")
 	if err != nil {

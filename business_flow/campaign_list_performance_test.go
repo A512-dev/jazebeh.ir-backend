@@ -45,12 +45,16 @@ func (r *listPerformanceTransactionRepo) LatestCampaignFinalizations(_ context.C
 
 type listPerformanceBaseRepo struct {
 	repository.PlatformBasePriceRepository
-	calls int
-	err   error
+	missing bool
+	calls   int
+	err     error
 }
 
 func (r *listPerformanceBaseRepo) LatestByPlatform(context.Context, string) (*models.PlatformBasePrice, error) {
 	r.calls++
+	if r.missing {
+		return nil, r.err
+	}
 	return &models.PlatformBasePrice{Price: 200}, r.err
 }
 
@@ -151,7 +155,8 @@ func TestListCampaignsReusesPageLookupsAndFrozenPrices(t *testing.T) {
 }
 
 func TestListCampaignsCachesMissingMetadataAndDisplayRecords(t *testing.T) {
-	flow, tx, _, lines, segments, settings := newListPerformanceFlow(10)
+	flow, tx, base, lines, segments, settings := newListPerformanceFlow(10)
+	base.missing = true
 	lines.missing, settings.missing = true, true
 	// Malformed metadata must fall back without another transaction query.
 	tx.rows = []*models.Transaction{{Metadata: json.RawMessage(`invalid`)}}
@@ -160,11 +165,11 @@ func TestListCampaignsCachesMissingMetadataAndDisplayRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, item := range response.Items {
-		if item.LinePriceFactor != nil || item.PlatformSettingsName != nil {
+		if item.PlatformBasePrice != nil || item.LinePriceFactor != nil || item.PlatformSettingsName != nil {
 			t.Fatalf("missing records became values: %#v", item)
 		}
 	}
-	if tx.calls != 1 || lines.calls != 1 || settings.calls != 1 || segments.calls != 1 {
+	if tx.calls != 1 || base.calls != 1 || lines.calls != 1 || settings.calls != 1 || segments.calls != 1 {
 		t.Fatalf("missing results were not cached")
 	}
 }

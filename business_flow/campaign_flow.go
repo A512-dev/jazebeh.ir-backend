@@ -660,40 +660,7 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 		return nil, NewBusinessError("CAMPAIGN_FINALIZE_NOT_ALLOWED", "Campaign cannot be finalized", err)
 	}
 
-	lineNumberPriceFactor := defaultLineNumberPriceFactor
-	if campaign.Spec.Platform == models.CampaignPlatformSMS {
-		lineNumberPriceFactor, err = s.fetchLineNumberPriceFactor(ctx, campaign.CustomerID, campaign.Spec.LineNumber)
-		if err != nil {
-			return nil, NewBusinessError("LINE_NUMBER_PRICE_FACTOR_FETCH_FAILED", "Failed to fetch line number price factor", err)
-		}
-	}
-
-	segmentPriceFactor := defaultSegmentPriceFactor
-	if !usingTargetAudienceExcelFile && !campaign.Spec.UsesSmartTargeting() {
-		segmentPriceFactor, err = s.fetchSegmentPriceFactor(ctx, campaign.Spec.Level3s, campaign.Spec.Platform)
-		if err != nil {
-			return nil, NewBusinessError("SEGMENT_PRICE_FACTOR_FETCH_FAILED", "Failed to fetch segment price factor", err)
-		}
-	}
-
-	pbp, err := s.platformBaseRepo.LatestByPlatform(ctx, campaign.Spec.Platform)
-	if err != nil {
-		return nil, NewBusinessError("PLATFORM_BASE_PRICE_FETCH_FAILED", "Failed to fetch platform base price", err)
-	}
-	if pbp == nil {
-		return nil, NewBusinessError("PLATFORM_BASE_PRICE_NOT_FOUND", "Platform base price not found", ErrPlatformBasePriceNotFound)
-	}
-	pp, err := s.pagePriceRepo.LatestByPlatform(ctx, campaign.Spec.Platform)
-	if err != nil {
-		return nil, NewBusinessError("PAGE_PRICE_FETCH_FAILED", "Failed to fetch page price", err)
-	}
-	if pp == nil {
-		return nil, NewBusinessError("PAGE_PRICE_NOT_FOUND", "Page price not found", ErrPagePriceNotFound)
-	}
-
-	var finalCostLog campaignCostCalculationLog
-	costCtx := context.WithValue(ctx, campaignCostLogContextKey{}, &finalCostLog)
-	cost, err := s.CalculateCampaignCost(costCtx, &dto.CalculateCampaignCostRequest{
+	cost, finalCostLog, err := s.calculateCampaignCost(ctx, &dto.CalculateCampaignCostRequest{
 		CampaignID: campaign.ID,
 		CustomerID: campaign.CustomerID,
 	}, metadata)
@@ -717,13 +684,6 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 	if isSmartTargetingExecution && req.ExecutionAudienceCalculationID != nil {
 		executionCalculationID = *req.ExecutionAudienceCalculationID
 	}
-
-	numPages := s.calculateParts(
-		campaign.Spec.Content,
-		campaign.Spec.AdLink,
-		campaign.Spec.ShortLinkDomain,
-		campaign.Spec.Platform,
-	)
 
 	var runReview PreparedCampaignReview
 	// Phase 2: atomic financial operations only — keep this transaction as
@@ -866,12 +826,13 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 			"amount":                   cost.TotalCost,
 			"currency":                 utils.TomanCurrency,
 			"campaign_spec":            campaign.Spec,
-			"base_price":               pbp.Price,
-			"platform_base_price":      pbp.Price, // TODO: Later replace all "base_price" with "platform_base_price"
-			"page_price":               pp.Price,
-			"num_pages":                numPages,
-			"line_number_price_factor": lineNumberPriceFactor,
-			"segment_price_factor":     segmentPriceFactor,
+			"base_price":               finalCostLog.Price.PlatformBasePrice,
+			"platform_base_price":      finalCostLog.Price.PlatformBasePrice, // TODO: Later replace all "base_price" with "platform_base_price"
+			"price_per_message":        finalCostLog.Price.PricePerMessage,
+			"page_price":               finalCostLog.Price.PagePrice,
+			"num_pages":                finalCostLog.Price.NumParts,
+			"line_number_price_factor": finalCostLog.Price.LineNumberPriceFactor,
+			"segment_price_factor":     finalCostLog.Price.SegmentPriceFactor,
 		}
 		metaBytes, _ := json.Marshal(meta)
 
@@ -959,7 +920,7 @@ func (s *CampaignFlowImpl) UpdateCampaign(
 	finalCostLog.Event = "campaign_cost_finalized"
 	finalCostLog.Status = string(campaign.Status)
 	finalCostLog.PersistedBudget = campaign.Spec.Budget
-	logCampaignCostCalculation(ctx, finalCostLog)
+	logCampaignCostCalculation(ctx, *finalCostLog)
 
 	// The campaign is now persisted as waiting for approval with its budget
 	// reserved, so the review runs off the request path: a stage may call an
@@ -2421,8 +2382,17 @@ func (s *CampaignFlowImpl) CalculateCampaignCost(
 	req *dto.CalculateCampaignCostRequest,
 	metadata *ClientMetadata,
 ) (*dto.CalculateCampaignCostResponse, error) {
+	response, _, err := s.calculateCampaignCost(ctx, req, metadata)
+	return response, err
+}
+
+func (s *CampaignFlowImpl) calculateCampaignCost(
+	ctx context.Context,
+	req *dto.CalculateCampaignCostRequest,
+	metadata *ClientMetadata,
+) (*dto.CalculateCampaignCostResponse, *campaignCostCalculationLog, error) {
 	if req.CampaignID == 0 {
-		return nil, NewBusinessError(
+		return nil, nil, NewBusinessError(
 			"CALCULATE_CAMPAIGN_COST_VALIDATION_FAILED",
 			"Campaign cost calculation validation failed",
 			ErrCampaignNotFound,
@@ -2431,12 +2401,12 @@ func (s *CampaignFlowImpl) CalculateCampaignCost(
 
 	campaign, err := getCampaignByID(ctx, s.campaignRepo, req.CampaignID, req.CustomerID)
 	if err != nil {
-		return nil, NewBusinessError("CAMPAIGN_LOOKUP_FAILED", "Failed to lookup campaign", err)
+		return nil, nil, NewBusinessError("CAMPAIGN_LOOKUP_FAILED", "Failed to lookup campaign", err)
 	}
 
 	inputs, err := s.computeCostInputs(ctx, campaign, metadata)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	pricePerMsg := inputs.Price.PricePerMessage
 	availableCapacity := inputs.AvailableCapacity
@@ -2445,7 +2415,7 @@ func (s *CampaignFlowImpl) CalculateCampaignCost(
 	numTargetAudience := availableCapacity
 	if campaign.Spec.UsesSmartTargeting() && campaign.Phase == models.CampaignPhaseTest {
 		if currentErr := s.requireCurrentSmartTargetingTestSampling(ctx, &campaign); currentErr != nil {
-			return nil, NewBusinessError(
+			return nil, nil, NewBusinessError(
 				"SMART_TARGETING_TEST_PREVIEW_REQUIRED",
 				"A current Smart Targeting Test sampling preview is required",
 				currentErr,
@@ -2453,7 +2423,7 @@ func (s *CampaignFlowImpl) CalculateCampaignCost(
 		}
 		intent, err := s.currentOrFrozenSmartTargetingTestSamplingIntent(ctx, &campaign, true)
 		if err != nil {
-			return nil, NewBusinessError(
+			return nil, nil, NewBusinessError(
 				"SMART_TARGETING_TEST_PREVIEW_REQUIRED",
 				"A current Smart Targeting Test sampling preview is required",
 				err,
@@ -2473,7 +2443,7 @@ func (s *CampaignFlowImpl) CalculateCampaignCost(
 
 	totalCost, err := checkedCampaignCost(pricePerMsg, numTargetAudience)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	zeroCostOverride := false
@@ -2485,7 +2455,7 @@ func (s *CampaignFlowImpl) CalculateCampaignCost(
 		}
 	}
 
-	logCampaignCostCalculation(ctx, campaignCostCalculationLog{
+	details := &campaignCostCalculationLog{
 		Event:             "campaign_cost_calculated",
 		CustomerID:        campaign.CustomerID,
 		CampaignID:        campaign.ID,
@@ -2500,14 +2470,15 @@ func (s *CampaignFlowImpl) CalculateCampaignCost(
 		ZeroCostOverride:  zeroCostOverride,
 		SmartTargeting:    smartTargetingLog,
 		CapacitySpec:      inputs.CapacitySpec,
-	})
+	}
+	logCampaignCostCalculation(ctx, *details)
 
 	return &dto.CalculateCampaignCostResponse{
 		Message:           "Campaign cost calculated successfully",
 		TotalCost:         totalCost,
 		NumTargetAudience: numTargetAudience,
 		MaxTargetAudience: availableCapacity,
-	}, nil
+	}, details, nil
 }
 
 // CalculateCampaignCostV2 calculates required cost for desired num_messages
@@ -2999,11 +2970,7 @@ func (s *CampaignFlowImpl) resolvePlatformBasePrice(ctx context.Context, campaig
 		return nil, err
 	}
 	if pbp == nil {
-		return nil, NewBusinessError(
-			"PLATFORM_BASE_PRICE_NOT_FOUND",
-			"Platform base price not found for platform "+platform,
-			ErrPlatformBasePriceNotFound,
-		)
+		return nil, nil
 	}
 	return &pbp.Price, nil
 }
@@ -4750,26 +4717,17 @@ func (s *CampaignFlowImpl) reconcileUndeliveredCampaignRefunds(
 			return repository.ErrCampaignRefundReconciliationNoop
 		}
 
-		var costPerMessage uint64
-		if costPerMessage, ok = s.resolveCampaignCostPerMessageFromMetadata(txCtx, campaign); !ok {
+		costPerMessage, ok, err := s.resolveCampaignCostPerMessageFromMetadata(txCtx, campaign)
+		if err != nil {
+			return err
+		}
+		if !ok {
 			return campaignRefundManualReview(ErrCampaignRefundCostUnavailable)
 		}
 
-		if costPerMessage == 0 {
-			return campaignRefundManualReview(errors.New("campaign cost per message is zero"))
-		}
-		if missing > math.MaxUint64/costPerMessage {
-			return campaignRefundManualReview(fmt.Errorf("refund amount overflow for campaign=%d", campaign.ID))
-		}
-		refundAmount := missing * costPerMessage
-		if refundAmount == 0 {
-			return repository.ErrCampaignRefundReconciliationNoop
-		}
-
-		if debitTx.Amount < refundAmount {
-			return campaignRefundManualReview(
-				fmt.Errorf("refund amount %d exceeds campaign debit amount %d for campaign=%d", refundAmount, debitTx.Amount, campaign.ID),
-			)
+		refundAmount, err := verifiedUndeliveredRefund(debitTx.Amount, *campaign.NumAudience, missing, costPerMessage)
+		if err != nil {
+			return campaignRefundManualReview(err)
 		}
 
 		customer, err := getCustomer(txCtx, s.customerRepo, campaign.CustomerID)
@@ -4881,6 +4839,17 @@ func (s *CampaignFlowImpl) reconcileUndeliveredCampaignRefunds(
 	return err
 }
 
+// A legacy freeze can contain pricing inputs from a different lookup than
+// the actual charge. Verify the entire debit before issuing a partial refund.
+func verifiedUndeliveredRefund(debit, audience, missing, price uint64) (uint64, error) {
+	if audience == 0 || missing == 0 || missing > audience || price == 0 ||
+		debit%audience != 0 || debit/audience != price {
+		return 0, fmt.Errorf("campaign debit %d does not reconcile with audience %d, missing %d and unit price %d", debit, audience, missing, price)
+	}
+	// The verified product is bounded by the debit.
+	return missing * price, nil
+}
+
 func campaignRefundManualReview(err error) error {
 	return fmt.Errorf("%w: %v", repository.ErrCampaignRefundReconciliationManualReview, err)
 }
@@ -4981,9 +4950,9 @@ func hasProcessedUndeliveredRefund(stats json.RawMessage) bool {
 	return ok && b
 }
 
-func (s *CampaignFlowImpl) resolveCampaignCostPerMessageFromMetadata(ctx context.Context, campaign *models.Campaign) (uint64, bool) {
+func (s *CampaignFlowImpl) resolveCampaignCostPerMessageFromMetadata(ctx context.Context, campaign *models.Campaign) (uint64, bool, error) {
 	if campaign == nil {
-		return 0, false
+		return 0, false, nil
 	}
 
 	txs, err := s.transactionRepo.ByFilter(ctx, models.TransactionFilter{
@@ -4994,19 +4963,21 @@ func (s *CampaignFlowImpl) resolveCampaignCostPerMessageFromMetadata(ctx context
 		Type:       utils.ToPtr(models.TransactionTypeFreeze),
 		Status:     utils.ToPtr(models.TransactionStatusCompleted),
 	}, "id DESC", 1, 0)
-	if err != nil || len(txs) == 0 || len(txs[0].Metadata) == 0 {
-		return 0, false
+	if err != nil {
+		return 0, false, err
+	}
+	if len(txs) == 0 || txs[0] == nil || len(txs[0].Metadata) == 0 {
+		return 0, false, nil
 	}
 
 	var meta map[string]any
-	if err := json.Unmarshal(txs[0].Metadata, &meta); err != nil {
-		return 0, false
+	decoder := json.NewDecoder(bytes.NewReader(txs[0].Metadata))
+	decoder.UseNumber()
+	if err := decoder.Decode(&meta); err != nil {
+		return 0, false, nil
 	}
-	basePrice, ok := parseMetadataUint64(meta["base_price"])
-	if !ok {
-		return 0, false
-	}
-	return basePrice, true
+	price, valid := resolveCampaignCostPerMessage(meta, campaign.Spec.Platform)
+	return price, valid, nil
 }
 
 // resolveCampaignCostPerMessage derives the frozen per-message price from the
@@ -5014,6 +4985,9 @@ func (s *CampaignFlowImpl) resolveCampaignCostPerMessageFromMetadata(ctx context
 // missing instead of falling back to live price tables, which could silently
 // produce a wrong refund amount if prices changed after finalization.
 func resolveCampaignCostPerMessage(meta map[string]any, platform string) (uint64, bool) {
+	if value, present := meta["price_per_message"]; present {
+		return parseMetadataUint64(value)
+	}
 	basePrice, ok := parseMetadataUint64(meta["base_price"])
 	if !ok {
 		return 0, false
@@ -5060,11 +5034,8 @@ func parseMetadataUint64(value any) (uint64, bool) {
 	case uint64:
 		return v, true
 	case json.Number:
-		f, err := v.Float64()
-		if err != nil || f < 0 {
-			return 0, false
-		}
-		return uint64(f), true
+		n, err := strconv.ParseUint(v.String(), 10, 64)
+		return n, err == nil
 	default:
 		return 0, false
 	}

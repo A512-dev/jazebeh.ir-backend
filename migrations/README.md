@@ -21,9 +21,11 @@ Orochi. The current schema head is:
 0193_persist_receipt_transaction_links.sql
 0194_reconcile_resolved_campaign_reviews.sql
 0195_unique_completed_campaign_budget_freeze.sql
+0196_retire_cached_transaction_invoice_pdfs.sql
+0197_mark_applied_transaction_invoice_floor.sql
 ```
 
-There are 198 numbered up files and 194 numbered down files. Both aggregate
+There are 200 numbered up files and 196 numbered down files. Both aggregate
 manifests currently include every matching file exactly once.
 
 ## Naming and ordering
@@ -45,15 +47,15 @@ number—is the migration identity:
 - `0188_create_customer_line_numbers`
 - `0188_external_short_link_click_dead_letters`
 
-New changes should use the next unused ordinal (`0196` after the current head),
+New changes should use the next unused ordinal (`0198` after the current head),
 include a down file whenever rollback is safe, and update both aggregate
 manifests. Do not edit a migration that may already have been deployed; add a
 corrective migration so every environment retains the same append-only history.
 
 ## Aggregate manifests
 
-[`run_all_up.sql`](run_all_up.sql) includes all 198 up files.
-[`run_all_down.sql`](run_all_down.sql) includes all 194 available down files
+[`run_all_up.sql`](run_all_up.sql) includes all 200 up files.
+[`run_all_down.sql`](run_all_down.sql) includes all 196 available down files
 once. Its order is the reverse filename order except for the existing
 `0034`/`0035` swap; treat the checked-in manifest order as canonical and review
 dependencies before changing it.
@@ -476,3 +478,29 @@ explicit assignment. The down migration drops the table and every assignment.
 ### `0188` external short-link click dead letters
 
 Retains rejected events during click import. The down migration drops the dead-letter table.
+
+### `0196` transaction invoice PDF cache refresh
+
+Retires cached PDFs after invoice renumbering in 0187. The cleanup worker reclaims the old files and downloads regenerate them from the current invoice. Down migration leaves retired cache entries eligible for cleanup.
+
+### 0187 recovery and migration 0197
+
+The original 0187 adds 1,000 to every invoice number each time it runs.
+Its down migration leaves issued numbers intact. Never replay 0187 on a
+converted database, including after a rollback. A tracker already past 0187
+requires only the pending migrations.
+
+When 0187 is pending, the production initializer holds the invoice allocation
+lock and stops if the sequence has already reached 999. This can indicate a
+commit followed by a failed tracker write, or a busy installation still
+awaiting conversion. Keep writers stopped and verify deployment logs and
+pre-migration backups. If conversion is confirmed, restore the tracker to the
+last verified applied filename. If the database is confirmed to be immediately
+before 0187, apply the original file once using the individual migration
+procedure and record its successful application before resuming deployment.
+If the evidence is inconclusive, leave the migration pending.
+
+0197 sets the sequence minimum to 999 and its restart default to 1000.
+It preserves the current position and issued numbers. It cannot prevent
+an explicit rerun of the historical SQL. The aggregate manifest is for empty
+databases only.

@@ -52,6 +52,15 @@ func (bs *BalanceSnapshot) BeforeCreate(tx *gorm.DB) error {
 		bs.CorrelationID = uuid.New()
 	}
 
+	// CURRENT_TIMESTAMP is the start of the transaction, which can precede a
+	// competing wallet writer we waited for. Date new snapshots at insertion.
+	if bs.CreatedAt.IsZero() {
+		bs.CreatedAt = time.Now().UTC()
+	}
+	if bs.UpdatedAt.IsZero() {
+		bs.UpdatedAt = bs.CreatedAt
+	}
+
 	// Calculate total balance
 	bs.TotalBalance = bs.FreeBalance + bs.FrozenBalance + bs.LockedBalance + bs.CreditBalance + bs.SpentOnCampaign + bs.AgencyShareWithTax
 

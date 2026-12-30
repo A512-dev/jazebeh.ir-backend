@@ -2,6 +2,7 @@ package repository
 
 import (
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -20,10 +21,10 @@ func TestSmartTagOrderAllowlist(t *testing.T) {
 	}{
 		{"database_order", "asc", "available_tags.tag_id ASC"},
 		{"tag_capacity", "desc", "available_tags.tag_audience_count DESC NULLS LAST, available_tags.bundle_persona_fit_score DESC NULLS LAST, available_tags.tag_id ASC"},
-		{"tag_capacity", "asc", "available_tags.tag_audience_count ASC NULLS LAST, available_tags.bundle_persona_fit_score ASC NULLS LAST, available_tags.tag_id ASC"},
+		{"tag_capacity", "asc", "available_tags.tag_audience_count ASC NULLS LAST, available_tags.bundle_persona_fit_score DESC NULLS LAST, available_tags.tag_id ASC"},
 		{"bundle_persona_fit_score", "asc", "available_tags.bundle_persona_fit_score ASC NULLS LAST, available_tags.tag_id ASC"},
 		{"test_phase_avg_ctr", "desc", "tag_test_summary.test_phase_avg_ctr DESC NULLS LAST, available_tags.bundle_persona_fit_score DESC NULLS LAST, available_tags.tag_id ASC"},
-		{"test_phase_avg_ctr", "asc", "tag_test_summary.test_phase_avg_ctr ASC NULLS LAST, available_tags.bundle_persona_fit_score ASC NULLS LAST, available_tags.tag_id ASC"},
+		{"test_phase_avg_ctr", "asc", "tag_test_summary.test_phase_avg_ctr ASC NULLS LAST, available_tags.bundle_persona_fit_score DESC NULLS LAST, available_tags.tag_id ASC"},
 		{"overall_avg_ctr", "desc", "tag_overall_summary.overall_avg_ctr DESC NULLS LAST, available_tags.bundle_persona_fit_score DESC NULLS LAST, available_tags.tag_id ASC"},
 		{
 			"execution_default",
@@ -472,5 +473,49 @@ func TestApplyCampaignSelectionFilterSkipsCountQueryWithoutFlag(t *testing.T) {
 	}
 	if want := []any{uint(42), uint(42), uint(42), uint(42), uint(77), uint(42)}; !reflect.DeepEqual(filtered.Vars, want) {
 		t.Fatalf("filtered count binds = %#v, want %#v", filtered.Vars, want)
+	}
+}
+
+func TestAutoSelectEligibleTagsPostgres(t *testing.T) {
+	dsn := os.Getenv("YAMATA_TAG_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("YAMATA_TAG_TEST_POSTGRES_DSN is not set")
+	}
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	tx := db.Begin()
+	if tx.Error != nil {
+		t.Fatal(tx.Error)
+	}
+	defer tx.Rollback()
+	// Temporary relations are local to the transaction's connection.
+	if err := tx.Exec(`
+CREATE TEMP TABLE tags(id int,name text,display_title text,audience_persona text,audience_count bigint,is_active bool);
+CREATE TEMP TABLE current_bundle_tag_scores(tag_id int,bundle_id int,bundle_fit_score numeric,evaluation_run_id bigint,fit_level text,relation_type text,reason text);
+CREATE TEMP TABLE tag_test_phase_performance_summaries(bundle_id int,tag_id int,test_phase_avg_ctr numeric);
+CREATE TEMP TABLE tag_overall_performance_summaries(bundle_id int,tag_id int,overall_avg_ctr numeric);
+CREATE TEMP TABLE campaign_selected_tags(bundle_id int,campaign_id int,tag_id int);
+CREATE TEMP TABLE bundle_action_tag_metrics(bundle_id int,tag_id int);
+INSERT INTO tags SELECT id,'example',NULL,NULL,CASE WHEN id=6 THEN 100 ELSE 6717 END,true FROM generate_series(1,7) id;
+INSERT INTO current_bundle_tag_scores(tag_id,bundle_id,bundle_fit_score)
+ VALUES(1,1,6),(2,1,92),(3,1,96),(4,1,94),(5,1,99),(6,1,100),(7,1,5);
+INSERT INTO tag_test_phase_performance_summaries SELECT 1,id,CASE WHEN id=3 THEN 0.1 ELSE 0.2 END FROM generate_series(1,7) id;
+INSERT INTO tag_overall_performance_summaries SELECT 1,id,CASE WHEN id=4 THEN 0.1 ELSE 0.2 END FROM generate_series(1,7) id;
+INSERT INTO campaign_selected_tags SELECT 1,42,id FROM generate_series(1,7) id WHERE id<>5;
+`).Error; err != nil {
+		t.Fatal(err)
+	}
+	repo := &CampaignSelectedTagRepositoryImpl{db: tx}
+	capacity, fit, ctr := int64(100), 6.0, 0.2
+	ids, err := repo.ListAvailableTagIDs(t.Context(), 1, 42, "", "tag_capacity", "asc", &capacity, &fit, &ctr, &ctr, true, 2)
+	if err != nil || !reflect.DeepEqual(ids, []uint{2, 1}) {
+		t.Fatalf("auto-selected %v, want [2 1]: %v", ids, err)
 	}
 }
