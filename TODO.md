@@ -140,3 +140,12 @@ https://docs.oxapay.com/webhook
 ## High priority
 
 - [ ] Fix standalone SMS acknowledgement transaction completion in `repository/sent_sms_repository.go`. The deferred handler checks the transaction-opening error instead of the returned update error and discards commit errors. Verify rollback after client-side and database failures, commit-error propagation, and preservation of caller-owned transaction behavior. See [query audit](docs/changes/0215-query-performance-audit.md).
+
+- [ ] Optimize Smart Targeting audience capacity calculations at 20M+ profiles.
+  Measure tag selectivity, index coverage, anti-joins, repeated filtering and
+  percentile sorts while preserving the exact eligible population and counts.
+- [ ] Reduce shared bundle lock duration during capacity calculation. Investigate
+  optimistic calculation followed by locked revalidation of all eligibility and
+  allocation inputs, retrying on changes. Verify concurrent finalization,
+  reservations, cancellation, profile/tag edits and exclusions, and measure
+  same-bundle lock waits. See [0223 capacity lock investigation](docs/changes/0223-capacity-bundle-lock-investigation.md).
