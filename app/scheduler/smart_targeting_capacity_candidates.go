@@ -206,8 +206,13 @@ func selectAndReserveExactSmartTargetingCandidates(
 				if err := txDB.WithContext(txCtx).CreateInBatches(&attributions, 1000).Error; err != nil {
 					return err
 				}
-				if err := executionReservationRepo.Materialize(txCtx, campaign.ID, int64(len(reserved))); err != nil {
-					return err
+				// ActiveReservedForCampaign already locked and validated
+				// the modern committed calculation in this transaction.
+				// Only copied legacy reservations need the state transition.
+				if snapshot.Header.ID != 0 {
+					if err := executionReservationRepo.Materialize(txCtx, campaign.ID, int64(len(reserved))); err != nil {
+						return err
+					}
 				}
 				selectionID = selection.ID
 				return nil
