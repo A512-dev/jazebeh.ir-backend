@@ -26,7 +26,7 @@ BEGIN
         RAISE EXCEPTION 'Campaign must still be waiting for approval';
     END IF;
     SELECT * INTO STRICT original FROM transactions WHERE id = args.keep_id;
-    PERFORM 1 FROM wallets WHERE id = original.wallet_id AND customer_id = c.customer_id FOR UPDATE;
+    PERFORM 1 FROM wallets WHERE id = original.wallet_id AND customer_id = c.customer_id FOR NO KEY UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Wallet ownership mismatch';
     END IF;
@@ -69,7 +69,7 @@ BEGIN
     END IF;
 
     SELECT * INTO STRICT current_balance FROM balance_snapshots
-    WHERE wallet_id = duplicate.wallet_id AND deleted_at IS NULL ORDER BY created_at DESC, id ASC LIMIT 1;
+    WHERE wallet_id = duplicate.wallet_id AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1;
     corrected_at := clock_timestamp();
     IF current_balance.customer_id <> c.customer_id OR current_balance.created_at >= corrected_at
        OR current_balance.frozen_balance < original.amount + duplicate.amount THEN
