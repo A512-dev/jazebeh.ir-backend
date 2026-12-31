@@ -51,6 +51,8 @@ type AudienceProfileRepository interface {
 	Repository[models.AudienceProfile, models.AudienceProfileFilter]
 	ByID(ctx context.Context, id uint) (*models.AudienceProfile, error)
 	ByIDs(ctx context.Context, ids []int64) ([]*models.AudienceProfile, error)
+	// DeliverableByIDs applies the current global denylist to a saved allocation.
+	DeliverableByIDs(ctx context.Context, ids []int64) ([]*models.AudienceProfile, error)
 	ByUID(ctx context.Context, uid string) (*models.AudienceProfile, error)
 	// ByUIDs resolves Excel campaign targets and excludes globally blocked profiles.
 	ByUIDs(ctx context.Context, uids []string) ([]*models.AudienceProfile, error)
@@ -245,7 +247,7 @@ type CampaignBilledPriceFactorReader interface {
 type TransactionInvoiceRepository interface {
 	Create(ctx context.Context, invoice *models.TransactionInvoice, items []*models.TransactionInvoiceItem) error
 	ByTransactionID(ctx context.Context, transactionID uint) (*models.TransactionInvoice, error)
-	UpdateWithItems(ctx context.Context, invoice *models.TransactionInvoice, items []*models.TransactionInvoiceItem, replaceItems bool) error
+	UpdateWithItems(ctx context.Context, invoice *models.TransactionInvoice, items []*models.TransactionInvoiceItem, replaceItems, changeNumber bool) error
 	SoftDelete(ctx context.Context, invoiceID uint, deletedAt time.Time) error
 }
 
@@ -290,6 +292,8 @@ type PaymentRequestRepository interface {
 	ByID(ctx context.Context, id uint) (*models.PaymentRequest, error)
 	ByUUID(ctx context.Context, uuid string) (*models.PaymentRequest, error)
 	ByCorrelationID(ctx context.Context, correlationID uuid.UUID) ([]*models.PaymentRequest, error)
+	LockAdminChargeKey(ctx context.Context, key string) error
+	ByInvoiceNumberForUpdate(ctx context.Context, invoice string) (*models.PaymentRequest, error)
 	ByInvoiceNumber(ctx context.Context, invoiceNumber string) (*models.PaymentRequest, error)
 	ByAtipayToken(ctx context.Context, atipayToken string) (*models.PaymentRequest, error)
 	ByPaymentReference(ctx context.Context, paymentReference string) (*models.PaymentRequest, error)
@@ -371,7 +375,7 @@ type CampaignSelectedTagRepository interface {
 		sortBy, sortDirection string,
 		limit, offset int,
 	) ([]*models.SmartTargetingTagRow, int64, error)
-	ListAvailableTagIDs(ctx context.Context, bundleID uint, search, sortBy, sortDirection string, limit int) ([]uint, error)
+	ListAvailableTagIDs(ctx context.Context, bundleID, campaignID uint, search, sortBy, sortDirection string, capacity *int64, fit, testCTR, overallCTR *float64, usedOnly bool, limit int) ([]uint, error)
 	ListSelected(ctx context.Context, campaignID uint) ([]*models.CampaignSelectedTag, error)
 	Summary(ctx context.Context, campaignID uint) (*models.CampaignSelectedTagSummary, error)
 	Validate(ctx context.Context, campaignID, bundleID uint) error
