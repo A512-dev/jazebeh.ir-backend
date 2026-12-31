@@ -324,6 +324,10 @@ func (s *stubSMSAudienceProfileRepo) ByIDs(context.Context, []int64) ([]*models.
 	return nil, nil
 }
 
+func (s *stubSMSAudienceProfileRepo) DeliverableByIDs(context.Context, []int64) ([]*models.AudienceProfile, error) {
+	return nil, nil
+}
+
 func (s *stubSMSAudienceProfileRepo) ByUID(context.Context, string) (*models.AudienceProfile, error) {
 	return nil, nil
 }
