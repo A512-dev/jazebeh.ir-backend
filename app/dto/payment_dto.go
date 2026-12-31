@@ -271,9 +271,18 @@ type DepositReceiptItem struct {
 	CreatedAt            time.Time `json:"created_at"`
 }
 
+type ReceiptPagination struct {
+	Total      int64 `json:"total"`
+	Page       int   `json:"page,omitempty"` // Present for aligned page boundaries.
+	Limit      int   `json:"limit"`
+	TotalPages int   `json:"total_pages"`
+	Offset     *int  `json:"offset,omitempty"`
+	NextOffset *int  `json:"next_offset,omitempty"`
+}
+
 type ListDepositReceiptsResponse struct {
 	Items      []DepositReceiptItem `json:"items"`
-	Pagination *PaginationInfo      `json:"pagination,omitempty"`
+	Pagination *ReceiptPagination   `json:"pagination,omitempty"`
 }
 
 type ProformaPreviewResponse struct {
