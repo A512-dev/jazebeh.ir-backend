@@ -775,7 +775,7 @@ func (r *transactionInvoiceTestRepository) UpdateWithItems(
 	_ context.Context,
 	invoice *models.TransactionInvoice,
 	items []*models.TransactionInvoiceItem,
-	replaceItems bool,
+	replaceItems, _ bool,
 ) error {
 	if replaceItems {
 		r.invoice = cloneTransactionInvoiceTestValue(invoice, items)
