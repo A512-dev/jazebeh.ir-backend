@@ -109,7 +109,7 @@ available_tags.tag_id ASC`, nil
 	if sortBy == "bundle_persona_fit_score" {
 		return expression + " " + direction + " NULLS LAST, available_tags.tag_id ASC", nil
 	}
-	return expression + " " + direction + " NULLS LAST, available_tags.bundle_persona_fit_score " + direction + " NULLS LAST, available_tags.tag_id ASC", nil
+	return expression + " " + direction + " NULLS LAST, available_tags.bundle_persona_fit_score DESC NULLS LAST, available_tags.tag_id ASC", nil
 }
 
 // availableSmartTagsQuery exposes exactly one coherent tag source per bundle.
@@ -382,16 +382,17 @@ func (r *CampaignSelectedTagRepositoryImpl) listAvailableRowsQuery(
 
 func (r *CampaignSelectedTagRepositoryImpl) ListAvailableTagIDs(
 	ctx context.Context,
-	bundleID uint,
-	search, sortBy, sortDirection string,
-	limit int,
+	bundleID, campaignID uint,
+	search, sortBy, sortDirection string, capacity *int64, fit, testCTR, overallCTR *float64, usedOnly bool, limit int,
 ) ([]uint, error) {
 	order, err := smartTagOrder(sortBy, sortDirection)
 	if err != nil {
 		return nil, err
 	}
 	var ids []uint
-	query := applyActionTagMetrics(r.baseAvailableQuery(ctx, bundleID, search, nil, nil, nil, nil), bundleID).Select("available_tags.tag_id").Order(order)
+	base := r.baseAvailableQuery(ctx, bundleID, search, capacity, fit, testCTR, overallCTR)
+	base = applyCampaignSelectionFilter(base, campaignID, bundleID, usedOnly)
+	query := applyActionTagMetrics(base, bundleID).Select("available_tags.tag_id").Order(order)
 	if limit > 0 {
 		query = query.Limit(limit)
 	}
