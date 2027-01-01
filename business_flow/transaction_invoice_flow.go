@@ -268,7 +268,7 @@ func (f *TransactionInvoiceFlowImpl) Update(
 		if req.InvoiceNumber.Set && (req.InvoiceNumber.Value == nil || *req.InvoiceNumber.Value == 0 || *req.InvoiceNumber.Value > math.MaxInt64) {
 			return ErrTransactionInvoiceNumberInvalid
 		}
-		if err := f.invoiceRepo.UpdateWithItems(txCtx, updated, transactionInvoiceItemsForRepository(updated), req.Items.Set); err != nil {
+		if err := f.invoiceRepo.UpdateWithItems(txCtx, updated, transactionInvoiceItemsForRepository(updated), req.Items.Set, updated.InvoiceNumber != existing.InvoiceNumber); err != nil {
 			if isTransactionInvoiceNumberConflict(err) {
 				return ErrTransactionInvoiceNumberConflict
 			}
