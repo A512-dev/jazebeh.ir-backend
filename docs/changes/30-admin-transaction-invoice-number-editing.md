@@ -22,3 +22,5 @@ existing invoice number in place, including soft-deleted invoices, without
 changing invoice IDs. It then raises the sequence to the shifted maximum or 999,
 whichever is greater. Its rollback is a no-op because renumbered invoices may
 already have been issued externally.
+
+Content-only edits bypass number allocation. At BIGINT exhaustion, automatic creation selects the first unused display number at or above 1000 under the allocation lock. Soft-deleted invoices continue to reserve their numbers.
