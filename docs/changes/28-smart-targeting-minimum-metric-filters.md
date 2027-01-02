@@ -10,3 +10,5 @@ Thresholds are inclusive. Filters run in the repository query before the total
 count and pagination, so response totals describe the filtered result. CTR
 filters exclude rows whose CTR is unavailable. A persona-fit minimum requires a
 current bundle evaluation, matching the existing persona-fit sort behavior.
+
+Clients using automatic selection should include the displayed table's `capacity`, minimum metric values, `used_in_campaign`, search and sort parameters in the POST body. Omitted thresholds leave the corresponding metric unrestricted.
