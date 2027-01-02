@@ -185,6 +185,23 @@ func smartTargetingTagListOffset(req *dto.ListSmartTargetingTagsRequest) (int, e
 	return offset, nil
 }
 
+func validateTagMinimums(fit, testCTR, overallCTR *float64, evaluated bool) error {
+	if fit != nil {
+		if *fit < 0 || *fit > 100 {
+			return NewBusinessError("SMART_TARGETING_MINIMUM_INVALID", ErrSmartTargetingMinimumInvalid.Error(), ErrSmartTargetingMinimumInvalid)
+		}
+		if !evaluated {
+			return NewBusinessError("SMART_TARGETING_QUERY_INVALID", ErrSmartTargetingScoreUnavailable.Error(), ErrSmartTargetingScoreUnavailable)
+		}
+	}
+	for _, threshold := range []*float64{testCTR, overallCTR} {
+		if threshold != nil && (*threshold < 0 || *threshold > 1) {
+			return NewBusinessError("SMART_TARGETING_MINIMUM_INVALID", ErrSmartTargetingMinimumInvalid.Error(), ErrSmartTargetingMinimumInvalid)
+		}
+	}
+	return nil
+}
+
 // listAvailableTags contains the shared query, filtering, sorting, and
 // pagination behavior for campaign- and bundle-scoped tag tables.
 func (s *SmartTargetingFlowImpl) listAvailableTags(
@@ -193,24 +210,14 @@ func (s *SmartTargetingFlowImpl) listAvailableTags(
 	source smartTargetingTagListSource,
 	offset int,
 ) (*dto.ListSmartTargetingTagsResponse, error) {
-	if req.MinBundlePersonaFitScore != nil {
-		if *req.MinBundlePersonaFitScore < 0 || *req.MinBundlePersonaFitScore > 100 {
-			return nil, NewBusinessError("SMART_TARGETING_MINIMUM_INVALID", ErrSmartTargetingMinimumInvalid.Error(), ErrSmartTargetingMinimumInvalid)
-		}
-		if !source.evaluationAvailable {
-			return nil, NewBusinessError("SMART_TARGETING_QUERY_INVALID", ErrSmartTargetingScoreUnavailable.Error(), ErrSmartTargetingScoreUnavailable)
-		}
+	if err := validateTagMinimums(req.MinBundlePersonaFitScore, req.MinTestPhaseAvgCTR, req.MinOverallAvgCTR, source.evaluationAvailable); err != nil {
+		return nil, err
 	}
-	for _, threshold := range []*float64{req.MinTestPhaseAvgCTR, req.MinOverallAvgCTR} {
-		if threshold != nil && (*threshold < 0 || *threshold > 1) {
-			return nil, NewBusinessError("SMART_TARGETING_MINIMUM_INVALID", ErrSmartTargetingMinimumInvalid.Error(), ErrSmartTargetingMinimumInvalid)
-		}
-	}
-	// it gives this error after this method is called "smart targeting sort field or direction is invalid"
+
 	search, sortBy, direction, err := normalizeSmartTargetingQuery(
 		req.Search,
 		req.SortBy,
-		req.SortDirection, // this is the problem it seems
+		req.SortDirection,
 		source.evaluationAvailable,
 		source.executionPhase,
 	)
@@ -674,7 +681,14 @@ func (s *SmartTargetingFlowImpl) AutoSelect(
 		if err != nil {
 			return NewBusinessError("SMART_TARGETING_QUERY_INVALID", err.Error(), err)
 		}
-		ids, err := s.selectionRepo.ListAvailableTagIDs(txCtx, *lockedCampaign.BundleID, search, sortBy, direction, req.Count)
+		if err := validateTagMinimums(req.MinBundlePersonaFitScore, req.MinTestPhaseAvgCTR, req.MinOverallAvgCTR, evaluated); err != nil {
+			return err
+		}
+		ids, err := s.selectionRepo.ListAvailableTagIDs(
+			txCtx, *lockedCampaign.BundleID, lockedCampaign.ID, search, sortBy, direction,
+			req.Capacity, req.MinBundlePersonaFitScore, req.MinTestPhaseAvgCTR, req.MinOverallAvgCTR,
+			req.UsedInCampaignOnly, req.Count,
+		)
 		if err != nil {
 			return err
 		}
